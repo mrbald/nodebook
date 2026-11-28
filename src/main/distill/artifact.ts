@@ -19,6 +19,11 @@ import {
   mkdirSync,
   writeFileSync,
   appendFileSync,
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readSync,
   rmSync,
   existsSync,
   linkSync,
@@ -46,6 +51,10 @@ import {
   type SameAsConfirmation
 } from './mergePlan'
 import type { ExtractedItem } from './extract'
+import type { SavedReadingPlan } from './run'
+import type { DistillReadingOutcome, DistillVaultEvidence } from '../../shared/types'
+import { parseDocumentNote } from '../../shared/markdown/noteCitations'
+import { readVaultSnapshot, resolveVaultEvidence, VAULT_DISTILL_MARKER, VAULT_SNAPSHOT_ARCHIVE, VAULT_SNAPSHOT_BYTES, vaultRootIdentity, type VaultSnapshot } from './vaultSnapshot'
 
 /** A safe run id is one path segment: alphanumeric start, then word/space/.-, no `..`. */
 const RUN_ID_RE = /^[A-Za-z0-9][\w .-]*$/
@@ -54,7 +63,7 @@ const RUN_ID_RE = /^[A-Za-z0-9][\w .-]*$/
  *  source store lives there too (`sources.ts`). A run may not take one, and
  *  `listRuns` never reports one as a run. */
 const FIGURE_MERGES_FOLDER = 'figure-merges'
-export const RESERVED_RUN_IDS: ReadonlySet<string> = new Set(['sources', FIGURE_MERGES_FOLDER])
+export const RESERVED_RUN_IDS: ReadonlySet<string> = new Set(['sources', FIGURE_MERGES_FOLDER, VAULT_SNAPSHOT_ARCHIVE])
 
 export function assertRunId(runId: string): void {
   if (!isRunId(runId)) throw new Error(`invalid distill run id: ${JSON.stringify(runId)}`)
@@ -151,6 +160,9 @@ export function sourceNoteName(file: string): string {
 }
 
 export interface RunSource {
+  sourceKind?: 'vault'
+  vaultSnapshot?: VaultSnapshot
+  exchanged?: true
   pdf?: PdfExtraction
   figures?: FigureRef[]
   figureCoverage?: FigureCoverage
@@ -183,6 +195,10 @@ const META_FILE = 'meta.json'
 
 /** What `run.json` records: the run's identity, written at start. */
 export interface RunJson {
+  sourceKind?: 'vault'
+  vaultSnapshot?: VaultSnapshot
+  exchanged?: true
+  readingPlan?: SavedReadingPlan
   pdf?: PdfExtraction
   figures?: FigureRef[]
   figureCoverage?: FigureCoverage
@@ -201,6 +217,8 @@ export interface RunJson {
    *  the same way — it is asked once, at the start, and never again. Absent
    *  for a run given no focus, and for every run made before there was one. */
   focus?: string
+  /** Distinguishes an intentional general reading from a legacy missing focus. */
+  generalReading?: true
 }
 
 /** Create the run dir and record what the run is, before any model call.
@@ -211,13 +229,16 @@ export function beginRun(
   runId: string,
   source: RunSource,
   settings?: Record<string, string>,
-  focus?: string
+  focus?: string,
+  readingPlan?: SavedReadingPlan
 ): string {
   const dir = runDir(vaultRoot, runId)
   if (!localDirectory(vaultRoot, dir, true)) throw new Error('Staged run is unavailable.')
   copyRunFigures(vaultRoot, join(distillRoot(vaultRoot), 'sources'), dir, source)
   const run: RunJson = {
     file: source.file,
+    ...(source.sourceKind === 'vault' ? { sourceKind: source.sourceKind } : {}),
+    ...(source.vaultSnapshot ? { vaultSnapshot: source.vaultSnapshot } : {}),
     pdf: source.pdf,
     ...(source.figures?.length ? { figures: source.figures } : {}),
     ...(source.figureCoverage ? { figureCoverage: source.figureCoverage } : {}),
@@ -225,7 +246,8 @@ export function beginRun(
     ...(source.hash ? { hash: source.hash } : {}),
     ...(source.originalPath ? { originalPath: source.originalPath } : {}),
     ...(settings ? { settings } : {}),
-    ...(focus ? { focus } : {})
+    ...(readingPlan ? { readingPlan } : {}),
+    ...(focus ? { focus } : { generalReading: true })
   }
   atomicWrite(join(dir, SOURCE_FILE), source.text)
   atomicWrite(join(dir, RUN_FILE), JSON.stringify(run, null, 2))
@@ -261,8 +283,13 @@ function withCheckedFocus<T extends { focus?: unknown }>(m: T): T {
 
 /** A run's `run.json`, or null when it predates the start marker / is unreadable. */
 export function readRunJson(vaultRoot: string, runId: string): RunJson | null {
+  if (!isRunId(runId)) return null
+  return readRunJsonAt(vaultRoot, runDir(vaultRoot, runId))
+}
+
+function readRunJsonAt(vaultRoot: string, dir: string): RunJson | null {
   try {
-    const raw = readLocalFile(vaultRoot, join(runDir(vaultRoot, runId), RUN_FILE))
+    const raw = readLocalFile(vaultRoot, join(dir, RUN_FILE))
     if (!raw) return null
     const m = JSON.parse(raw.toString('utf8')) as RunJson
     if (typeof m.file !== 'string' || typeof m.createdAt !== 'string') return null
@@ -274,15 +301,26 @@ export function readRunJson(vaultRoot: string, runId: string): RunJson | null {
 
 /** The run's own copy of the converted document — what a resume re-reads. */
 export function readRunSource(vaultRoot: string, runId: string): RunSource | null {
-  const run = readRunJson(vaultRoot, runId)
+  if (!isRunId(runId)) return null
+  return readRunSourceAt(vaultRoot, runDir(vaultRoot, runId), runId)
+}
+
+function readRunSourceAt(vaultRoot: string, dir: string, runId: string): RunSource | null {
+  const run = readRunJsonAt(vaultRoot, dir)
   if (!run) return null
   try {
-    const raw = readLocalFile(vaultRoot, join(runDir(vaultRoot, runId), SOURCE_FILE))
+    const raw = readLocalFile(vaultRoot, join(dir, SOURCE_FILE))
     if (!raw || (run.hash && contentHash(raw) !== run.hash)) return null
+    const text = raw.toString('utf8')
+    const vaultSnapshot = readVaultSnapshot(vaultRoot, run.vaultSnapshot, text)
+    if (run.sourceKind === 'vault' && !run.exchanged && vaultSnapshot?.id !== runId) return null
     return {
       file: run.file,
+      ...(run.sourceKind === 'vault' ? { sourceKind: 'vault' } : {}),
+      ...(vaultSnapshot ? { vaultSnapshot } : {}),
       pdf: readPdfExtraction(run.pdf),
-      text: raw.toString('utf8'),
+      text,
+      ...(run.exchanged === true ? { exchanged: true } : {}),
       ...(run.figures?.length ? { figures: run.figures } : {}),
       ...(run.figureCoverage ? { figureCoverage: run.figureCoverage } : {}),
       ...(run.hash ? { hash: run.hash } : {}),
@@ -346,7 +384,7 @@ export type CheckpointRecord =
       calls?: number
       splits?: number
     }
-  | { type: 'themes'; names: string[] }
+  | { type: 'themes'; names: string[]; groups?: number[][]; notesHash?: string }
 
 /** A window a previous attempt already read (see `Checkpoint.done`). */
 export interface DoneWindow {
@@ -373,6 +411,8 @@ export interface Checkpoint {
    *  past it re-groups the notes (cheap, local) without paying for the call
    *  again. Null when the run never reached naming. */
   themes: string[] | null
+  themeGroups?: number[][]
+  themeNotesHash?: string
 }
 
 /** Where the orchestrator reads and writes its progress. Pure interface: the
@@ -410,6 +450,7 @@ export function replayCheckpoint(text: string): Checkpoint {
     } catch {
       continue
     }
+    if (!rec || typeof rec !== 'object') continue
     if (rec.type === 'plan' && Array.isArray(rec.windows)) cp.plan = rec.windows
     else if (rec.type === 'window' && Number.isInteger(rec.index)) {
       const failed = 'failed' in rec && rec.failed === true
@@ -425,6 +466,9 @@ export function replayCheckpoint(text: string): Checkpoint {
       })
     } else if (rec.type === 'themes' && Array.isArray(rec.names)) {
       cp.themes = rec.names.filter((n): n is string => typeof n === 'string')
+      cp.themeGroups = Array.isArray(rec.groups) && rec.groups.every(g => Array.isArray(g) && g.every(Number.isSafeInteger))
+        ? rec.groups : undefined
+      cp.themeNotesHash = typeof rec.notesHash === 'string' ? rec.notesHash : undefined
     }
   }
   return cp
@@ -437,15 +481,24 @@ export function checkpointStore(vaultRoot: string, runId: string): CheckpointSto
   return {
     load(): Checkpoint | null {
       if (!existsSync(path)) return null
-      try {
-        return replayCheckpoint(readFileSync(path, 'utf8'))
-      } catch {
-        return null
-      }
+      const raw = readLocalFile(vaultRoot, path)
+      if (!raw) throw new Error('The saved reading checkpoint could not be read.')
+      return replayCheckpoint(raw.toString('utf8'))
     },
     save(record: CheckpointRecord): void {
       mkdirSync(runDir(vaultRoot, runId), { recursive: true })
-      appendFileSync(path, `${JSON.stringify(record)}\n`)
+      // A previous crash can leave a partial JSON line. Start on a new
+      // line so a retried step does not become part of that broken record.
+      const fd = openSync(path, constants.O_RDWR | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW)
+      try {
+        const size = fstatSync(fd).size
+        const end = Buffer.alloc(1)
+        if (size > 0) readSync(fd, end, 0, 1, size - 1)
+        const separator = size > 0 && end[0] !== 10 ? '\n' : ''
+        appendFileSync(fd, `${separator}${JSON.stringify(record)}\n`)
+      } finally {
+        closeSync(fd)
+      }
     }
   }
 }
@@ -484,7 +537,13 @@ export function planRunFiles(
       throw new Error(
         `distill: emitted note "${n.fileName}" would overwrite the source note — emitNotes must reserve "${sourceFile}"`
       )
-    files.push({ relPath: join('notes', n.fileName), content: n.content })
+    const marker = source.vaultSnapshot ? `
+vault-snapshot: ${JSON.stringify(source.vaultSnapshot.id)}` : ''
+    const content = source.sourceKind === 'vault'
+      ? n.content.replace(/^---\n/, `---
+${VAULT_DISTILL_MARKER}${marker}
+`) : n.content
+    files.push({ relPath: join('notes', n.fileName), content })
   }
   files.push({
     relPath: 'meta.json',
@@ -533,6 +592,31 @@ export function readRunMeta(vaultRoot: string, runId: string): RunMeta | null {
     return withCheckedFocus(m)
   } catch {
     return null
+  }
+}
+
+/** Recover known results from both current and historical run records. */
+export function readingOutcome(
+  run: Pick<RunJson, 'readingPlan' | 'pdf'> | null,
+  stats: RunMeta['stats']
+): DistillReadingOutcome {
+  const plan = run?.readingPlan
+  const count = (n: unknown): number | null =>
+    Number.isSafeInteger(n) && Number(n) >= 0 ? Number(n) : null
+  const fraction = (n: unknown): number | null =>
+    typeof n === 'number' && n >= 0 && n <= 1 ? n : null
+  const failures = count(stats?.failedWindows)
+  const pdf = readPdfExtraction(run?.pdf)
+  return {
+    ...(pdf ? { pdf } : {}),
+    mode: plan?.mode === 'full' || plan?.mode === 'sample' ? plan.mode : null,
+    plannedSteps: Array.isArray(plan?.windows) ? plan.windows.length : count(stats?.windows),
+    plannedCoverage: stats?.chunks === 0 ? null : fraction(plan?.coverage),
+    achievedCoverage: stats?.chunks === 0 ? null : fraction(stats?.coverage),
+    failedSteps: count(stats?.failedReadingSteps) ??
+      (failures === 0 || stats?.splits === 0 ? failures : null),
+    missingTextPages: pdf?.missing.length ??
+      (plan && run?.pdf === undefined ? 0 : null)
   }
 }
 
@@ -664,7 +748,19 @@ export function removeRun(vaultRoot: string, runId: string): void {
   const dir = runDir(vaultRoot, runId)
   if (!localDirectory(vaultRoot, dir)) return
   const manifest = readMergeManifest(vaultRoot, runId)
-  if (manifest?.complete && manifest.figureSource) {
+  const run = manifest?.complete ? readRunJson(vaultRoot, runId) : null
+  if (run?.sourceKind === 'vault') {
+    const archive = join(distillRoot(vaultRoot), VAULT_SNAPSHOT_ARCHIVE, runId)
+    if (!localDirectory(vaultRoot, archive, true)) throw new Error('Vault snapshot archive is unavailable.')
+    if (run.vaultSnapshot) {
+      const snapshot = readRunSource(vaultRoot, runId)
+      if (!snapshot) throw new Error('The saved vault snapshot is unavailable.')
+      atomicWrite(join(archive, SOURCE_FILE), snapshot.text)
+      atomicWrite(join(archive, RUN_FILE), JSON.stringify(run))
+    }
+    atomicWrite(join(archive, 'merge.json'), JSON.stringify(manifest))
+  }
+  if (manifest?.complete && (manifest.figureSource || manifest.portableFigures?.length)) {
     const folder = join(distillRoot(vaultRoot), FIGURE_MERGES_FOLDER)
     if (!localDirectory(vaultRoot, folder, true)) throw new Error('Figure receipts are unavailable.')
     atomicWrite(join(folder, `${runId}.json`), JSON.stringify(manifest, null, 2))
@@ -723,6 +819,7 @@ export interface MergeManifest {
   createdSourcesDir?: boolean
   createdFigureDirs?: string[]
   figureSource?: { path: string; hash: string; citeOffset: number; figures: FigureRef[] }
+  portableFigures?: FigureRef[]
 }
 
 /** The namespaced vault folder a run merges into (vault-relative). */
@@ -842,6 +939,7 @@ function parseMergeManifest(vaultRoot: string, runId: string, path: string): Mer
     ? { path: rawFigureSource.path, hash: rawFigureSource.hash, citeOffset: rawFigureSource.citeOffset, figures }
     : null
   const rawDirs = (m as { createdFigureDirs?: unknown }).createdFigureDirs
+  const portableFigures = readFigureRefs((m as { portableFigures?: unknown }).portableFigures)
   const createdFigureDirs = Array.isArray(rawDirs) ? rawDirs.filter((dir) => allowedFigureDirs.includes(dir)) : []
   return {
     folder: expectedFolder,
@@ -852,7 +950,8 @@ function parseMergeManifest(vaultRoot: string, runId: string, path: string): Mer
       : {}),
     ...(createdSourcesDir === true ? { createdSourcesDir: true } : {}),
     ...(createdFigureDirs.length ? { createdFigureDirs } : {}),
-    ...(figureSource ? { figureSource } : {})
+    ...(figureSource ? { figureSource } : {}),
+    ...(portableFigures?.length ? { portableFigures } : {})
   }
 }
 
@@ -867,7 +966,51 @@ export function archivedFigureRunIds(vaultRoot: string): string[] {
 export function archivedFigureMerge(vaultRoot: string, runId: string): MergeManifest | null {
   if (!isRunId(runId)) return null
   const archived = parseMergeManifest(vaultRoot, runId, join(distillRoot(vaultRoot), FIGURE_MERGES_FOLDER, `${runId}.json`))
-  return archived?.complete && archived.figureSource ? archived : null
+  return archived?.complete && (archived.figureSource || archived.portableFigures?.length) ? archived : null
+}
+
+export function archivedVaultRunIds(vaultRoot: string): string[] {
+  const folder = join(distillRoot(vaultRoot), VAULT_SNAPSHOT_ARCHIVE)
+  if (!localDirectory(vaultRoot, folder)) return []
+  return readdirSync(folder, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && isRunId(entry.name)).map((entry) => entry.name)
+}
+
+export function previousVaultOutputs(vaultRoot: string): Set<string> {
+  const outputs = new Set<string>()
+  for (const id of listRuns(vaultRoot)) {
+    const vaultOutput = readRunJson(vaultRoot, id)?.sourceKind === 'vault'
+    for (const file of readMergeManifest(vaultRoot, id)?.files ?? []) {
+      if (vaultOutput || file.action === 'shared') outputs.add(join(vaultRoot, file.path))
+    }
+  }
+  for (const id of archivedVaultRunIds(vaultRoot)) {
+    const archive = join(distillRoot(vaultRoot), VAULT_SNAPSHOT_ARCHIVE, id)
+    const manifest = parseMergeManifest(vaultRoot, id, join(archive, 'merge.json'))
+    for (const file of manifest?.files ?? []) outputs.add(join(vaultRoot, file.path))
+  }
+  return outputs
+}
+
+export function readVaultCitation(
+  vaultRoot: string, selector: string, start: number, end: number, quote: string
+): DistillVaultEvidence | null {
+  const identity = vaultRootIdentity(vaultRoot)
+  if (!identity || typeof selector !== 'string') return null
+  const sourcePath = isAbsolute(selector) ? selector : null
+  const bytes = sourcePath ? readLocalFile(vaultRoot, sourcePath, VAULT_SNAPSHOT_BYTES + 4096) : null
+  const id = sourcePath ? (bytes && parseDocumentNote(bytes.toString('utf8'))?.vaultSnapshot) : selector
+  if (!id || !isRunId(id)) return null
+  const archive = join(distillRoot(vaultRoot), VAULT_SNAPSHOT_ARCHIVE, id)
+  const source = readRunSource(vaultRoot, id) ?? readRunSourceAt(vaultRoot, archive, id)
+  if (!source?.vaultSnapshot) return null
+  if (sourcePath) {
+    const manifest = readMergeManifest(vaultRoot, id) ?? parseMergeManifest(vaultRoot, id, join(archive, 'merge.json'))
+    if (!manifest?.files.some((file) => file.action === 'shared' && join(vaultRoot, file.path) === sourcePath)) return null
+  }
+  if (vaultRootIdentity(vaultRoot) !== identity) return null
+  const offset = renderDocumentNote(source).citeOffset
+  return resolveVaultEvidence(vaultRoot, source.text, source.vaultSnapshot.notes, start - offset, end - offset, quote)
 }
 
 /** The name of the staged note that holds the converted document itself — the
@@ -1042,9 +1185,11 @@ export function mergeRun(
   const figureSource = run?.hash && run.figures?.length && sourceNote
     ? { path: sourceNote.path, hash: run.hash, citeOffset: renderDocumentNote(run).citeOffset, figures: run.figures }
     : undefined
-  const figures = figureSource && book ? planFigureProjection(
-    vaultRoot, join(stagedDir, 'notes'), figureSource.figures, [
-      { folder: SOURCES_FOLDER, links: linkedFigurePaths(book.content), shared: true },
+  const portableFigures = run?.exchanged ? run.figures : undefined
+  const figureRefs = figureSource?.figures ?? portableFigures
+  const figures = figureRefs?.length ? planFigureProjection(
+    vaultRoot, join(stagedDir, 'notes'), figureRefs, [
+      ...(book ? [{ folder: SOURCES_FOLDER, links: linkedFigurePaths(book.content), shared: true }] : []),
       { folder, links: linkedFigurePaths(planned.map(({ bytes }) => bytes.toString('utf8')).join('\n')), shared: false }
     ], [...otherMerges(vaultRoot, runId), ...(previous ? [previous] : [])]
   ) : undefined
@@ -1057,6 +1202,7 @@ export function mergeRun(
 
   const manifest: MergeManifest = { folder, files, complete: false, skipped, createdSourcesDir,
     ...(figureSource ? { figureSource } : {}),
+    ...(portableFigures?.length ? { portableFigures } : {}),
     ...(figures?.directories.length ? { createdFigureDirs: figures.directories } : {}) }
 
   const mPath = manifestPath(vaultRoot, runId)

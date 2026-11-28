@@ -342,8 +342,7 @@ export interface Settings {
      *  character = 1, a CJK code point = 3). 0 = derived from the chat model's
      *  context budget, which is what almost everyone should leave it at. */
     windowSize: number
-    /** Maximum model calls one run may make. A document needing more is read
-     *  in evenly spaced steps, and the run says what share it read. */
+    /** Saved threshold for offering a per-book choice, and initial sample size. */
     maxCalls: number
     /** Opening preference for a themed book; both views remain available. */
     themeOverviewThreshold: number
@@ -402,9 +401,7 @@ export interface DistillStats {
    *  came out as one connected body of knowledge rather than loose piles). */
   components: number
   /** Share (0..1) of the document's text — BY WEIGHT, each passage counted
-   *  once — the model was actually shown. This is the honesty number: 1.0
-   *  means the whole document was read, below 1.0 means it needed more steps
-   *  than `[distill] maxCalls` allows and evenly spaced steps were read. */
+   *  once — for which extraction returned a usable result. */
   coverage: number
 }
 
@@ -416,6 +413,8 @@ export interface DistillDocument {
   name: string
   /** Choices for a standalone text document, even if its first preview fails. */
   encodingOptions?: DistillEncodingOption[]
+  /** Present for a snapshot of the open vault. */
+  vaultNotes?: number
 }
 
 export interface DistillEncodingOption {
@@ -436,11 +435,37 @@ export interface DistillRunResult {
   figureCoverage?: FigureCoverage
   runId: string
   stats: DistillStats
+  reading: DistillReadingOutcome
+}
+
+export type DistillReadingMode = 'full' | 'sample'
+
+export interface DistillReadingEstimate {
+  calls: number
+  /** Share of the extracted text, weighted without counting overlap twice. */
+  coverage: number
+}
+
+export interface DistillReadingOutcome {
+  /** The exact PDF page numbers when the converter recorded them. */
+  pdf?: PdfExtraction
+  mode: DistillReadingMode | null
+  plannedSteps: number | null
+  plannedCoverage: number | null
+  achievedCoverage: number | null
+  failedSteps: number | null
+  /** Number of PDF pages without usable extracted text, when measured. */
+  missingTextPages: number | null
 }
 
 /** A staged run as shown in the "Distilled runs" list. */
 export interface DistillRunInfo {
   id: string
+  sourceKind?: 'vault'
+  /** Reviewed portable title (the staging folder name can be ASCII-only). */
+  title?: string
+  /** Safe local document note showing the book and its figure gallery. */
+  gallery?: string
   /** Emitted (concept) notes in the run — 0 means nothing survived grounding
    *  (or that the run never finished; see `unfinished`). */
   notes: number
@@ -456,10 +481,27 @@ export interface DistillRunInfo {
   /** What the run was asked to focus on, in the user's own words. Absent when
    *  no focus was given — which is every run made before a focus could be. */
   focus?: string
+  reading?: DistillReadingOutcome
 }
 
 /** What a run will cost, worked out from the document before it starts. */
+export type DistillVaultEvidence = {
+  kind: 'note'
+  path: string
+  title: string
+  text: string
+  start: number
+  end: number
+} | {
+  kind: 'snapshot'
+  title: string
+  text: string
+  start: number
+  end: number
+}
+
 export interface DistillEstimate {
+  vault?: { notes: number; destination: string | null; fullNotes: number; sampleNotes: number }
   pdf?: PdfExtraction
   figures?: FigureRef[]
   figureCoverage?: FigureCoverage
@@ -472,11 +514,13 @@ export interface DistillEstimate {
   calls: number
   /** Share (0..1) of the document's text, by weight, the model will be shown. */
   coverage: number
-  /** Steps the whole document needs, before the call budget is applied. More
-   *  than `maxCalls` means the run has to sample, and the user is asked first. */
+  /** Steps needed to read the whole document. */
   totalWindows: number
   /** The user's call budget (`[distill] maxCalls`) this was measured against. */
   maxCalls: number
+  requiresChoice: boolean
+  full: DistillReadingEstimate
+  sample: DistillReadingEstimate
 }
 
 export interface DistillProgress {

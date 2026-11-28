@@ -1,3 +1,4 @@
+import { FOCUS_LENSES } from '@shared/distillFocus'
 import type { FigureSearchHit } from '@shared/figureSearch'
 import { FigureDialog, OpenFigure, type FigureTarget } from './Figures'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -11,6 +12,7 @@ import {
   type DistillMergeStatus,
   type DistillRunInfo,
   type DistillRunResult,
+  type DistillVaultEvidence,
   type MarkdownFile,
   type SearchHit,
   type Settings
@@ -32,6 +34,10 @@ import { FileTree, type ContextTarget } from './FileTree'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { Prompt, type PromptPreset } from './Prompt'
 import { ImportPrompt } from './ImportPrompt'
+import { ReadingPlanDialog, vaultReadingDisclosure } from './ReadingPlanDialog'
+import { VaultEvidenceDialog } from './VaultEvidenceDialog'
+import { BookExportDialog } from './BookExportDialog'
+import { coveragePercent, readingCoverageText, readingSteps } from './readingCoverage'
 import { Confirm } from './Confirm'
 import { MergeDialog } from './MergeDialog'
 import { StatusSelect } from './StatusSelect'
@@ -59,23 +65,6 @@ const THEME_OPTIONS = [
   { value: 'system', label: 'System' },
   { value: 'dark', label: 'Dark' },
   { value: 'light', label: 'Light' }
-]
-
-/** Three ready-made ways to read a document. They are fixed strings, so a lens
- *  is reproducible: the same words reach the model every time, and a run's
- *  `meta.json` records which reading it was. The field stays editable — these
- *  are a starting point, not a menu. */
-const FOCUS_LENSES = [
-  {
-    label: 'Arguments',
-    value:
-      'the arguments the author makes, the evidence given for each, and the objections answered'
-  },
-  { label: 'Timeline', value: 'what happens, in order: events, dates, and what led to what' },
-  {
-    label: 'People',
-    value: 'the people, places and organisations named, and how they are connected'
-  }
 ]
 
 /** One open one-line dialog (`Prompt.tsx`), as the app asks for it. */
@@ -201,9 +190,11 @@ export default function App() {
   const [citationOrigin, setCitationOrigin] = useState<{
     note: MarkdownFile; citation: number; scrollTop: number
   } | null>(null)
+  const [vaultEvidence, setVaultEvidence] = useState<DistillVaultEvidence | null>(null)
   const restoreCitation = useRef<typeof citationOrigin>(null)
   const returnFocus = useRef<{ trigger?: HTMLElement | SVGElement } | null>(null)
   const bookOpening = useRef(0)
+  const [exportBook, setExportBook] = useState<typeof distillRun>(null)
   const currentDistillRun = useRef(distillRun)
   currentDistillRun.current = distillRun
   const [runMerge, setRunMerge] = useState<{
@@ -242,7 +233,13 @@ export default function App() {
   const pendingImport = useRef<string | null>(null)
   const pickingImport = useRef(false)
   const [importDocument, setImportDocument] = useState<DistillDocument | null>(null)
-  const [distillEstimate, setDistillEstimate] = useState<DistillEstimate | null>(null)
+  const [readingPlan, setReadingPlan] = useState<{
+    docId: string
+    focus: string
+    encoding?: string
+    estimate: DistillEstimate
+  } | null>(null)
+  const [distillEstimate, setDistillEstimate] = useState<DistillEstimate['full'] | null>(null)
   const talk = useTalk()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
@@ -272,7 +269,6 @@ export default function App() {
   const [confirm, setConfirm] = useState<{
     message: string
     confirmLabel?: string
-    importId?: string
     discardRunId?: string
     onConfirm: () => void
   } | null>(null)
@@ -391,11 +387,11 @@ export default function App() {
   // one "talk" uses). Main bridges here because the embedder lives in the
   // renderer; this keeps a distilled run's chunks off the canonical store.
   useEffect(() => {
-    return window.nodebook.onDistillEmbedRequest(async (texts) => {
-      const model = settingsRef.current?.talk.embed.model ?? DEFAULT_EMBED_MODEL
+    return window.nodebook.onDistillEmbedRequest(async (texts, requestedModel) => {
+      const model = requestedModel ?? settingsRef.current?.talk.embed.model ?? DEFAULT_EMBED_MODEL
       const emb = await getEmbedder(model, { threads: settingsRef.current?.talk.embed.threads })
       const vecs = await emb.embed(texts)
-      return vecs.map((v) => Array.from(v))
+      return { vectors: vecs.map((v) => Array.from(v)), model: emb.model, engineVersion: emb.engineVersion }
     })
   }, [])
 
@@ -579,11 +575,14 @@ export default function App() {
         switchingVault.current = false
         setReaderOrigin(null)
         setCitationOrigin(null)
+        if (pendingImport.current) void window.nodebook.distillDiscardPick(pendingImport.current).catch(() => {})
         pendingImport.current = null
         setImportDocument(null)
+        setReadingPlan(null)
         setViewFigure(null)
+        setVaultEvidence(null)
         setPreparingImport(null)
-        setConfirm((request) => request?.importId || (switching && request?.discardRunId) ? null : request)
+        setConfirm((request) => switching && request?.discardRunId ? null : request)
         setVault(dir)
         setActive(null)
         setDoc(null)
@@ -673,9 +672,9 @@ export default function App() {
   }, [active, noteHasChanges, getNoteContent])
 
   const readAndOpen = useCallback(
-    async (f: MarkdownFile) => {
+    async (f: MarkdownFile, verifiedContent?: string) => {
       try {
-        const content = await window.nodebook.readFile(f.path)
+        const content = verifiedContent ?? await window.nodebook.readFile(f.path)
         setActive(f)
         setDoc(content)
         setPendingReveal(null)
@@ -804,7 +803,7 @@ export default function App() {
   )
   const openOriginal = useCallback(() => {
     const hash = sourceDocument?.hash
-    if (!hash) return
+    if (!hash || !sourceDocument?.path) return
     void window.nodebook.distillOpenOriginal(hash).then((err) => {
       if (err) setError(err)
     })
@@ -835,10 +834,41 @@ export default function App() {
   }, [navigating, active?.path])
   const openCitation = useCallback(
     (c: NoteCitation, citationIndex: number) => {
-      const f = resolveFile(c.source)
-      if (!f || !active) return
+      if (!active) return
       const scrollTop = document.querySelector('.note-content .cm-scroller')?.scrollTop ?? 0
       const origin = { note: active, citation: citationIndex, scrollTop }
+      if (c.vaultSnapshot) {
+        const selector = c.vaultSnapshotId ?? resolveFile(c.source)?.path
+        const quote = c.quote
+        if (!selector || !quote) {
+          setError('Couldn’t find the saved vault source for this citation.')
+          return
+        }
+        void navigate(async () => {
+          const evidence = await window.nodebook.distillVaultEvidence(selector, c.start, c.end, quote)
+          if (!evidence) {
+            setError('Couldn’t verify this citation against the saved vault source.')
+            return null
+          }
+          const original = evidence.kind === 'note' && files.find((file) => file.path === evidence.path)
+          if (!original) {
+            setVaultEvidence(evidence)
+            return null
+          }
+          await readAndOpen(original, evidence.text)
+          setCitationOrigin(origin)
+          // CodeMirror stores a CRLF pair as one newline. The verified span is
+          // measured in the original file, which still has both characters.
+          const editorOffset = (offset: number): number =>
+            evidence.text.slice(0, offset).replaceAll('\r\n', '\n').length
+          setPendingReveal({ path: original.path,
+            from: editorOffset(evidence.start), to: editorOffset(evidence.end) })
+          return true
+        }).catch(() => setError('Couldn’t read the saved vault source.'))
+        return
+      }
+      const f = resolveFile(c.source)
+      if (!f) return
       void openFile(f).then((content) => {
         if (content === null) return
         setCitationOrigin(origin)
@@ -851,7 +881,7 @@ export default function App() {
         }
       })
     },
-    [resolveFile, openFile, active]
+    [resolveFile, openFile, active, files, navigate, readAndOpen]
   )
   const openAskPassage = useCallback(
     (c: Citation): void => {
@@ -1160,7 +1190,7 @@ export default function App() {
   const startDistilling = useCallback(
     async (start: () => Promise<DistillRunResult>, options: {
       runId?: string
-      estimate?: DistillEstimate
+      estimate?: DistillEstimate['full']
     }) => {
       const owner = currentVault.current
       if (!owner || switchingVault.current || activeDistill.current) return
@@ -1185,7 +1215,7 @@ export default function App() {
         if (!inCurrentVault()) return
         // A delayed or failed list refresh must never make a completed run resumable again.
         replaceRuns(currentRuns.current.map((run) => run.id === res.runId
-          ? { ...run, notes: res.stats.notes, unfinished: false }
+          ? { ...run, notes: res.stats.notes, unfinished: false, reading: res.reading }
           : run))
         if (navigationVersion.current === startView && !navigation.current && !noteHasChanges() && !configHasChanges()) {
           setGraphOpen(false)
@@ -1213,9 +1243,6 @@ export default function App() {
           why.push(
             `${s.recovered} quote${s.recovered === 1 ? ' was' : 's were'} found under a different passage and kept`
           )
-        if (s.failedWindows > 0)
-          why.push(`${s.failedWindows} of ${s.windows} steps got an unusable model response`)
-        const read = s.coverage === 1 ? 'all' : `about ${Math.round(s.coverage * 100)}%`
         const preserved = res.figures?.length ?? 0
         const onlyFigures = preserved > 0 && s.chunks === 0
         const summary = s.notes === 0
@@ -1223,9 +1250,8 @@ export default function App() {
           : `Staged ${s.notes} note${s.notes === 1 ? '' : 's'}. Choose Merge to add them to your vault.`
         setDistillDoneNote([
           onlyFigures ? 'Staged the source document and its figures. Choose Merge to add them to your vault.' : summary,
-          res.pdf && describePdfExtraction(res.pdf),
           figureCoverageText(preserved, res.figureCoverage?.skipped, res.figureCoverage?.uninspectedPages),
-          onlyFigures ? 'There were no passages of authored text to distill.' : `The model read ${read} of the extracted text.`,
+          readingCoverageText(res.reading, onlyFigures),
           ...why
         ].filter(Boolean).join(' '))
       } catch (e) {
@@ -1270,21 +1296,39 @@ export default function App() {
 
   const discardImport = useCallback((id: string) => {
     if (pendingImport.current === id) pendingImport.current = null
+    setReadingPlan((pending) => pending?.docId === id ? null : pending)
     setPreparingImport((pending) => pending === id ? null : pending)
     void window.nodebook.distillDiscardPick(id).catch(() => {})
   }, [])
 
-  // Price the run, warn if it needs more steps than the budget allows, then go.
-  // The focus is passed to both halves so the estimate is made against the same
-  // prompt the run will send.
+  const startPreparedReading = useCallback(async (
+    docId: string, focus: string, encoding: string | undefined, estimate: DistillEstimate,
+    mode?: 'full' | 'sample'
+  ) => {
+    if (pendingImport.current !== docId) return
+    pendingImport.current = null
+    setReadingPlan(null)
+    try {
+      if (activeDistill.current) {
+        setError('A run is already in progress. Try again after it finishes or pauses.')
+        return
+      }
+      await startDistilling(() => window.nodebook.distillRun(docId, focus, encoding, estimate.preparedId, mode), {
+        estimate: mode === 'sample' ? estimate.sample : estimate.full
+      })
+    } finally {
+      discardImport(docId)
+    }
+  }, [discardImport, startDistilling])
+
   const estimateThenRun = useCallback(
     async (docId: string, focus: string, encoding?: string, previewed?: DistillEstimate) => {
       // Text imports use the exact preview the reader approved. Other formats
       // are prepared here after the focus has been chosen.
-      let est: DistillEstimate
+      let estimate: DistillEstimate
       setPreparingImport(docId)
       try {
-        est = previewed && !focus ? previewed :
+        estimate = previewed && !focus ? previewed :
           await window.nodebook.distillEstimate(docId, focus, encoding, previewed?.preparedId)
       } catch (err) {
         if (pendingImport.current !== docId) return
@@ -1294,52 +1338,28 @@ export default function App() {
       }
       if (pendingImport.current !== docId) return
       setPreparingImport(null)
-      const go = async (): Promise<void> => {
-        if (pendingImport.current !== docId) return
-        pendingImport.current = null
-        try {
-          if (activeDistill.current) {
-            setError('A document is already being distilled. Try again after it finishes or pauses.')
-            return
-          }
-          await startDistilling(() => window.nodebook.distillRun(docId, focus, encoding, est.preparedId), {
-            estimate: est
-          })
-        } finally {
-          discardImport(docId)
-        }
-      }
-      const sampled = est.totalWindows > est.maxCalls
-      if (sampled || est.pdf?.missing.length || est.figureCoverage?.skipped || est.figureCoverage?.uninspectedPages) {
-        const steps = sampled
-          ? `This document needs ${est.totalWindows} steps. Your budget covers ${est.calls} evenly spaced steps, about ${Math.round(est.coverage * 100)}% of the extracted text.`
-          : est.calls === 0 && est.figures?.length ? 'Save the source document and its figures without a model call?' :
-            `Read the extracted text in ${est.calls} step${est.calls === 1 ? '' : 's'}?`
-        setConfirm({
-          importId: docId,
-          message: [est.pdf && describePdfExtraction(est.pdf),
-            figureCoverageText(est.figures?.length, est.figureCoverage?.skipped, est.figureCoverage?.uninspectedPages),
-            steps].filter(Boolean).join(' '),
-          confirmLabel: sampled ? `Read ${est.calls} steps` : est.calls === 0 && est.figures?.length ? 'Save figures' : 'Continue with extracted text',
-          onConfirm: () => {
-            setConfirm(null)
-            void go()
-          }
-        })
+      if (estimate.vault && !estimate.vault.destination) {
+        discardImport(docId)
+        setError('Choose a chat provider in Settings before distilling the vault.')
         return
       }
-      await go()
+      if (estimate.vault || estimate.requiresChoice || estimate.pdf?.missing.length ||
+          estimate.figureCoverage?.skipped || estimate.figureCoverage?.uninspectedPages) {
+        setReadingPlan({ docId, focus, encoding, estimate })
+        return
+      }
+      await startPreparedReading(docId, focus, encoding, estimate)
     },
-    [startDistilling, discardImport]
+    [discardImport, startPreparedReading]
   )
 
-  const runDistill = useCallback(async () => {
+  const runDistill = useCallback(async (kind: 'document' | 'vault' = 'document') => {
     const owner = currentVault.current
     if (!owner || switchingVault.current || activeDistill.current || pickingImport.current) return
     pickingImport.current = true
     try {
       // Main hands back an opaque id for the picked document, never a path.
-      const doc = await window.nodebook.distillPick()
+      const doc = await (kind === 'vault' ? window.nodebook.distillPickVault() : window.nodebook.distillPick())
       if (!doc) return
       if (currentVault.current !== owner || switchingVault.current || activeDistill.current) {
         discardImport(doc.id)
@@ -1347,11 +1367,10 @@ export default function App() {
       }
       if (pendingImport.current) discardImport(pendingImport.current)
       pendingImport.current = doc.id
-      setConfirm((request) => request?.importId ? null : request)
       setImportDocument(doc)
     } catch (err) {
       if (currentVault.current === owner && !switchingVault.current) {
-        setError(`Couldn't pick a document: ${String(err)}`)
+        setError(`Couldn’t prepare the ${kind}: ${err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : String(err)}`)
       }
     } finally {
       pickingImport.current = false
@@ -1388,6 +1407,29 @@ export default function App() {
     },
     [navigate]
   )
+
+  const importBook = useCallback(() => {
+    const owner = currentVault.current
+    if (!owner || switchingVault.current || activeDistill.current) return
+    void navigate(async () => {
+      try {
+        const id = await window.nodebook.bookImport()
+        if (!id || currentVault.current !== owner || switchingVault.current) return null
+        await refreshRuns(owner)
+        setGraphOpen(false)
+        setAskOpen(false)
+        setHelpOpen(false)
+        setSettingsOpen(false)
+        setReaderOrigin(null)
+        setDistillRun({ runId: id, opening: ++bookOpening.current })
+      } catch (err) {
+        if (currentVault.current === owner && !switchingVault.current) {
+          setError(`Couldn’t open this book. ${err instanceof Error ? err.message : String(err)}`)
+        }
+        return null
+      }
+    })
+  }, [navigate, refreshRuns])
 
   const discardStagedRun = useCallback(
     (run: DistillRunInfo) => {
@@ -1592,6 +1634,12 @@ export default function App() {
   const bookVisible = mapPaneVisible && !!distillRun
   const graphVisible = mapPaneVisible && graphOpen && !distillRun
   const mountedBook = distillRun ?? readerOrigin?.book
+  const bookInfo = stagedRuns.find((run) => run.id === mountedBook?.runId)
+  const readingWarnings = readingPlan ? [
+    readingPlan.estimate.pdf && describePdfExtraction(readingPlan.estimate.pdf),
+    figureCoverageText(readingPlan.estimate.figures?.length, readingPlan.estimate.figureCoverage?.skipped,
+      readingPlan.estimate.figureCoverage?.uninspectedPages)
+  ].filter(Boolean).join(' ') : ''
   const mountVaultMap = graphOpen || readerOrigin?.book === null
   const appControls = (
     <span className="app-controls">
@@ -1618,9 +1666,15 @@ export default function App() {
         {vault && (
           <div className="vault-heading">
             <div className="vault-path" title={vault}>{vault.split('/').pop()}</div>
-            <button className="vault-map-link" type="button" onClick={() => showActiveMap(true)}>
-              Whole vault map
-            </button>
+            <div className="vault-actions">
+              <button className="vault-map-link" type="button" onClick={() => showActiveMap(true)}>
+                Whole vault map
+              </button>
+              <button className="vault-map-link" type="button" onClick={() => void runDistill('vault')}
+                disabled={navigating || distillBusy || !!preparingImport}>
+                Distill vault…
+              </button>
+            </div>
           </div>
         )}
         {vault && (
@@ -1665,10 +1719,14 @@ export default function App() {
               </span>
             </button>
           ))}
-        {vault && stagedRuns.length > 0 && (
+        {vault && (
           <div className="runs-section">
             <div className="runs-header">Distilled runs</div>
+            <button type="button" className="import-book-button" onClick={importBook} disabled={navigating || distillBusy}>
+              Open distilled book…
+            </button>
             {stagedRuns.map((r) => {
+              const label = r.title ?? r.id
               const activity = distilling?.runId === r.id ? distilling : null
               const discardDisabled = !!activity || discardingRuns.current.has(r.id)
               const openDisabled = discardDisabled || (r.unfinished && distillBusy)
@@ -1689,7 +1747,7 @@ export default function App() {
                   key={r.id}
                   className="run-item" data-run-id={r.id}
                   role="group"
-                  aria-label={`Distilled run ${r.id}`}
+                  aria-label={`Distilled run ${label}`}
                   data-open-disabled={openDisabled}
                   tabIndex={-1}
                   onClick={(e) => {
@@ -1704,14 +1762,14 @@ export default function App() {
                   <button
                     className="run-item-open"
                     type="button"
-                    aria-label={activity ? `${r.id}, ${status}` : `${r.unfinished ? 'Resume' : 'Open'} run ${r.id}`}
+                    aria-label={activity ? `${label}, ${status}` : `${r.unfinished ? 'Resume' : 'Open'} run ${label}`}
                     disabled={openDisabled}
                     onClick={(e) => {
                       if (e.detail <= 1) open()
                     }}
                   >
-                    <span className="run-item-name" title={r.id}>{r.id}</span>
-                    <span className="run-item-meta">{status}</span>
+                    <span className="run-item-name" title={label}>{label}</span>
+                    <span className="run-item-meta">{r.sourceKind === 'vault' ? `Vault · ${status}` : status}</span>
                   </button>
                   {r.unfinished && !activity && (
                     <button
@@ -1729,7 +1787,7 @@ export default function App() {
                   <button
                     className="run-item-del"
                     type="button"
-                    aria-label={`Discard run ${r.id}`}
+                    aria-label={`Discard run ${label}`}
                     title="Discard this staged run"
                     disabled={discardDisabled}
                     onClick={() => discardStagedRun(r)}
@@ -1837,6 +1895,13 @@ export default function App() {
             <BookMap
               key={`distill-${mountedBook.runId}-${mountedBook.opening}`}
               runId={mountedBook.runId}
+              title={bookInfo?.title}
+              gallery={bookInfo?.gallery}
+              vaultDistill={bookInfo?.sourceKind === 'vault'}
+              readingSummary={bookInfo && !bookInfo.unfinished ? readingCoverageText(bookInfo.reading) : undefined}
+              exportAction={bookVisible && bookInfo && !bookInfo.unfinished ? (
+                <button type="button" className="status-btn" onClick={() => setExportBook(mountedBook)}>Export book…</button>
+              ) : undefined}
               themeOverviewThreshold={themeOverviewThreshold}
               active={bookVisible}
               vaultRevision={graphEpoch}
@@ -1849,7 +1914,7 @@ export default function App() {
                 <button type="button" className="status-btn distill-merge-btn"
                   onClick={mergeStatus.status.merged ? () => void undoMerge() : mergeDistillRun}
                   disabled={!!currentMergeWork}>
-                  {currentMergeWork?.label ?? (mergeStatus.status.merged ? 'Undo merge' : 'Merge book…')}
+                  {currentMergeWork?.label ?? (mergeStatus.status.merged ? 'Undo merge' : bookInfo?.sourceKind === 'vault' ? 'Merge notes…' : 'Merge book…')}
                 </button>
               ) : undefined}
               statusSlot={bookVisible ? appControls : undefined}
@@ -2028,8 +2093,9 @@ export default function App() {
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />
       )}
+      {vaultEvidence && <VaultEvidenceDialog evidence={vaultEvidence} onClose={() => setVaultEvidence(null)} />}
       {importDocument && (
-        <ImportPrompt key={importDocument.id} document={importDocument} presets={FOCUS_LENSES}
+        <ImportPrompt key={importDocument.id} document={importDocument} presets={[...FOCUS_LENSES]}
           onCancel={() => {
             discardImport(importDocument.id)
             setImportDocument(null)
@@ -2039,6 +2105,30 @@ export default function App() {
             void estimateThenRun(importDocument.id, focus, encoding, estimate)
           }} />
       )}
+      {exportBook && exportBook === distillRun && (
+        <BookExportDialog runId={exportBook.runId} vaultDistill={bookInfo?.sourceKind === 'vault'}
+          onClose={() => setExportBook(null)} />
+      )}
+      {readingPlan && !savePrompt && (readingPlan.estimate.requiresChoice ? (
+        <ReadingPlanDialog key={readingPlan.docId} estimate={readingPlan.estimate} warnings={readingWarnings}
+          preview={(from, size) => window.nodebook.distillEstimate(
+            readingPlan.docId, readingPlan.focus, readingPlan.encoding, from.preparedId, size
+          )}
+          onChoose={(mode, estimate) => void startPreparedReading(
+            readingPlan.docId, readingPlan.focus, readingPlan.encoding, estimate, mode
+          )}
+          onCancel={() => discardImport(readingPlan.docId)} />
+      ) : (
+        <Confirm message={readingPlan.estimate.vault
+          ? `${vaultReadingDisclosure(readingPlan.estimate, 'full')} ${readingSteps(readingPlan.estimate.full.calls)} planned. Your focus and draft note text may also be sent. The result stays staged until you merge it.`
+          : readingWarnings}
+          confirmLabel={readingPlan.estimate.vault ? 'Distill vault' :
+            readingPlan.estimate.full.calls === 0 ? 'Save figures' : 'Continue with extracted text'}
+          onConfirm={() => void startPreparedReading(
+            readingPlan.docId, readingPlan.focus, readingPlan.encoding, readingPlan.estimate
+          )}
+          onCancel={() => discardImport(readingPlan.docId)} />
+      ))}
       {prompt && (
         <Prompt
           key={prompt.seq}
@@ -2057,6 +2147,7 @@ export default function App() {
         <MergeDialog
           plan={mergePlan.plan}
           folder={`Distilled/${mergePlan.run.runId}`}
+          vaultDistill={bookInfo?.sourceKind === 'vault'}
           onCancel={() => setMergePlan(null)}
           onConfirm={(sameAs) => confirmMerge(mergePlan.run.runId, sameAs)}
         />
@@ -2079,7 +2170,6 @@ export default function App() {
           confirmLabel={confirm.confirmLabel}
           onConfirm={confirm.onConfirm}
           onCancel={() => {
-            if (confirm.importId) discardImport(confirm.importId)
             setConfirm(null)
           }}
         />
@@ -2097,9 +2187,8 @@ export default function App() {
             <span className="distill-toast-lines">
               {distillEstimate && (
                 <span className="distill-toast-plan">
-                  Reading {distillEstimate.chunks} passage
-                  {distillEstimate.chunks === 1 ? '' : 's'} in {distillEstimate.calls} step
-                  {distillEstimate.calls === 1 ? '' : 's'}.
+                  {distillEstimate.calls === 0 ? 'Saving the source and figures.' :
+                    `Planned reading is ${readingSteps(distillEstimate.calls)} covering ${coveragePercent(distillEstimate.coverage)} of the extracted text.`}
                 </span>
               )}
               <span className="distill-toast-label">

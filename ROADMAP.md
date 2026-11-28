@@ -23,7 +23,7 @@ Merge suggests notes that might describe the same idea. When a reader confirms a
 
 ## Evaluate imports and local models
 
-- Establish a repeatable real-provider quality check alongside the offline distill evaluation. Track how many target concepts appear and whether the sources support each relationship. [Book import measurements](docs/distill-documents.md) · [Quality trials](docs/quality-trials.md)
+- Establish a repeatable real-provider quality check alongside the offline distill evaluation. Track how many target concepts appear and whether the sources support each relationship. [Book import measurements](docs/distill-documents.md) · [Hosted and local quality trials](docs/quality-trials.md#compact-offline-candidates)
 - Revisit running a chat model inside Nodebook if users need offline chat without a separate local service. That option would require per-platform packaging, a model download and model management. Ollama and compatible local endpoints work today. [Search and chat](docs/talk-to-docs.md)
 
 ## Maintain the desktop app

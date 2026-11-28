@@ -41,23 +41,30 @@ export function localDirectory(vault: string, directory: string, create = false)
   return true
 }
 
-export function readLocalFile(vault: string, path: string, maxBytes?: number): Buffer | null {
+export function readLocalFile(vault: string, path: string, maxBytes?: number, prefix = false): Buffer | null {
   try {
     if (!isAbsolute(path) || resolve(path) !== path || !localDirectory(vault, dirname(path))) return null
+    const before = lstatSync(path, { bigint: true })
+    if (!before.isFile() || before.nlink !== 1n) return null
     const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
-      const stat = fstatSync(fd)
-      if (!stat.isFile() || stat.nlink !== 1) return null
+      // Windows does not provide O_NOFOLLOW. Verify that the handle and the
+      // current directory entry both identify the ordinary file seen above.
+      const stat = fstatSync(fd, { bigint: true })
+      const named = lstatSync(path, { bigint: true })
+      if (!stat.isFile() || stat.nlink !== 1n || stat.dev !== before.dev || stat.ino !== before.ino ||
+          !named.isFile() || named.nlink !== 1n || named.dev !== stat.dev || named.ino !== stat.ino) return null
       if (maxBytes === undefined) return readFileSync(fd)
-      if (stat.size > maxBytes) return null
-      const bytes = Buffer.allocUnsafe(stat.size)
+      const size = Number(stat.size)
+      if (!prefix && size > maxBytes) return null
+      const bytes = Buffer.allocUnsafe(Math.min(size, maxBytes))
       let offset = 0
       while (offset < bytes.length) {
         const n = readSync(fd, bytes, offset, bytes.length - offset, null)
         if (!n) return null
         offset += n
       }
-      return fstatSync(fd).size === stat.size ? bytes : null
+      return fstatSync(fd, { bigint: true }).size === stat.size ? bytes : null
     } finally {
       closeSync(fd)
     }

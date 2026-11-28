@@ -31,10 +31,15 @@ export function ImportPrompt({ document, presets, onConfirm, onCancel }: {
   const estimate = current && 'estimate' in current ? current.estimate : undefined
   return (
     <Prompt title="What should the notes focus on? (optional)"
-      placeholder="e.g. the arguments and the evidence for them" confirmLabel="Distill"
+      placeholder="e.g. the arguments and the evidence for them"
+      confirmLabel={document.vaultNotes === undefined ? 'Distill' : 'Review reading plan'}
       presets={presets} maxLength={DISTILL_FOCUS_MAX} allowEmpty
       confirmDisabled={!!options && !estimate}
       onConfirm={(value) => onConfirm(value, selection || undefined, estimate)} onCancel={onCancel}>
+      {document.vaultNotes !== undefined && <p>
+        Distill uses a saved snapshot of {document.vaultNotes} vault {document.vaultNotes === 1 ? 'note' : 'notes'} to propose
+        new notes and factual relations with source quotes. The whole vault map shows existing links and groups related notes.
+      </p>}
       {options && <EncodingPreview options={options} selection={selection} onChange={(value) => {
         setResult(null)
         setSelection(value)

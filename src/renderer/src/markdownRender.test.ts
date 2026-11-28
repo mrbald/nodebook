@@ -38,3 +38,13 @@ it('resolves only managed relative images in the scoped reader and counts repeat
   expect(linked).toContain('data-figure-id')
   expect(linked).not.toContain('<a ')
 })
+
+
+it('keeps only web destinations actionable in staged markdown', () => {
+  const text = '[Local](note.md) [Email](mailto:test@example.com) [Web](https://example.com/read)'
+  const staged = renderMarkdown(text, { path: 'note.md', runId: 'run' })
+  expect(staged).toContain('<a>Local</a>')
+  expect(staged).toContain('<a>Email</a>')
+  expect(staged).toContain('<a href="https://example.com/read">Web</a>')
+  expect(renderMarkdown(text)).toContain('<a href="note.md">Local</a>')
+})

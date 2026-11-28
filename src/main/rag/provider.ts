@@ -145,6 +145,11 @@ export type ProviderKind =
   | 'mcp'
 
 export interface ProviderConfig {
+  /** Enforce the approved HTTP destination and keep subscription CLIs in
+   * text-only, tool-free sessions when sending vault passages. */
+  vaultInput?: boolean
+  /** Optional distillation receipt. Adapters pass only the reported model ID. */
+  onModel?: (model: string) => void
   kind: ProviderKind
   /** Model name/id for the chosen backend. Empty = the backend's own default. */
   model?: string

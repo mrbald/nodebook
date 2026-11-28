@@ -100,6 +100,22 @@ describe('themeNamingPrompt', () => {
     expect(user).toContain('- Faction\n  A number of citizens.')
     // A member with no summary is still listed, on its own line.
     expect(user).toContain('- Liberty')
+    expect(user.indexOf('- Union')).toBeLessThan(user.indexOf('- Liberty'))
+  })
+
+  it.each([0, 12, 19])('includes the central note at position %i and spans large groups in eight places', (medoidIndex) => {
+    const members = Array.from({ length: 20 }, (_, i) => ({ title: `Note ${i}`, summary: '' }))
+    const { user } = themeNamingPrompt([{ members, medoidIndex }])
+    const selected = user.split('\n').filter(line => line.startsWith('- '))
+    expect(new Set(selected).size).toBe(8)
+    expect(selected).toHaveLength(8)
+    expect(selected[0]).toBe(`- Note ${medoidIndex}`)
+    expect(selected).toContain('- Note 0')
+    expect(selected).toContain('- Note 19')
+    if (medoidIndex === 12)
+      expect(selected).toEqual([12, 0, 3, 6, 9, 13, 16, 19].map(i => `- Note ${i}`))
+    const changed = members.map((m, i) => i < 8 ? m : { ...m, title: `Later ${i}` })
+    expect(themeNamingPrompt([{ members: changed, medoidIndex }]).user).not.toBe(user)
   })
 })
 

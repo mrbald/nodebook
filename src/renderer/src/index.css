@@ -102,6 +102,15 @@ body {
   justify-content: space-between;
   padding: 0 14px 8px;
 }
+.vault-actions {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+.vault-map-link:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 .vault-map-link,
 .search-hit-map {
   color: var(--accent);
@@ -2253,4 +2262,126 @@ body {
   flex: 1;
   min-height: 0;
   height: auto;
+}
+
+.reading-plan-dialog {
+  width: min(32rem, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  font-size: 14px;
+}
+
+.reading-plan-options {
+  display: grid;
+  gap: 12px;
+}
+
+.reading-plan-options section {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.reading-plan-options h3,
+.reading-plan-options p {
+  margin: 0 0 6px;
+}
+
+.reading-plan-options form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 6px;
+}
+
+.reading-plan-options input {
+  width: 6rem;
+}
+
+.reading-plan-dialog button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.import-book-button {
+  display: block;
+  padding: 4px 6px;
+  margin-bottom: 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text);
+  background: var(--bg-elev);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.import-book-button:hover {
+  border-color: var(--accent);
+}
+
+.book-export-dialog {
+  width: min(46rem, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  font-size: 14px;
+}
+
+.book-export-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.book-export-name {
+  flex-basis: 100%;
+}
+
+.book-export-dialog button:disabled,
+.import-book-button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.book-export-review {
+  min-height: 8rem;
+  max-height: 42vh;
+  overflow: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.book-export-review pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.book-export-review details {
+  padding: 5px 0;
+}
+
+.book-export-review figure {
+  margin: 12px 0;
+}
+
+.book-export-image {
+  overflow: auto;
+}
+
+.book-export-image[data-actual-size="false"] img {
+  max-width: 100%;
+  max-height: 18rem;
+}
+
+.book-export-reviewed {
+  margin-top: 12px;
+}
+
+.vault-evidence-passage {
+  max-height: 50vh;
+  overflow: auto;
 }

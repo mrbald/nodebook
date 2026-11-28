@@ -40,8 +40,8 @@ const NAME_CAP = 60
 /** Members listed per theme in the naming prompt, and how much of each note's
  *  summary goes with them. Naming needs a sense of the group, not the whole
  *  group — and the prompt has to fit a small model's window too. */
-const PROMPT_MEMBERS = 8
-const PROMPT_SUMMARY = 140
+export const PROMPT_MEMBERS = 8
+export const PROMPT_SUMMARY = 140
 
 /** How many themes for `n` notes: about √n, clamped to [3, 16] and never more
  *  than there are notes. */
@@ -92,6 +92,25 @@ export interface ThemeMember {
   summary: string
 }
 
+interface ThemePromptGroup {
+  members: ThemeMember[]
+  /** Position of the most central note within this group's member list. */
+  medoidIndex?: number
+}
+
+function membersForNaming({ members, medoidIndex }: ThemePromptGroup): ThemeMember[] {
+  if (members.length <= PROMPT_MEMBERS) return members
+  const center = medoidIndex === undefined ? undefined : members[medoidIndex]
+  const others = center ? members.filter((_, index) => index !== medoidIndex) : members
+  const count = PROMPT_MEMBERS - (center ? 1 : 0)
+  // Include both ends so a theme that runs through the book is represented
+  // even when the central note was taken from its opening or closing pages.
+  const spread = Array.from({ length: count }, (_, i) =>
+    others[Math.round(i * (others.length - 1) / (count - 1))]
+  )
+  return center ? [center, ...spread] : spread
+}
+
 /** The `language` field comes first on purpose. Asked only to "write in the
  *  same language as the notes", a model without extended thinking named the
  *  groups of an English book in Russian, Polish and Turkish on identical
@@ -112,10 +131,27 @@ export const THEME_KEYS: ReadonlySet<string> = new Set(['language', 'themes', 'i
  * indented under it — the same shape as the extraction prompt's `[chunk N]`
  * blocks, so a stub can answer it by reading its own input.
  */
-export function themeNamingPrompt(clusters: { members: ThemeMember[] }[]): {
+export function themeNamingPrompt(clusters: ThemePromptGroup[]): {
   system: string
   user: string
 } {
+  const body = clusters
+    .map((c, i) => formatThemeGroup(i, membersForNaming(c).map((m) =>
+      formatThemeMember(m.title, m.summary.replace(/\s+/g, ' ').trim().slice(0, PROMPT_SUMMARY))
+    )))
+    .join('\n\n')
+  return themeNamingPromptV1(body, clusters.length)
+}
+
+export function formatThemeGroup(index: number | string, members: string[]): string {
+  return `[theme ${index}]\n${members.join('\n')}`
+}
+
+export function formatThemeMember(title: string, summary: string): string {
+  return summary ? `- ${title}\n  ${summary}` : `- ${title}`
+}
+
+export function themeNamingPromptV1(body: string, count: number | string): { system: string; user: string } {
   const system =
     'You name groups of related notes. Each group is a set of notes that belong ' +
     'together; give it a SHORT name — 2 to 4 words — saying what the group is ' +
@@ -124,20 +160,8 @@ export function themeNamingPrompt(clusters: { members: ThemeMember[] }[]): {
     'note\'s title as the group name, and do ' +
     'not give two groups the same name. Return ONLY JSON in this exact shape:\n' +
     SCHEMA_HINT
-  const body = clusters
-    .map((c, i) => {
-      const members = c.members
-        .slice(0, PROMPT_MEMBERS)
-        .map((m) => {
-          const summary = m.summary.replace(/\s+/g, ' ').trim().slice(0, PROMPT_SUMMARY)
-          return summary ? `- ${m.title}\n  ${summary}` : `- ${m.title}`
-        })
-        .join('\n')
-      return `[theme ${i}]\n${members}`
-    })
-    .join('\n\n')
   const user =
-    `Name each of these ${clusters.length} groups of notes. One entry per group, ` +
+    `Name each of these ${count} groups of notes. One entry per group, ` +
     'using the group\'s own number as "index".\n\nGROUPS:\n\n' +
     body
   return { system, user }

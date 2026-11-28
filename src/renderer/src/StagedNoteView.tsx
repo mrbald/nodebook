@@ -5,6 +5,7 @@ import { IMPORT_TEXT_ENCODINGS, importTextEncodingLabel } from '../../shared/tex
 import { parseCitations, resolveCitationSpan, type NoteCitation } from './citations'
 import { EncodingPreview } from './EncodingPreview'
 import { renderMarkdown } from './markdownRender'
+import { SourcePassage } from './VaultEvidenceDialog'
 
 /**
  * One note of a staged distill run, READ-ONLY — so you can see what a run
@@ -20,9 +21,6 @@ import { renderMarkdown } from './markdownRender'
  * checked before anything is written. Clicking one shows that passage with the
  * quote marked, in this same pane.
  */
-
-/** Characters of the document shown either side of a cited passage. */
-const CONTEXT = 1200
 
 export function StagedNoteView({
   runId,
@@ -49,6 +47,7 @@ export function StagedNoteView({
     end: number
     exact: boolean
     damaged: boolean
+    evidenceKind?: 'note' | 'snapshot'
   } | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [showHistorical, setShowHistorical] = useState(false)
@@ -92,6 +91,16 @@ export function StagedNoteView({
     }
   }
 
+  const activateMarkdown = (event: React.MouseEvent): void => {
+    viewImage(event)
+    if (event.defaultPrevented || !(event.target instanceof Element)) return
+    const link = event.target.closest('a[href]')
+    if (!link) return
+    event.preventDefault()
+    const href = link.getAttribute('href')
+    if (href && /^https?:\/\//i.test(href)) void window.nodebook.openExternal(href)
+  }
+
   useLayoutEffect(() => {
     if (passage) passageBack.current?.focus({ preventScroll: true })
     else citationOrigin.current?.focus({ preventScroll: true })
@@ -101,6 +110,18 @@ export function StagedNoteView({
     const requests = citationRequest.current
     const request = ++requests.revision
     try {
+      if (c.vaultSnapshot && c.quote) {
+        const evidence = await window.nodebook.distillVaultEvidence(runId, c.start, c.end, c.quote)
+        if (requests.revision !== request) return
+        if (!evidence) {
+          setMessage('Couldn’t verify this citation against the saved vault source.')
+          return
+        }
+        citationOrigin.current = trigger
+        setMessage(null)
+        setPassage({ ...evidence, source: evidence.title, exact: true, damaged: false, evidenceKind: evidence.kind })
+        return
+      }
       const source = await window.nodebook.distillReadNote(runId, c.source)
       if (requests.revision !== request) return
       if (!source) {
@@ -170,7 +191,10 @@ export function StagedNoteView({
           </button>
           {passage.damaged && <p className="staged-reading-notice">This passage comes from the damaged source saved with the run.</p>}
           {!passage.exact && <div className="staged-note-msg">The passage moved. The match is highlighted below.</div>}
-          <Passage {...passage} />
+          {passage.evidenceKind && <p className="staged-reading-notice">
+            {passage.evidenceKind === 'note' ? 'Verified original note' : 'Saved vault snapshot. The original note has changed or is unavailable.'}
+          </p>}
+          <SourcePassage {...passage} />
         </div>
       )}
       <div className="staged-note-body" hidden={!!passage}>
@@ -196,7 +220,8 @@ export function StagedNoteView({
         ) : (
           <div
             className="staged-note-rendered"
-            onClick={viewImage}
+            onClick={activateMarkdown}
+            onAuxClick={activateMarkdown}
             onKeyDown={(e) => {
               if (e.target instanceof HTMLImageElement && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault()
@@ -213,12 +238,20 @@ export function StagedNoteView({
       {citations.length > 0 && (
         <section className="sources staged-note-sources" hidden={!!passage}>
           <h2>Sources</h2>
-          {citations.map((c, i) => (
+          {citations.map((c, i) => c.quoteOnly ? (
+            <div key={i} className="outbound-item source-cite">
+              <span>
+                {c.source || 'Source excerpt'} {c.where && <span className="source-span">{c.where}</span>}
+                <span className="source-from"> · {c.source ? 'Source position unverified' : 'Excerpt only'}</span>
+              </span>
+              <span className="source-quote">{c.quote}</span>
+            </div>
+          ) : (
             <button
               key={i}
               className="outbound-item is-link source-cite"
               type="button"
-              title={`Show this quote in the run's copy of ${c.source}`}
+              title={c.vaultSnapshot ? 'Show verified vault evidence' : `Show this quote in the run's copy of ${c.source}`}
               onClick={(event) => { void openCitation(c, event.currentTarget) }}
             >
               <span>
@@ -393,28 +426,4 @@ function recoveryMessage(error: unknown): string {
   if (!(error instanceof Error)) return 'Couldn’t prepare a reading copy.'
   // Electron prefixes rejected handlers with the channel and Error class.
   return error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
-}
-
-/** The cited span with some document either side, the quote marked. Plain text
- *  in React nodes (so it is escaped by construction), wrapped at `pre-wrap`. */
-function Passage({
-  text,
-  start,
-  end
-}: {
-  text: string
-  start: number
-  end: number
-}): React.JSX.Element {
-  const from = Math.max(0, start - CONTEXT)
-  const to = Math.min(text.length, end + CONTEXT)
-  return (
-    <div className="staged-source">
-      {from > 0 && <span className="staged-source-cut">…</span>}
-      {text.slice(from, start)}
-      <mark>{text.slice(start, end)}</mark>
-      {text.slice(end, to)}
-      {to < text.length && <span className="staged-source-cut">…</span>}
-    </div>
-  )
 }

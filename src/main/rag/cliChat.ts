@@ -309,13 +309,17 @@ async function* runCliLines(
 
 const IMAGE_CLI_OUTPUT_LIMIT = 512 * 1024
 
-async function codexImageResult(file: string, cfg: ProviderConfig, req: ChatRequest, image: ChatImage): Promise<RunResult> {
-  const cwd = await mkdtemp(join(tmpdir(), 'nodebook-vision-'))
+async function isolatedCodexResult(file: string, cfg: ProviderConfig, req: ChatRequest): Promise<RunResult> {
+  const cwd = await mkdtemp(join(tmpdir(), 'nodebook-prompt-'))
   try {
-    const extension = image.mime === 'image/jpeg' ? 'jpg' : image.mime.slice('image/'.length)
-    if (!/^(?:png|jpg|gif|webp)$/.test(extension)) throw new Error('Unsupported figure image type.')
-    const path = join(cwd, `figure.${extension}`)
-    await writeFile(path, image.bytes, { mode: 0o600, signal: req.signal })
+    const attachments: string[] = []
+    if (req.image) {
+      const extension = req.image.mime === 'image/jpeg' ? 'jpg' : req.image.mime.slice('image/'.length)
+      if (!/^(?:png|jpg|gif|webp)$/.test(extension)) throw new Error('Unsupported figure image type.')
+      const path = join(cwd, `figure.${extension}`)
+      await writeFile(path, req.image.bytes, { mode: 0o600, signal: req.signal })
+      attachments.push('--image', path)
+    }
     const args = [
       'exec', '--json', '--skip-git-repo-check', '--ephemeral',
       '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
@@ -324,7 +328,7 @@ async function codexImageResult(file: string, cfg: ProviderConfig, req: ChatRequ
       '--disable', 'hooks', '--disable', 'plugins', '--disable', 'remote_plugin',
       '--disable', 'multi_agent', '--disable', 'multi_agent_v2',
       ...(cfg.model ? ['-m', cfg.model] : []),
-      '--image', path, '--', '-'
+      ...attachments, '--', '-'
     ]
     return await runCli(file, args, {
       cwd, input: flattenChatRequest(req), signal: req.signal, maxOutput: IMAGE_CLI_OUTPUT_LIMIT
@@ -358,14 +362,15 @@ export function codexCliChat(cfg: ProviderConfig): ChatModel {
         ...(cfg.model ? ['-m', cfg.model] : []),
         '-' // read the prompt from stdin
       ]
-      const { code, stdout, stderr } = req.image
-        ? await codexImageResult(file, cfg, req, req.image)
+      const isolated = Boolean(req.image || cfg.vaultInput)
+      const { code, stdout, stderr } = isolated
+        ? await isolatedCodexResult(file, cfg, req)
         : await runCli(file, args, {
           input: flattenChatRequest(req),
           signal: req.signal,
           cwd: scratchCwd()
         })
-      const { text, error } = parseCodexEvents(stdout, Boolean(req.image))
+      const { text, error } = parseCodexEvents(stdout, isolated)
       if (error)
         throw cliFailure(`Codex: ${error}`, error, { retryable: !isAuthMessage(error) })
       if (code !== 0)
@@ -389,6 +394,7 @@ export function codexCliChat(cfg: ProviderConfig): ChatModel {
 }
 
 interface ClaudeEvent {
+  model?: string
   type?: string
   event?: { type?: string; delta?: { type?: string; text?: string } }
   is_error?: boolean
@@ -402,7 +408,7 @@ interface ClaudeEvent {
  *  the deltas already carried, and taking both would duplicate the answer. */
 export function parseClaudeLine(
   line: string
-): { delta?: string; final?: string; error?: string } | null {
+): { delta?: string; final?: string; error?: string; model?: string } | null {
   const trimmed = line.trim()
   if (!trimmed) return null
   let ev: ClaudeEvent
@@ -411,6 +417,7 @@ export function parseClaudeLine(
   } catch {
     return null
   }
+  if (ev.type === 'system' && ev.subtype === 'init' && typeof ev.model === 'string') return { model: ev.model }
   if (ev.type === 'stream_event') {
     const inner = ev.event
     if (inner?.type === 'content_block_delta' && inner.delta?.type === 'text_delta')
@@ -514,6 +521,7 @@ export function claudeCliChat(cfg: ProviderConfig): ChatModel {
         'stream-json',
         '--include-partial-messages',
         '--verbose',
+        ...(cfg.vaultInput ? ['--safe-mode', '--no-session-persistence', '--no-chrome'] : []),
         '--tools',
         none,
         '--strict-mcp-config',
@@ -533,6 +541,7 @@ export function claudeCliChat(cfg: ProviderConfig): ChatModel {
       })) {
         const ev = parseClaudeLine(line)
         if (!ev) continue
+        if (ev.model) cfg.onModel?.(ev.model)
         if (ev.error) failure ??= ev.error
         else if (ev.delta) {
           streamed = true

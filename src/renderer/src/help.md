@@ -91,16 +91,24 @@ To keep your own outline as a map, write it in an ordinary note first. Save the 
 - [[Ada Lovelace]] studied [[Analytical Engine]]
 ```
 
+## Distill the open vault
+
+**Whole vault map** shows the links your notes already contain and can group related notes into themes. Choose **Distill vault…** next to it to ask a model for draft notes and factual relations with source quotes. Nodebook prepares a local snapshot of saved Markdown note text and skips hidden files, maps, converted source documents and prior vault-distill notes.
+
+Choose a focus and select **Review reading plan**. Check how many notes will be read and which provider will receive passages. **Cancel** stops before any model call. Open the result marked **Vault** under **Distilled runs**. Select a quote under **Sources** to check it in the original note or, if the passage can no longer be verified there, the saved snapshot. Select **Merge notes…** and confirm when you want to add the drafts to your vault. Merge saves the full captured snapshot under `Sources/`, including text outside the reading sample. You can review and merge a finished run without a provider.
+
 ## Distill a document into notes
 
 1. Open a vault and choose **File → Distill a Document…**. Select a PDF, EPUB, Word `.docx`, HTML, Markdown or text file. Convert older `.doc` files to `.docx` first.
 2. For text, Markdown and HTML, check the encoding preview. If the letters look wrong, choose another encoding. You can leave the focus blank, choose **Arguments**, **Timeline** or **People**, or enter your own. Select **Distill**. The provider receives passages of the converted document and your focus.
-3. Check any warnings. For a PDF with missing text, continue with the extracted pages or cancel and use a text or OCR edition. If the reading exceeds your budget, the dialog shows what share of the extracted text it will read. Cancel and raise `[distill] maxCalls` in Settings for more coverage. A source containing only preserved figures can be staged without a model call.
-4. When the run finishes, read the coverage message. Open its name under **Distilled runs**. In **Scope → Standalone**, choose a note on the book map and press Enter to read it. Under **Sources**, select a quote to see the surrounding passage. Use the back buttons to return. A matching quote tells you where to check the model's interpretation.
+3. Check any warnings. For a PDF with missing text, continue with the extracted pages or cancel and use a text or OCR edition. Nodebook reads the full extracted text when it fits your budget. Over budget, compare **Read in full** and **Read sample** by step count and share of extracted text. Change the step count and choose **Update sample** to adjust this book’s sample. **Cancel** stops before any model call. A source containing only preserved figures can be staged without a model call.
+4. When the run finishes, read the coverage message. Open its name under **Distilled runs**. Choose **Reading coverage** to see how much extracted text the model read, how many steps failed and the count of pages without usable text. In **Scope → Standalone**, choose a note on the book map and press Enter to read it. Under **Sources**, select a quote to see the surrounding passage. Use the back buttons to return. A matching quote tells you where to check the model's interpretation.
 
-**Pause** keeps completed steps. Switching to another vault also pauses the run. Open the original vault and choose **Resume** under **Distilled runs** to continue. A second import of the same document creates a separate run.
+**Pause** keeps the approved plan, extracted source and completed steps, even if global reading settings change. Switching to another vault also pauses the run. Open the original vault and choose **Resume** under **Distilled runs** to continue. A second import of the same document creates a separate run.
 
 Choose **View → Themes** when the book has at least two themes and at least one note clearly belongs to a single theme. Select a theme and choose **Explore** to see its notes. Select a connection count to see which notes connect two themes. Use the path above the map to go back. **View → Note map** shows individual notes. **Scope → Overlay** shows the book alongside your vault. A dotted line between two notes with the same name marks a possible clash to review at merge.
+
+**Export book…** saves a finished run as a `.nbbook` file. You can include source text and figures. For a vault run, including the source shares all captured text, even outside the reading sample. Preview and review everything that will travel before you save. **Open distilled book…** under **Distilled runs** opens a shared book without a provider. Inspect its notes, reading coverage and provenance, then choose whether to merge it into the vault.
 
 ## Inspect a figure
 

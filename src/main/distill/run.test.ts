@@ -4,6 +4,9 @@ import {
   distill,
   probeChat,
   estimateDistill,
+  approveDistillReading,
+  checkDistillReading,
+  previewDistillReading,
   windowBudgets,
   DistillAborted,
   type DistillProgress
@@ -869,6 +872,73 @@ describe('estimateDistill', () => {
   })
 })
 
+describe('approved reading', () => {
+  const source = { file: 'B.md', text: SRC4 }
+
+  it('always reads in full when the document fits the saved budget', async () => {
+    const preview = previewDistillReading(source.text, { ...opts4, maxCalls: 4 }, undefined, 1)
+    expect(preview.requiresChoice).toBe(false)
+    const plan = approveDistillReading(preview, 'sample', true)
+    expect(plan.mode).toBe('full')
+    expect(plan.windows).toEqual([[0], [1], [2], [3]])
+    const result = await distill(source, { embedder, chat: scriptedChat(() => null) }, { readingPlan: plan })
+    expect(result.stats).toMatchObject({ windows: 4, coverage: 1 })
+  })
+
+  it('requires a reviewed choice over budget and reads the exact selected windows', async () => {
+    const preview = previewDistillReading(LONG, { windowSize: 600, maxCalls: 3 }, undefined, 2)
+    expect(preview.requiresChoice).toBe(true)
+    expect(preview.full.windows).toEqual([[0], [1], [2], [3], [4], [5], [6], [7]])
+    expect(preview.sample.windows).toEqual([[2], [6]])
+    expect(() => approveDistillReading(preview, undefined, true)).toThrow('choose full reading or sampling')
+    expect(() => approveDistillReading(preview, 'full', false)).toThrow('choose full reading or sampling')
+    for (const mode of ['full', 'sample'] as const) {
+      const seen: number[] = []
+      const chat = scriptedChat((_n, prompt) => {
+        for (const match of prompt.matchAll(/\[chunk (\d+)/g)) seen.push(Number(match[1]))
+        return null
+      })
+      const readingPlan = approveDistillReading(preview, mode, true)
+      const result = await distill({ ...source, text: LONG }, { embedder, chat }, { readingPlan })
+      expect(seen).toEqual(preview[mode].windows.flat())
+      expect(result.stats).toMatchObject({
+        windows: preview[mode].windows.length,
+        coverage: preview[mode].coverage
+      })
+    }
+  })
+
+  it('resumes from the approved snapshot after settings change and reports achieved coverage', async () => {
+    const preview = previewDistillReading(source.text, { ...opts4, maxCalls: 1 }, undefined, 3)
+    const readingPlan = approveDistillReading(preview, 'sample', true)
+    const checkpoint = fakeCheckpoint()
+    const abort = new AbortController()
+    const first = scriptedChat((n) => {
+      if (n === 2) abort.abort()
+      return null
+    })
+    await expect(distill(source, { embedder, chat: first }, {
+      ...noWait, signal: abort.signal, readingPlan, checkpoint
+    })).rejects.toBeInstanceOf(DistillAborted)
+    const seen = new Set<number>()
+    const second = scriptedChat((_n, prompt) => {
+      const id = Number(/\[chunk (\d+)/.exec(prompt)?.[1])
+      seen.add(id)
+      return id === 2 ? rateLimit() : null
+    })
+    expect(checkDistillReading(source, readingPlan, checkpoint)).toBe(true)
+    expect(() => checkDistillReading({ ...source, text: source.text + '\nchanged' }, readingPlan, checkpoint))
+      .toThrow('does not match the source snapshot')
+    const result = await distill(source, { embedder, chat: second }, {
+      ...noWait, windowSize: 50_000, maxCalls: 1, inputBudget: 80_000, readingPlan, checkpoint
+    })
+    expect([...seen]).toEqual([2, 3])
+    expect(result.failedReadingSteps).toBe(1)
+    expect(result.stats.windows).toBe(3)
+    expect(result.stats.coverage).toBeLessThan(readingPlan.coverage)
+  })
+})
+
 describe("a run's focus", () => {
   const FOCUS = 'the people named and how they are connected'
   /** What every extraction prompt of a focused run must contain, verbatim. */
@@ -919,8 +989,8 @@ describe("a run's focus", () => {
     // A budget where the whole document fits one window without a focus, and
     // no longer does once the focus rides in the prompt too.
     const long = 'the people, places and organisations named, and how they are connected'.repeat(4)
-    const plain = estimateDistill(LONG, { inputBudget: 12_000 })
-    const focused = estimateDistill(LONG, { inputBudget: 12_000, focus: long })
+    const plain = estimateDistill(LONG, { inputBudget: 12_400 })
+    const focused = estimateDistill(LONG, { inputBudget: 12_400, focus: long })
     expect(focused.totalWindows).toBeGreaterThan(plain.totalWindows)
   })
 
@@ -1264,7 +1334,7 @@ describe('distill — themes', () => {
     )
     expect(first.namingCalls).toBe(1)
     expect(store.records.filter((r) => r.type === 'themes')).toEqual([
-      { type: 'themes', names: ['Theme 1', 'Theme 2', 'Theme 3'] }
+      expect.objectContaining({ type: 'themes', names: ['Theme 1', 'Theme 2', 'Theme 3'], groups: expect.any(Array) })
     ])
 
     // Same checkpoint, a model that would answer differently: neither the
@@ -1272,7 +1342,7 @@ describe('distill — themes', () => {
     const second = themingChat(() => JSON.stringify({ themes: [{ index: 0, name: 'Different' }] }))
     const b = await distill(
       { file: 'Book.md', text: SRC8 },
-      { embedder, chat: second },
+      { embedder: { embed: async () => { throw new Error('saved themes must not use the changed embedder') } }, chat: second },
       { ...opts8, checkpoint: store }
     )
     expect(second.namingCalls).toBe(0)

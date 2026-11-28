@@ -107,6 +107,10 @@ const CLAUDE_TRANSCRIPT = [
 ]
 
 describe('parseClaudeLine', () => {
+  it('reads only the model ID from the initialization receipt', () => {
+    expect(parseClaudeLine(CLAUDE_TRANSCRIPT[0])).toEqual({ model: 'claude-opus-5' })
+  })
+
   it('pulls the text deltas out of a real transcript and nothing else', () => {
     const deltas = CLAUDE_TRANSCRIPT.map(parseClaudeLine)
       .filter((e) => e?.delta)
@@ -413,7 +417,7 @@ describe.skipIf(process.platform === 'win32')('claudeCliChat (fake claude script
   })
 })
 
-describe.skipIf(process.platform === 'win32')('CLI figure attachments', () => {
+describe.skipIf(process.platform === 'win32')('isolated CLI inputs', () => {
   let dir: string
   const newCli = (type: string, body: string): string => {
     const path = join(dir, type)
@@ -427,6 +431,20 @@ describe.skipIf(process.platform === 'win32')('CLI figure attachments', () => {
   }
   beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'nodebook-cli-visions-')) })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('sends vault passages on stdin with tools and persistent sessions disabled', async () => {
+    const request: ChatRequest = { messages: [{ role: 'user', content: 'approved vault passage' }] }
+    const report = `JSON.stringify({ args: process.argv.slice(2), input: require('node:fs').readFileSync(0, 'utf8') })`
+    const codex = newCli('vault-codex', `console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: ${report} } }))`)
+    const claude = newCli('vault-claude', `console.log(JSON.stringify({ type: 'result', result: ${report} }))`)
+    const a = JSON.parse(await collect(codexCliChat({ kind: 'codex-cli', command: codex, vaultInput: true }).chat(request)))
+    const b = JSON.parse(await collect(claudeCliChat({ kind: 'claude-cli', command: claude, vaultInput: true }).chat(request)))
+    expect(a.input).toBe(request.messages[0].content)
+    expect(b.input).toBe(a.input)
+    expect(a.args).toEqual(expect.arrayContaining(['--ephemeral', '--ignore-user-config', 'shell_tool', 'unified_exec', 'hooks']))
+    expect(a.args).not.toContain('--image')
+    expect(b.args).toEqual(expect.arrayContaining(['--safe-mode', '--no-session-persistence', '--strict-mcp-config', '--tools', '']))
+  })
 
   it('lets Codex read just the selected image from private scratch and removes it afterward', async () => {
     const executable = newCli('codex', `

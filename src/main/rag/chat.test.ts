@@ -50,3 +50,31 @@ describe('HTTP figure requests', () => {
     })
   })
 })
+
+describe('scoped vault reading requests', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    { kind: 'anthropic', apiKey: 'key' },
+    { kind: 'openai-compat', model: 'model', baseUrl: 'https://approved.invalid/v1' },
+    { kind: 'ollama', model: 'model' }
+  ] satisfies ProviderConfig[])('cannot resend vault text to an HTTP redirect with $kind', async (config) => {
+    vi.stubEnv('NODEBOOK_E2E', '')
+    const sentTo: string[] = []
+    vi.stubGlobal('fetch', async (endpoint: string, options: RequestInit) => {
+      sentTo.push(endpoint)
+      if (options.redirect === 'error') throw new TypeError('HTTP redirect refused')
+      sentTo.push('https://unapproved.invalid')
+      return new Response('')
+    })
+    const request: ChatRequest = { messages: [{ role: 'user', content: 'Private vault text' }] }
+    await expect(makeChatModel({ ...config, vaultInput: true }).chat(request)[Symbol.asyncIterator]().next())
+      .rejects.toThrow('HTTP redirect refused')
+    expect(sentTo).toHaveLength(1)
+    await makeChatModel(config).chat(request)[Symbol.asyncIterator]().next()
+    expect(sentTo.at(-1)).toBe('https://unapproved.invalid')
+  })
+})

@@ -1,3 +1,4 @@
+import type { BookEmbedBatch, BookExportOptions, BookExportPreview, BookProvenance } from '../shared/bookExchange'
 import type { FigureSearchHit } from '../shared/figureSearch'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { FigureAnalysis, FigureAnalysisStatus, FigureContext, FigureRef } from '../shared/figures'
@@ -11,6 +12,7 @@ import type {
   BookThemeDetails,
   DistillDocument,
   DistillEstimate,
+  DistillReadingMode,
   DistillMergePlan,
   DistillMergeResult,
   DistillMergeStatus,
@@ -18,6 +20,7 @@ import type {
   DistillRunInfo,
   DistillRunResult,
   DistillUnmergeResult,
+  DistillVaultEvidence,
   GraphData,
   MenuState,
   Outbound,
@@ -170,6 +173,9 @@ const api = {
   },
   // Distill a document → a staged, cited run of notes + its own map.
   /** Pick a document; main returns an opaque id (never the path) + a name to show. */
+  distillPickVault: (): Promise<DistillDocument> => ipcRenderer.invoke('distill:pickVault'),
+  distillVaultEvidence: (selector: string, start: number, end: number, quote: string): Promise<DistillVaultEvidence | null> =>
+    ipcRenderer.invoke('distill:vaultEvidence', selector, start, end, quote),
   distillPick: (): Promise<DistillDocument | null> => ipcRenderer.invoke('distill:pick'),
   distillDiscardPick: (docId: string): Promise<void> => ipcRenderer.invoke('distill:discardPick', docId),
   /** e2e only (main refuses unless NODEBOOK_E2E): register a path, get its id. */
@@ -177,12 +183,12 @@ const api = {
     ipcRenderer.invoke('distill:registerPath', absPath),
   /** Distil a picked document. `focus` is what this reading is for, in the
    *  user's words — omitted or empty means the reading has no focus. */
-  distillRun: (docId: string, focus?: string, encoding?: string, preparedId?: string): Promise<DistillRunResult> =>
-    ipcRenderer.invoke('distill:run', docId, focus, encoding, preparedId),
+  distillRun: (docId: string, focus?: string, encoding?: string, preparedId?: string, readingMode?: DistillReadingMode): Promise<DistillRunResult> =>
+    ipcRenderer.invoke('distill:run', docId, focus, encoding, preparedId, readingMode),
   /** Price a run without model calls. Pass the previous prepared ID to price
    *  the same decoded text for a different focus. */
-  distillEstimate: (docId: string, focus?: string, encoding?: string, fromPreparedId?: string): Promise<DistillEstimate> =>
-    ipcRenderer.invoke('distill:estimate', docId, focus, encoding, fromPreparedId),
+  distillEstimate: (docId: string, focus?: string, encoding?: string, fromPreparedId?: string, sampleCalls?: number): Promise<DistillEstimate> =>
+    ipcRenderer.invoke('distill:estimate', docId, focus, encoding, fromPreparedId, sampleCalls),
   /** Continue a run that was cancelled or interrupted, from its checkpoint. */
   distillResume: (runId: string): Promise<DistillRunResult> =>
     ipcRenderer.invoke('distill:resume', runId),
@@ -207,6 +213,11 @@ const api = {
     opts?: { depth?: number; cap?: number; showSources?: boolean }
   ): Promise<GraphData> => ipcRenderer.invoke('distill:overlayGraph', runId, focus ?? null, opts),
   /** Staged runs with note counts + merged flags (newest data read from disk). */
+  bookProvenance: (runId: string): Promise<BookProvenance> => ipcRenderer.invoke('book:provenance', runId),
+  bookExportPreview: (runId: string, options: BookExportOptions): Promise<BookExportPreview> => ipcRenderer.invoke('book:exportPreview', runId, options),
+  bookExportDiscard: (token: string): Promise<void> => ipcRenderer.invoke('book:exportDiscard', token),
+  bookExportSave: (token: string): Promise<boolean> => ipcRenderer.invoke('book:exportSave', token),
+  bookImport: (): Promise<string | null> => ipcRenderer.invoke('book:import'),
   distillListRuns: (): Promise<DistillRunInfo[]> => ipcRenderer.invoke('distill:listRuns'),
   distillRemove: (runId: string): Promise<void> => ipcRenderer.invoke('distill:remove', runId),
   /** Merge a run into the vault (reversible). */
@@ -250,11 +261,14 @@ const api = {
   /** Let the renderer's WASM embedder answer main's distill embed requests.
    *  The reply channel is namespaced by run token + sequence id (main assigns
    *  both) so two concurrent runs can never cross-resolve each other's batch. */
-  onDistillEmbedRequest: (handler: (texts: string[]) => Promise<number[][]>): (() => void) => {
-    const listener = (_e: unknown, token: string, id: number, texts: string[]): void => {
+  onDistillEmbedRequest: (handler: (texts: string[], model?: string) => Promise<BookEmbedBatch | number[][]>): (() => void) => {
+    const listener = (_e: unknown, token: string, id: number, texts: string[], model?: string): void => {
       const channel = `distill:embed:res:${token}:${id}`
-      void handler(texts)
-        .then((vectors) => ipcRenderer.send(channel, vectors))
+      void handler(texts, model)
+        .then((batch) => {
+          if (Array.isArray(batch)) ipcRenderer.send(channel, batch)
+          else ipcRenderer.send(channel, batch.vectors, undefined, { model: batch.model, engineVersion: batch.engineVersion })
+        })
         .catch((err: unknown) => ipcRenderer.send(channel, [], String(err)))
     }
     ipcRenderer.on('distill:embed:req', listener)

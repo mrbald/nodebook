@@ -156,6 +156,7 @@ export const EXTRACTION_KEYS: ReadonlySet<string> = new Set([
 ])
 
 export interface PromptOptions {
+  vaultReading?: boolean
   /** Titles already extracted from earlier windows, rendered by
    *  `ConceptRegistry.render` (`registry.ts`). Appended after the schema so
    *  the model reuses a name it has used before instead of coining a synonym,
@@ -211,6 +212,15 @@ export function focusSentence(focus: string | null | undefined): string {
   )
 }
 
+export const EXTRACTION_TEMPLATE_VERSION = 2
+export const VAULT_EXTRACTION_TEMPLATE_VERSION = 3
+
+export const VAULT_INSTRUCTIONS =
+  ' These chunks come from distinct vault notes, identified by their Note number. Look for evidence-backed relationships across notes as well as within them. When the relation depends on multiple displayed passages, cite the supporting passages from each note. A previously named concept may be the source or target of a relation found here. Reuse its exact title, and attach any new link to a cited item even when that title was first seen in a previous window. The registry gives names, not evidence.'
+
+const QUALIFIERS_AND_DIRECTION =
+  ' When a condition, exception, or mechanism changes the meaning of a claim, state it in the summary and cite the passage that supports it. Read each proposed link as a sentence from this item through the relation to the target; include it only if the cited passage supports that sentence in that direction.'
+
 /**
  * Build the system+user prompt for one window of source chunks. Extractive-first
  * and explicit about the grounding rule, so the model's own output is checkable
@@ -234,6 +244,16 @@ export function buildExtractionPrompt(
   chunks: ClusterChunk[],
   opts: PromptOptions = {}
 ): { system: string; user: string } {
+  return extractionPrompt(chunks.map(formatExtractionChunk).join('\n\n'), opts, opts.vaultReading ? VAULT_EXTRACTION_TEMPLATE_VERSION : EXTRACTION_TEMPLATE_VERSION)
+}
+
+export function formatExtractionChunk(c: Omit<ClusterChunk, 'chunkId'> & { chunkId: number | string }): string {
+  return `[chunk ${c.chunkId}${c.heading ? ` — ${c.heading}` : ''}]\n${c.text}`
+}
+
+export function extractionPrompt(
+  body: string, opts: PromptOptions, version: 1 | 2 | 3
+): { system: string; user: string } {
   const registry = opts.registry?.trim() ?? ''
   const system =
     'You extract structured knowledge from source text into cited notes. Work ' +
@@ -247,13 +267,12 @@ export function buildExtractionPrompt(
     'JSON in this exact shape:\n' +
     SCHEMA_HINT +
     (registry ? `\n\n${registry}` : '')
-  const body = chunks
-    .map((c) => `[chunk ${c.chunkId}${c.heading ? ` — ${c.heading}` : ''}]\n${c.text}`)
-    .join('\n\n')
   const user =
     'Extract the key concepts, claims, and entities in these source chunks, and ' +
     'how they relate.' +
     focusSentence(opts.focus) +
+    (version >= 2 ? QUALIFIERS_AND_DIRECTION : '') +
+    (version === 3 ? VAULT_INSTRUCTIONS : '') +
     ' Each item needs at least one evidence quote with its chunk ' +
     'id. Prefer a few well-supported items over many weak ones.\n\nSOURCE CHUNKS:\n\n' +
     body
@@ -483,6 +502,8 @@ export function locateQuote(
  *  check. Neither ever guesses — a fallback match counts only when it is the
  *  only one. */
 export interface GroundOptions {
+  /** Corpus links require all declared passages in the chunks actually cited. */
+  strictEvidence?: boolean
   /** The chunks shown to the model in the same call as `chunkId` (including it
    *  — it is skipped). A model that mislabels a quote almost always names
    *  another chunk from the same prompt. */
@@ -560,7 +581,12 @@ export function groundItems(
     // 1. The chunk the model cited.
     const cited = chunks.get(ev.chunkId)
     if (cited) {
-      const loc = locateQuote(cited.text, ev.quote)
+      const exact = opts.strictEvidence ? cited.text.indexOf(ev.quote) : -1
+      if (exact >= 0 && cited.text.indexOf(ev.quote, exact + 1) >= 0)
+        return { ok: false, reason: 'ambiguous' }
+      const loc = opts.strictEvidence
+        ? (exact >= 0 ? { start: exact, end: exact + ev.quote.length } : null)
+        : locateQuote(cited.text, ev.quote)
       if (loc)
         return {
           ok: true,
@@ -571,6 +597,8 @@ export function groundItems(
           recovered: false
         }
     }
+
+    if (opts.strictEvidence) return { ok: false, reason: 'notFound' }
 
     // 2. The other chunks of the same call — accepted only if exactly one of
     //    them holds the quote, exactly once.
@@ -648,11 +676,12 @@ export function groundItems(
       droppedTitles.push(item.title)
       continue
     }
+    const incomplete = opts.strictEvidence && citations.length !== item.evidence.length
     notes.push({
       kind: item.kind,
       title: item.title,
-      summary: item.summary,
-      links: item.links,
+      summary: incomplete ? '' : item.summary,
+      links: incomplete ? [] : item.links,
       citations
     })
   }

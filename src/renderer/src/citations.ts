@@ -47,6 +47,7 @@ export type CitationSpanResult =
  * selection and say so.
  */
 export function resolveCitationSpan(content: string, c: NoteCitation): CitationSpanResult {
+  if (c.quoteOnly) return { status: 'not-found' }
   if (c.quote === undefined) return { status: 'unverified', start: c.start, end: c.end }
   const at = content.slice(c.start, c.end)
   if (normalizeWs(at) === normalizeWs(c.quote)) return { status: 'ok', start: c.start, end: c.end }
