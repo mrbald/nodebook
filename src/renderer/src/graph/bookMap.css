@@ -5,10 +5,54 @@
   min-height: 0;
 }
 
+.book-map-views:not([hidden]),
 .book-map-pane:not([hidden]),
 .book-overview {
   display: flex;
   flex-direction: column;
+}
+
+.book-map-views > .book-map-pane {
+  height: auto;
+  flex: 1;
+}
+
+.book-information {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.book-information > details[open] {
+  flex-basis: 100%;
+  max-height: 11rem;
+  overflow: auto;
+}
+
+.book-information > .book-provenance:has(.book-prompt-template[open]) {
+  max-height: min(50vh, 28rem);
+}
+
+.book-provenance :is(pre, code) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.book-information summary {
+  cursor: pointer;
+}
+
+.book-information p {
+  margin: 6px 0 0;
+}
+
+.book-information > button {
+  margin-left: auto;
 }
 
 .book-map-pane > :is(.graph-view, .book-overview, .staged-note) {

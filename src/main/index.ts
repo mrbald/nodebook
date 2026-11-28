@@ -1,4 +1,8 @@
 import { handleFigureRequest, searchFigureSources } from './figureProtocol'
+import type { ModelStage } from '../shared/bookExchange'
+import { registerBookIpc } from './distill/bookIpc'
+import { readBookExchange } from './distill/bookTransfer'
+import { stageRecorder } from './distill/provenance'
 import { FigureAnalyses } from './distill/figureAnalysis'
 import { resolveNoteFigureBytes, resolveNoteFigures } from './distill/noteFigures'
 import type { FigureAnalysis, FigureAnalysisStatus, FigureContext } from '../shared/figures'
@@ -29,8 +33,21 @@ import { noteGist } from '../shared/markdown/noteGist'
 import { encodingSample } from '../shared/encodingSample'
 import { noteVector, sameAsCandidatesYielding, type NoteVec } from './distill/sameAs'
 import { chunkMarkdown, embedText } from './rag/chunk'
-import { distill, probeChat, estimateDistill, figureOnlyResult, type DistillEmbedder, type DistillResult } from './distill/run'
+import {
+  approveDistillReading,
+  checkDistillReading,
+  distill,
+  probeChat,
+  previewDistillReading,
+  figureOnlyResult,
+  type DistillEmbedder,
+  type DistillResult,
+  type SavedReadingPlan
+} from './distill/run'
 import { normalizeFocus } from './distill/extract'
+import {
+  captureVaultNotes, checkVaultRoot, VAULT_SNAPSHOT_FILE, vaultProviderDestination, vaultProviderKey, type VaultReadingInput
+} from './distill/vaultSnapshot'
 import { StagedRunStore } from './distill/staged'
 import { ReadingCopies, READING_COPY_EXTENSIONS } from './distill/readingCopy'
 import { convertDocumentWithCoverage, supportsImportTextEncoding } from './distill/convert'
@@ -42,9 +59,11 @@ import {
   unmergeRun,
   readMergeManifest,
   readRunMeta,
+  readingOutcome,
   readRunJson,
   readRunNotes,
   sourceNoteName,
+  stagedNotePath,
   contentHash,
   migrateDistillRuns,
   beginRun,
@@ -53,6 +72,9 @@ import {
   checkpointStore,
   RESERVED_RUN_IDS,
   archivedFigureRunIds,
+  archivedVaultRunIds,
+  previousVaultOutputs,
+  readVaultCitation,
   type RunSource
 } from './distill/artifact'
 import { mergePlan, twinOf } from './distill/mergePlan'
@@ -79,13 +101,15 @@ import type {
   AskResult,
   TalkStatus,
   DistillEstimate,
+  DistillReadingMode,
   DistillRunResult,
   DistillRunInfo,
   DistillDocument,
   DistillMergePlan,
   DistillMergeResult,
   DistillMergeStatus,
-  DistillUnmergeResult
+  DistillUnmergeResult,
+  DistillVaultEvidence
 } from '../shared/types'
 
 // Expose SharedArrayBuffer to the renderer so onnxruntime-web can run its WASM
@@ -171,9 +195,10 @@ function createWindow(): void {
     process.env['NODEBOOK_E2E'] ? mainWindow?.showInactive() : mainWindow?.show()
   )
 
-  // Open real links in the system browser, never in-app.
+  // Book and vault Markdown are documents. Only Nodebook loads the app window.
+  mainWindow.webContents.on('will-navigate', event => event.preventDefault())
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+    if (/^https?:\/\//i.test(details.url)) void shell.openExternal(details.url)
     return { action: 'deny' }
   })
 
@@ -191,13 +216,14 @@ function createWindow(): void {
 const MD_EXT = /\.md$/i
 
 /** Walk the vault for markdown files AND directories (so empty folders show). */
-async function scanVault(root: string): Promise<VaultListing> {
+async function scanVault(root: string, signal?: AbortSignal): Promise<VaultListing> {
   const files: MarkdownFile[] = []
   const dirs: string[] = []
 
   async function walk(dir: string): Promise<void> {
     const entries = await fs.readdir(dir, { withFileTypes: true })
     for (const entry of entries) {
+      signal?.throwIfAborted()
       // Skip dotfiles/dirs — this covers .nodebook/ and .git/ explicitly.
       if (entry.name.startsWith('.')) continue
       const full = join(dir, entry.name)
@@ -305,6 +331,7 @@ let index: VaultIndex | null = null
 let watcher: FSWatcher | null = null
 let vaultRoot: string | null = null
 let distillRuns: StagedRunStore | null = null
+let clearBookPreview: (() => void) | undefined
 const askAbort = new Map<string, AbortController>()
 const vaultThemesAbort = new Map<string, AbortController>()
 // Keep cancellation and completion tied to the same run, including its preflight.
@@ -329,15 +356,20 @@ function withDistillRun(id: string, work: (signal: AbortSignal) => Promise<Disti
 interface PickedDocument {
   path: string
   file: PickedSourceFile | null
+  vault?: { text: string; reading: VaultReadingInput; rootIdentity: string }
   estimateRequest?: AbortController
   estimated?: {
     id: string
     focus: string
     choice?: string
-    source: PreparedSource
+    source?: PreparedSource
+    providerKey?: string
+    reading: ReturnType<typeof previewDistillReading>
+    budget: ReturnType<typeof distillBudget>
   }
 }
 const pickedDocs = new Map<string, PickedDocument>()
+let capturingVault: AbortController | undefined
 const distillEncodingOptions = IMPORT_TEXT_ENCODINGS.map(({ id, label }) => ({ name: id, label }))
 const telemetry = new Telemetry()
 const readingCopies = new ReadingCopies(app.getPath('userData'))
@@ -392,6 +424,8 @@ async function closeVault(): Promise<void> {
   readingCopies.clear()
   for (const picked of pickedDocs.values()) picked.estimateRequest?.abort()
   pickedDocs.clear()
+  capturingVault?.abort()
+  clearBookPreview?.()
   distillRuns?.close()
   distillRuns = null
   previousIndex?.close()
@@ -562,7 +596,7 @@ async function openVault(root: string): Promise<VaultListing> {
 //
 // A paused batch can still reply after Resume starts. Give each embedder a fresh
 // token so its first batch cannot consume the previous attempt's reply.
-function rendererEmbedder(timeoutMs = 5 * 60_000): DistillEmbedder {
+function rendererEmbedder(timeoutMs = 5 * 60_000, model?: string, onRuntime?: (info: { model?: string; engineVersion?: string }) => void): DistillEmbedder {
   const token = randomUUID()
   let seq = 0
   return {
@@ -591,10 +625,15 @@ function rendererEmbedder(timeoutMs = 5 * 60_000): DistillEmbedder {
           cleanup()
           reject(new Error('Distill cancelled while embedding.'))
         }
-        const onReply = (_e: unknown, vectors: number[][], err?: string): void => {
+        const onReply = (_e: unknown, vectors: number[][], err?: string, info?: { model?: string; engineVersion?: string }): void => {
           cleanup()
           if (err) reject(new Error(err))
-          else resolve(vectors.map((v) => Float32Array.from(v)))
+          else {
+            try {
+              if (info) onRuntime?.(info)
+              resolve(vectors.map((v) => Float32Array.from(v)))
+            } catch (error) { reject(error) }
+          }
         }
         const timer = setTimeout(
           () => {
@@ -613,7 +652,7 @@ function rendererEmbedder(timeoutMs = 5 * 60_000): DistillEmbedder {
         })
         signal?.addEventListener('abort', onAbort)
         ipcMain.once(channel, onReply)
-        mainWindow.webContents.send('distill:embed:req', token, id, texts)
+        mainWindow.webContents.send('distill:embed:req', token, id, texts, model)
       })
     }
   }
@@ -629,7 +668,7 @@ async function preparePicked(picked: PickedDocument, encoding?: string, signal?:
 
 function validateEncodingChoice(picked: PickedDocument, encoding: unknown): void {
   if (encoding === undefined) return
-  if (!supportsImportTextEncoding(picked.path) || !distillEncodingOptions.some((item) => item.name === encoding)) {
+  if (picked.vault || !supportsImportTextEncoding(picked.path) || !distillEncodingOptions.some((item) => item.name === encoding)) {
     throw new Error('Pick a supported text encoding for this document.')
   }
 }
@@ -662,21 +701,30 @@ function distillBudget(): { inputBudget: number; windowSize: number; maxCalls: n
 async function runDistillPipeline(
   runId: string,
   source: RunSource,
-  opts: { resume: boolean; focus?: string; signal: AbortSignal }
+  opts: { resume: boolean; focus?: string; signal: AbortSignal; readingPlan?: SavedReadingPlan }
 ): Promise<DistillRunResult> {
   const root = vaultRoot
   const runs = distillRuns
   if (!root || !runs) throw new Error('Open a vault first.')
-  const budget = distillBudget()
-  const onlyFigures = !!source.figures?.length && estimateDistill(source.text, { ...budget, focus: opts.focus }, source.figures).chunks === 0
+  if (source.vaultSnapshot) checkVaultRoot(root)
+  const checkpoint = checkpointStore(root, runId)
+  const hasText = checkDistillReading(source, opts.readingPlan, checkpoint)
+  const onlyFigures = !!source.figures?.length && !hasText
   const cfg = onlyFigures ? null : chatProviderConfig()
+  if (source.vaultSnapshot && source.vaultSnapshot.providerKey !== vaultProviderKey(cfg))
+    throw new Error('The chat destination or model changed. Restore the settings approved for this vault reading.')
   if (!onlyFigures && !cfg) throw new Error('Distill needs a chat provider — set [talk.chat] in Settings.')
   if (!opts.resume)
-    beginRun(root, runId, source, { provider: cfg?.kind ?? 'none', model: cfg?.model ?? '' }, opts.focus)
+    beginRun(root, runId, source, { provider: cfg?.kind ?? 'none', model: cfg?.model ?? '' }, opts.focus, opts.readingPlan)
   mainWindow?.webContents.send('distill:progress', runId, { phase: 'starting', done: 0, total: 0 })
   let result: DistillResult
   if (cfg) {
-    const chat = makeChatModel(cfg)
+    const embedModel = readSettings().talk.embed.model
+    const recordStage = stageRecorder(root, runId, cfg, embedModel, app.getVersion(), !!source.vaultSnapshot)
+    let activeStage: ModelStage | undefined
+    const chat = makeChatModel({ ...cfg, vaultInput: !!source.vaultSnapshot, onModel: model => {
+      if (activeStage) recordStage(activeStage, { model })
+    } })
     // Fail fast: confirm the model actually responds (key valid, local server up)
     // BEFORE the expensive embedding, not half-way through the run. CLI backends
     // have multi-second cold starts (measured ~6.5s for a trivial codex round-trip).
@@ -692,13 +740,17 @@ async function runDistillPipeline(
     opts.signal.throwIfAborted()
     result = await distill(
       source,
-      { embedder: rendererEmbedder(), chat },
+      { embedder: rendererEmbedder(undefined, embedModel, info => recordStage('grouping', info)), chat },
       {
-        ...budget,
+        // Runs without an approved snapshot predate the choice. Old
+        // checkpoint windows win; a marker-only run uses historical defaults.
+        inputBudget: DEFAULT_INPUT_BUDGET,
+        readingPlan: opts.readingPlan,
         focus: opts.focus,
         signal: opts.signal,
+        onModelStage: stage => { activeStage = stage; recordStage(stage) },
         onProgress: (p) => mainWindow?.webContents.send('distill:progress', runId, p),
-        checkpoint: checkpointStore(root, runId)
+        checkpoint
       }
     )
   } else {
@@ -708,23 +760,35 @@ async function runDistillPipeline(
   // spread out of their nested shape here.
   opts.signal.throwIfAborted()
   const { droppedByReason: why, ...flatStats } = result.stats
+  const stats = {
+    ...flatStats,
+    failedReadingSteps: result.failedReadingSteps,
+    droppedNoEvidence: why.noEvidence,
+    droppedNotFound: why.notFound,
+    droppedAmbiguous: why.ambiguous
+  }
   runs.create(
     runId,
     source,
     result.notes,
-    {
-      ...flatStats,
-      droppedNoEvidence: why.noEvidence,
-      droppedNotFound: why.notFound,
-      droppedAmbiguous: why.ambiguous
-    },
+    stats,
     result.themes,
     opts.focus
   )
-  return { runId, stats: result.stats, pdf: source.pdf, figures: source.figures, figureCoverage: source.figureCoverage }
+  return {
+    runId,
+    stats: result.stats,
+    reading: readingOutcome({ readingPlan: opts.readingPlan, pdf: source.pdf }, stats),
+    pdf: source.pdf,
+    figures: source.figures,
+    figureCoverage: source.figureCoverage
+  }
 }
 
 function registerIpc(): void {
+  clearBookPreview = registerBookIpc(
+    () => vaultRoot && distillRuns ? { root: vaultRoot, owner: distillRuns } : null, () => mainWindow
+  )
   ipcMain.on('window:close-ready', (event) => {
     if (event.sender === mainWindow?.webContents) closeReady = true
   })
@@ -1138,6 +1202,41 @@ function registerIpc(): void {
     }
   })
 
+  ipcMain.handle('distill:pickVault', async (): Promise<DistillDocument> => {
+    const root = vaultRoot
+    const owner = distillRuns
+    const target = index
+    if (!root || !owner || !target) throw new Error('Open a vault first.')
+    if (activeDistill) throw new Error('Pause the active distill run before preparing another.')
+    const rootIdentity = checkVaultRoot(root)
+    capturingVault?.abort()
+    const controller = new AbortController()
+    capturingVault = controller
+    try {
+      const listing = await scanVault(root, controller.signal)
+      if (owner !== distillRuns) throw new Error('The vault changed. Open the vault snapshot again.')
+      checkVaultRoot(root, rootIdentity)
+      const snapshot = await captureVaultNotes(root, listing.files, controller.signal,
+        previousVaultOutputs(root), target.graphRows().triples)
+      controller.signal.throwIfAborted()
+      checkVaultRoot(root, rootIdentity)
+      if (owner !== distillRuns) throw new Error('The vault changed. Open the vault snapshot again.')
+      for (const [id, picked] of pickedDocs) {
+        if (!picked.vault) continue
+        picked.estimateRequest?.abort()
+        pickedDocs.delete(id)
+      }
+      const id = randomUUID()
+      pickedDocs.set(id, { path: VAULT_SNAPSHOT_FILE, file: null, vault: { ...snapshot, rootIdentity } })
+      return { id, name: sourceNoteName(VAULT_SNAPSHOT_FILE), vaultNotes: snapshot.reading.notes.length }
+    } finally {
+      if (capturingVault === controller) capturingVault = undefined
+    }
+  })
+
+  ipcMain.handle('distill:vaultEvidence', (_e, selector: string, start: number, end: number, quote: string): DistillVaultEvidence | null =>
+    vaultRoot ? readVaultCitation(vaultRoot, selector, start, end, quote) : null)
+
   ipcMain.handle('distill:discardPick', (_e, docId: string): void => {
     pickedDocs.get(docId)?.estimateRequest?.abort()
     pickedDocs.delete(docId)
@@ -1156,7 +1255,7 @@ function registerIpc(): void {
   // (once — the run reuses this copy) and handed to the same pure planner.
   ipcMain.handle(
     'distill:estimate',
-    async (_e, docId: string, focus?: string, encoding?: string, fromPreparedId?: string): Promise<DistillEstimate> => {
+    async (_e, docId: string, focus?: string, encoding?: string, fromPreparedId?: string, sampleCalls?: number): Promise<DistillEstimate> => {
       if (!vaultRoot) throw new Error('Open a vault first.')
       const picked = pickedDocs.get(docId)
       if (!picked) throw new Error('Unknown document — pick it again.')
@@ -1170,27 +1269,44 @@ function registerIpc(): void {
       picked.estimateRequest?.abort()
       const controller = new AbortController()
       picked.estimateRequest = controller
-      picked.estimated = undefined
       // The focus rides in every prompt, so it costs window room — the estimate
       // has to be made against the same budget the run will have.
-      let source: PreparedSource
+      let source: PreparedSource | undefined
+      const snapshot = picked.vault
+      const cfg = snapshot ? chatProviderConfig() : null
+      const providerKey = snapshot ? vaultProviderKey(cfg) : undefined
       try {
-        source = fromPreparedId !== undefined && previous ? previous.source :
+        if (snapshot && fromPreparedId !== undefined && previous?.providerKey !== providerKey)
+          throw new Error('The chat destination or model changed. Review the vault again.')
+        if (!snapshot) source = fromPreparedId !== undefined && previous ? previous.source :
           await preparePicked(picked, encoding, controller.signal)
         controller.signal.throwIfAborted()
       } finally {
         if (picked.estimateRequest === controller) picked.estimateRequest = undefined
       }
       if (pickedDocs.get(docId) !== picked) throw new Error('The import is no longer available. Pick the document again.')
-      const { text, record } = source
-      const estimate = estimateDistill(text, { ...distillBudget(), focus: asked }, record.figures)
-      const decoded = record.encoding
-      picked.estimated = { id: request, focus: asked, choice: encoding, source }
+      const text = snapshot?.text ?? source!.text
+      const record = source?.record
+      const budget = fromPreparedId !== undefined && previous ? previous.budget : distillBudget()
+      const reading = previewDistillReading(text, { ...budget, focus: asked }, record?.figures, sampleCalls, snapshot?.reading)
+      const full = { calls: reading.full.windows.length, coverage: reading.full.coverage }
+      const sample = { calls: reading.sample.windows.length, coverage: reading.sample.coverage }
+      const decoded = record?.encoding
+      picked.estimated = { id: request, focus: asked, choice: encoding, source, providerKey, reading, budget }
       return {
-        ...estimate,
-        pdf: record.pdf,
-        figures: record.figures,
-        figureCoverage: record.figureCoverage,
+        ...(reading.requiresChoice ? sample : full),
+        chunks: reading.chunks,
+        totalWindows: full.calls,
+        maxCalls: reading.maxCalls,
+        requiresChoice: reading.requiresChoice,
+        full,
+        sample,
+        pdf: record?.pdf,
+        figures: record?.figures,
+        figureCoverage: record?.figureCoverage,
+        ...(snapshot && reading.vaultCounts ? {
+          vault: { notes: snapshot.reading.notes.length, destination: vaultProviderDestination(cfg), ...reading.vaultCounts }
+        } : {}),
         preparedId: request,
         encoding: decoded && {
           ...decoded,
@@ -1207,7 +1323,7 @@ function registerIpc(): void {
   // output lands in the run's own db (never the canonical index).
   ipcMain.handle(
     'distill:run',
-    async (_e, docId: string, focus?: string, encoding?: string, preparedId?: string): Promise<DistillRunResult> => {
+    async (_e, docId: string, focus?: string, encoding?: string, preparedId?: string, readingMode?: DistillReadingMode): Promise<DistillRunResult> => {
       if (!index || !vaultRoot || !distillRuns) throw new Error('Open a vault first.')
       const picked = pickedDocs.get(docId)
       if (!picked) throw new Error('Unknown document — pick it again.')
@@ -1216,20 +1332,42 @@ function registerIpc(): void {
       // Normalised (and capped) here, before the id is spent: an over-long
       // focus must cost the user nothing but the message that says so.
       const asked = normalizeFocus(focus)
-      const estimated = picked.estimated?.choice === encoding ? picked.estimated : undefined
-      if (preparedId !== undefined && (estimated?.id !== preparedId || estimated.focus !== asked)) {
+      const previous = picked.estimated
+      const estimated = previous && previous.choice === encoding && previous.focus === asked
+        ? previous : undefined
+      if ((preparedId !== undefined && estimated?.id !== preparedId) || (picked.vault && !preparedId)) {
         throw new Error('The preview changed. Review the document again before distilling.')
       }
       // Claim the slot before any await so two clicks cannot start a run.
       const runId = uniqueRunId(distillRunId(filePath), [
         ...distillRuns.list(),
         ...archivedFigureRunIds(vaultRoot),
+        ...archivedVaultRunIds(vaultRoot),
         ...RESERVED_RUN_IDS
       ])
       const root = vaultRoot
       const owner = distillRuns
       return withDistillRun(runId, async (signal) => {
         picked.estimateRequest?.abort()
+        if (picked.vault) {
+          const providerKey = estimated?.providerKey
+          if (!estimated || !providerKey || providerKey !== vaultProviderKey(chatProviderConfig()))
+            throw new Error('Review the vault with the current chat settings before distilling.')
+          if (owner !== distillRuns || pickedDocs.get(docId) !== picked)
+            throw new Error('The vault preview changed. Review the vault again.')
+          checkVaultRoot(root, picked.vault.rootIdentity)
+          const readingPlan = approveDistillReading(estimated.reading, readingMode, true)
+          const { text, reading: { notes } } = picked.vault
+          const args = {
+            file: VAULT_SNAPSHOT_FILE,
+            sourceKind: 'vault' as const,
+            text,
+            hash: contentHash(text),
+            vaultSnapshot: { id: runId, providerKey, notes }
+          }
+          pickedDocs.delete(docId)
+          return runDistillPipeline(runId, args, { resume: false, signal, focus: asked || undefined, readingPlan })
+        }
         const source = estimated?.source ?? await preparePicked(picked, encoding, signal)
         if (source.record.encoding?.uncertain && preparedId === undefined) {
           throw new Error('Review and confirm the text encoding before distilling.')
@@ -1237,6 +1375,9 @@ function registerIpc(): void {
         signal.throwIfAborted()
         if (owner !== distillRuns) throw new Error('The vault changed. Pick the document again.')
         if (pickedDocs.get(docId) !== picked) throw new Error('The import was discarded. Pick it again.')
+        const preview = estimated?.reading ??
+          previewDistillReading(source.text, { ...distillBudget(), focus: asked }, source.record.figures)
+        const readingPlan = approveDistillReading(preview, readingMode, preparedId !== undefined)
         publishSource(root, source)
         pickedDocs.delete(docId)
         return await runDistillPipeline(runId, {
@@ -1250,7 +1391,8 @@ function registerIpc(): void {
         }, {
           resume: false,
           signal,
-          focus: asked || undefined
+          focus: asked || undefined,
+          readingPlan
         })
       })
     }
@@ -1261,12 +1403,14 @@ function registerIpc(): void {
   // the original document does not have to be anywhere near.
   ipcMain.handle('distill:resume', async (_e, runId: string): Promise<DistillRunResult> => {
     if (!index || !vaultRoot || !distillRuns) throw new Error('Open a vault first.')
+    checkVaultRoot(vaultRoot)
     if (!isUnfinishedRun(vaultRoot, runId)) throw new Error('That run has already finished.')
     const root = vaultRoot
     return withDistillRun(runId, async (signal) => {
       const source = readRunSource(root, runId)
       if (!source) throw new Error("That run can't be resumed — its saved text is missing.")
-      return runDistillPipeline(runId, source, { resume: true, focus: readRunJson(root, runId)?.focus, signal })
+      const run = readRunJson(root, runId)
+      return runDistillPipeline(runId, source, { resume: true, focus: run?.focus, readingPlan: run?.readingPlan, signal })
     })
   })
 
@@ -1350,12 +1494,17 @@ function registerIpc(): void {
         // `meta.json` only exists once a run has FINISHED, so a paused run's
         // focus comes from the start marker instead — which is exactly the
         // moment the user needs to know which reading they would resume.
-        const focus = meta?.focus ?? readRunJson(root, id)?.focus
+        const run = readRunJson(root, id)
+        const focus = meta?.focus ?? run?.focus
+        const imported = meta ? readBookExchange(root, id) : null
         out.push({
           id,
+          ...(run?.sourceKind === 'vault' ? { sourceKind: 'vault' as const } : {}),
+          ...(imported ? { title: imported.title, gallery: imported.gallery ? stagedNotePath(root, id, imported.gallery) ?? undefined : undefined } : {}),
           notes: meta?.notes ?? 0,
           themes: meta?.themes ?? [],
           ...(focus ? { focus } : {}),
+          ...(meta ? { reading: imported?.provenance.reading ?? readingOutcome(run, meta.stats) } : {}),
           merged: readMergeManifest(root, id)?.complete === true,
           unfinished: isUnfinishedRun(root, id)
         })

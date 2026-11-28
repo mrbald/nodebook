@@ -24,6 +24,8 @@
  */
 
 import { noteName } from './link'
+import { parser as markdownParser } from '@lezer/markdown'
+import { WikilinkExtension } from '../../shared/markdown/wikilink'
 
 /** What a merge would do with one staged note. */
 export type MergeAction = 'new' | 'identical' | 'collides'
@@ -62,7 +64,7 @@ export interface MergePlanEntry {
 }
 
 /** Lowercase key for the case-insensitive name comparison. */
-const key = (s: string): string => s.toLowerCase()
+const key = (s: string): string => s.normalize('NFC').toLowerCase()
 
 /** The vault note a confirmation on this entry would name: for a clash, the
  *  vault note of the same name; for a new note, the twin proposed by meaning;
@@ -121,7 +123,7 @@ export function mergePlan(
   const vaultNames = new Set([...vault.names].map(key))
   const vaultHashes = new Map([...vault.hashByName].map(([n, h]) => [key(n), h]))
   // Names already spoken for: the vault's, plus every target this plan hands out.
-  const taken = new Set(vaultNames)
+  const taken = new Set([...vaultNames, ...runNotes.map((note) => key(note.name))])
   const book = noteName(sourceTitle)
 
   return runNotes.map((note) => {
@@ -147,7 +149,7 @@ export function mergePlan(
 
 /** `[[target]]`, `[[target|alias]]`, `[[target#heading]]` — the same shape the
  *  editor, `harvest()` and `markdownRender` all read. */
-const WIKILINK_RE = /\[\[([^[\]]+)\]\]/g
+const markdown = markdownParser.configure([WikilinkExtension])
 
 /**
  * Re-point every `[[link]]` whose target was renamed by the merge plan, leaving
@@ -166,17 +168,28 @@ const WIKILINK_RE = /\[\[([^[\]]+)\]\]/g
 export function rewriteLinks(content: string, renames: Map<string, string>): string {
   if (renames.size === 0) return content
   const by = new Map([...renames].map(([from, to]) => [key(from), to]))
-  return content.replace(WIKILINK_RE, (whole, inner: string) => {
+  const header = /^---\n[\s\S]*?\n---(?:\n|$)/.exec(content)?.[0].length ?? 0
+  const chunks: string[] = []
+  let from = 0
+  markdown.parse(content.slice(header)).iterate({ enter(node) {
+    if (node.name === 'Blockquote') return false
+    if (node.name !== 'Wikilink') return
+    const start = node.from + header
+    const end = node.to + header
+    const inner = content.slice(start + 2, end - 2)
     const cut = inner.search(/[|#]/)
     const rawTarget = cut < 0 ? inner : inner.slice(0, cut)
     const rest = cut < 0 ? '' : inner.slice(cut)
     const to = by.get(key(rawTarget.trim()))
-    if (to === undefined) return whole
+    if (to === undefined) return
     // Keep the original padding, so only the name itself changes.
     const lead = rawTarget.slice(0, rawTarget.length - rawTarget.trimStart().length)
     const trail = rawTarget.slice(rawTarget.trimEnd().length)
-    return `[[${lead}${to}${trail}${rest}]]`
-  })
+    chunks.push(content.slice(from, start), `[[${lead}${to}${trail}${rest}]]`)
+    from = end
+  } })
+  chunks.push(content.slice(from))
+  return chunks.join('')
 }
 
 /**

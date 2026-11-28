@@ -144,9 +144,9 @@ contextTokens = 0
 # context above, which is almost always what you want. Set a number only to
 # force smaller or larger steps (counted like contextTokens × 3).
 windowSize = 0
-# The most model calls one run may make. A document that needs more steps than
-# this is read in evenly spaced steps instead, and Nodebook asks you first and
-# then says what share of the text it read.
+# Read the whole document up to this many planned reading steps. For a longer
+# document, choose full reading or an evenly spaced sample. You can change the
+# sample size for one book. Retries and theme naming can add model calls.
 maxCalls = 120
 # For books with usable themes, open Themes above this many content notes.
 # Use 0 to start on Themes for every eligible book. Switch views in Standalone.

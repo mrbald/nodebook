@@ -12,6 +12,8 @@
 export type EmbedRole = 'query' | 'document'
 
 export interface Embedder {
+  readonly model: string
+  readonly engineVersion?: string
   readonly dims: number
   embed(texts: string[], role?: EmbedRole): Promise<Float32Array[]>
   dispose(): void
@@ -157,7 +159,7 @@ function workerEmbedder(model: string, { threads, onProgress }: EmbedderOptions)
         // (e.g. useTalk's drain loop) hanging forever.
         let disposed = false
         resolve({
-          dims: m.dims,
+          model, engineVersion: m.engineVersion, dims: m.dims,
           embed: (texts, role = 'document') =>
             disposed
               ? Promise.reject(new Error(EMBEDDER_DISPOSED))
@@ -221,7 +223,7 @@ function fakeEmbedder(dims = 384): Embedder {
   // argument) but doesn't affect the deterministic hash — tests don't need
   // query/document asymmetry, so it's simply omitted from the signature here.
   return {
-    dims,
+    model: 'unknown', dims,
     embed: (texts) => Promise.resolve(texts.map(one)),
     dispose: () => {}
   }

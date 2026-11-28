@@ -23,6 +23,7 @@ import {
   unmergeRun,
   readMergeManifest,
   readRunMeta,
+  readingOutcome,
   beginRun,
   readRunJson,
   readRunSource,
@@ -38,6 +39,7 @@ import { ignoredInVault } from '../paths'
 import { mergePlan } from './mergePlan'
 import { emitNotes, renderDocumentNote } from './emit'
 import type { GroundedNote } from './extract'
+import { approveDistillReading, previewDistillReading } from './run'
 
 let root = ''
 afterEach(() => {
@@ -631,6 +633,38 @@ function canonicalMarkdown(dir: string): string[] {
 }
 
 describe('a run in flight (start marker, checkpoint, resume)', () => {
+  it('keeps the approved plan with the source, and completed results survive reopening', () => {
+    const v = tmpVault()
+    const source = { file: 'Book.pdf', text: 'Passage.', pdf: { pages: 2, missing: [2] } }
+    const preview = previewDistillReading(source.text, { windowSize: 520, maxCalls: 1 })
+    const plan = approveDistillReading(preview, undefined, false)
+    beginRun(v, 'r1', source, undefined, undefined, plan)
+    expect(readRunSource(v, 'r1')).toMatchObject(source)
+    expect(readRunJson(v, 'r1')?.readingPlan).toEqual(plan)
+    writeRunArtifact(v, 'r1', source, [], { windows: 1, chunks: 1, coverage: 0, failedReadingSteps: 1 })
+    const run = readRunJson(v, 'r1')
+    expect(readingOutcome(run, readRunMeta(v, 'r1')?.stats)).toEqual({
+      mode: 'full',
+      plannedSteps: 1,
+      plannedCoverage: 1,
+      achievedCoverage: 0,
+      failedSteps: 1,
+      missingTextPages: 1, pdf: source.pdf
+    })
+  })
+
+  it('leaves unrecorded historical results unknown and preserves measured values', () => {
+    expect(readingOutcome(null, undefined)).toEqual({
+      mode: null, plannedSteps: null, plannedCoverage: null,
+      achievedCoverage: null, failedSteps: null, missingTextPages: null
+    })
+    expect(readingOutcome({ pdf: { pages: 3, missing: [1, 2] } }, {
+      windows: 2, coverage: 0.5, failedWindows: 1, splits: 0
+    })).toEqual({
+      mode: null, plannedSteps: 2, plannedCoverage: null,
+      achievedCoverage: 0.5, failedSteps: 1, missingTextPages: 2, pdf: { pages: 3, missing: [1, 2] }
+    })
+  })
   const src = { file: 'Federalist.md', text: 'Faction vs Union.' }
 
   it('records what the run is BEFORE any model call, and reads it back', () => {
@@ -742,12 +776,14 @@ describe('a run in flight (start marker, checkpoint, resume)', () => {
     const v = tmpVault()
     beginRun(v, 'r1', src)
     const store = checkpointStore(v, 'r1')
-    store.save({ type: 'plan', windows: [[0]] })
+    store.save({ type: 'plan', windows: [[0], [1]] })
     store.save({ type: 'window', index: 0, items: [] })
     appendFileSync(join(runDir(v, 'r1'), 'progress.jsonl'), '{"type":"window","ind')
     const cp = store.load()!
-    expect(cp.plan).toEqual([[0]])
+    expect(cp.plan).toEqual([[0], [1]])
     expect(cp.done.size).toBe(1)
+    store.save({ type: 'window', index: 1, items: [] })
+    expect([...store.load()!.done.keys()]).toEqual([0, 1])
   })
 
   it('FINISHING a run replaces notes + meta.json, keeps the start files, drops the checkpoint', () => {

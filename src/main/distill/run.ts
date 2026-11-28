@@ -39,11 +39,14 @@ import {
   type ChatRequest
 } from '../rag/provider'
 import type { FigureRef } from '../../shared/figures'
+import type { DistillReadingMode } from '../../shared/types'
 import { weightOf, type Chunk } from '../rag/chunk'
 import { coverageOf, planWindows } from './windows'
 import { ConceptRegistry } from './registry'
+import { JSON_REPAIR_REPLY_LIMIT, JSON_REPAIR_USER } from './jsonRepair'
 import {
   buildExtractionPrompt,
+  VAULT_INSTRUCTIONS,
   focusSentence,
   parseExtraction,
   groundItems,
@@ -71,9 +74,10 @@ import {
   MIN_THEME_NOTES,
   type NoteCluster
 } from './themes'
-import { sourceNoteName, type CheckpointStore, type WindowGroup } from './artifact'
+import { contentHash, sourceNoteName, type CheckpointStore, type WindowGroup } from './artifact'
 import { withRetry, type RetryOptions } from './retry'
 import { chunkDistillSource, distillEvidence } from './sourceEvidence'
+import { vaultChunkHash, vaultNoteAt, vaultSourceChunks, type VaultReadingInput, type VaultSnapshot } from './vaultSnapshot'
 
 /** Thrown when a run is cancelled via its AbortSignal. */
 export class DistillAborted extends Error {
@@ -93,6 +97,7 @@ export interface DistillProgress {
 
 /** The book being distilled. `file` identifies it in citations + `source::` edges. */
 export interface DistillSource {
+  vaultSnapshot?: VaultSnapshot
   file: string
   text: string
   figures?: readonly FigureRef[]
@@ -155,6 +160,9 @@ const MAX_SPLIT_DEPTH = 3
 const DEFAULT_MAX_CALLS = 120
 
 export interface DistillOptions {
+  vaultReading?: boolean
+  /** Called only when this attempt reaches new model work, including after resume. */
+  onModelStage?: (stage: import('../../shared/bookExchange').ModelStage) => void
   signal?: AbortSignal
   onProgress?: (p: DistillProgress) => void
   /** Prompt budget in weight units. Default: what the chat model declares
@@ -175,6 +183,7 @@ export interface DistillOptions {
   /** Where completed windows are recorded, and where a resume reads them back.
    *  Absent = a run that cannot be resumed (the unit tests' default). */
   checkpoint?: CheckpointStore
+  readingPlan?: SavedReadingPlan
   /** What this reading is for, in the user's own words (see `extract.ts`).
    *  Normalised by the caller; every extraction call of the run carries it.
    *  Absent = no focus, and the prompts are what they were before a focus
@@ -223,7 +232,8 @@ function promptOverhead(): number {
  */
 export function windowBudgets(
   inputBudget: number,
-  focus?: string
+  focus?: string,
+  vaultReading = false
 ): {
   windowWeight: number
   registryBudget: number
@@ -233,7 +243,7 @@ export function windowBudgets(
   return {
     windowWeight: Math.max(
       MIN_WINDOW_WEIGHT,
-      inputBudget - promptOverhead() - weightOf(focusSentence(focus)) - registryBudget - reserve
+      inputBudget - promptOverhead() - (vaultReading ? weightOf(VAULT_INSTRUCTIONS) : 0) - weightOf(focusSentence(focus)) - registryBudget - reserve
     ),
     registryBudget
   }
@@ -243,19 +253,124 @@ export function windowBudgets(
 function planFor(
   chunks: Chunk[],
   opts: DistillOptions
-): ReturnType<typeof planWindows> & { registryBudget: number } {
+): ReturnType<typeof planWindows> & { registryBudget: number; windowWeight: number } {
   const budget = opts.inputBudget && opts.inputBudget > 0 ? opts.inputBudget : DEFAULT_INPUT_BUDGET
-  const derived = windowBudgets(budget, opts.focus)
+  const derived = windowBudgets(budget, opts.focus, opts.vaultReading)
   const windowWeight =
-    opts.windowSize && opts.windowSize > 0 ? opts.windowSize : derived.windowWeight
+    opts.windowSize && opts.windowSize > 0
+      ? Math.min(opts.windowSize, opts.vaultReading ? derived.windowWeight : Infinity)
+      : derived.windowWeight
   return {
     ...planWindows(chunks, {
       windowWeight,
       maxCalls: opts.maxCalls ?? DEFAULT_MAX_CALLS,
       perChunkOverhead: CHUNK_OVERHEAD
     }),
+    windowWeight,
     registryBudget: derived.registryBudget
   }
+}
+
+/** The exact extraction windows and effective budgets approved for one run. */
+export interface SavedReadingPlan {
+  mode: DistillReadingMode
+  windows: number[][]
+  coverage: number
+  windowWeight: number
+  registryBudget: number
+  chunkHash: string
+}
+
+export function previewDistillReading(
+  text: string,
+  opts: DistillOptions,
+  figures?: readonly FigureRef[],
+  sampleCalls?: number,
+  vaultInput?: VaultReadingInput
+) {
+  if (sampleCalls !== undefined && (!Number.isSafeInteger(sampleCalls) || sampleCalls < 1))
+    throw new Error('Enter a positive whole number of reading steps.')
+  const chunks = vaultInput?.chunks ?? chunkDistillSource(text, figures)
+  const maxCalls = opts.maxCalls ?? DEFAULT_MAX_CALLS
+  const chunkHash = vaultInput?.chunkHash ?? contentHash(JSON.stringify(chunks))
+  const plannedOptions = { ...opts, vaultReading: !!vaultInput }
+  const full = planFor(chunks, { ...plannedOptions, maxCalls: Infinity })
+  const sample = planFor(chunks, { ...plannedOptions, maxCalls: sampleCalls ?? maxCalls })
+  const countNotes = (plan: typeof full): number => new Set(plan.windows.flatMap(({ chunkIds }) =>
+    chunkIds.map((id) => vaultNoteAt(vaultInput!.notes, chunks[id].start, chunks[id].end)))).size
+  function save(mode: DistillReadingMode, plan: typeof full): SavedReadingPlan {
+    return {
+      mode,
+      windows: plan.windows.map((w) => w.chunkIds),
+      coverage: plan.coverage,
+      windowWeight: plan.windowWeight,
+      registryBudget: plan.registryBudget,
+      chunkHash
+    }
+  }
+  return {
+    chunks: chunks.length,
+    maxCalls,
+    requiresChoice: full.totalWindows > maxCalls,
+    full: save('full', full),
+    sample: save('sample', sample),
+    ...(vaultInput ? { vaultCounts: { fullNotes: countNotes(full), sampleNotes: countNotes(sample) } } : {})
+  }
+}
+
+export function approveDistillReading(
+  preview: ReturnType<typeof previewDistillReading>,
+  mode: DistillReadingMode | undefined,
+  previewConfirmed: boolean
+): SavedReadingPlan {
+  if (mode !== undefined && mode !== 'full' && mode !== 'sample')
+    throw new Error('Choose full reading or sampling.')
+  if (!preview.requiresChoice) return preview.full
+  if (!previewConfirmed || !mode)
+    throw new Error('Review the document and choose full reading or sampling before distilling.')
+  return preview[mode]
+}
+
+function planFitsChunks(windows: unknown, chunkCount: number): windows is number[][] {
+  let previous = -1
+  return Array.isArray(windows) && windows.every((window) =>
+    Array.isArray(window) && window.length > 0 && window.every((id) => {
+      if (!Number.isSafeInteger(id) || id <= previous || id >= chunkCount) return false
+      previous = id
+      return true
+    }))
+}
+
+function checkSavedReadingPlan(plan: SavedReadingPlan, chunks: Chunk[], vaultReading = false): void {
+  if (
+    !plan ||
+    (plan.mode !== 'full' && plan.mode !== 'sample') ||
+    !planFitsChunks(plan.windows, chunks.length) ||
+    (chunks.length > 0 && plan.windows.length === 0) ||
+    !Number.isFinite(plan.windowWeight) || plan.windowWeight <= 0 ||
+    !Number.isFinite(plan.registryBudget) || plan.registryBudget < 0 ||
+    !Number.isFinite(plan.coverage) || plan.coverage < 0 || plan.coverage > 1 ||
+    plan.chunkHash !== (vaultReading ? vaultChunkHash(chunks) : contentHash(JSON.stringify(chunks)))
+  ) throw new Error('The saved reading plan does not match the source snapshot.')
+}
+
+/** Validate the durable plan before the provider is contacted. */
+export function checkDistillReading(
+  source: DistillSource,
+  plan: SavedReadingPlan | undefined,
+  checkpoint: CheckpointStore
+): boolean {
+  const chunks = source.vaultSnapshot ? vaultSourceChunks(source.text, source.vaultSnapshot.notes) :
+    chunkDistillSource(source.text, source.figures)
+  if (plan !== undefined) checkSavedReadingPlan(plan, chunks, !!source.vaultSnapshot)
+  const saved = checkpoint.load()
+  if (
+    (saved?.plan && !planFitsChunks(saved.plan, chunks.length)) ||
+    (saved?.done.size && !saved.plan) ||
+    (saved?.plan && [...saved.done.keys()].some((i) => i < 0 || i >= saved.plan!.length)) ||
+    (plan && saved?.plan && JSON.stringify(plan.windows) !== JSON.stringify(saved.plan))
+  ) throw new Error('The saved reading checkpoint does not match the source snapshot.')
+  return chunks.length > 0
 }
 
 /**
@@ -284,6 +399,7 @@ export function estimateDistill(
 
 export interface DistillResult {
   notes: EmittedNote[]
+  failedReadingSteps: number
   /** The run's theme names, in map order (empty when the run was too small to
    *  group). Recorded in `meta.json` so the runs list can say what a run is
    *  about without opening it. */
@@ -329,6 +445,7 @@ export interface DistillResult {
 export function figureOnlyResult(): DistillResult {
   return {
     notes: [],
+    failedReadingSteps: 0,
     themes: [],
     stats: {
       chunks: 0,
@@ -376,9 +493,10 @@ async function extractWindow(
   chunks: { chunkId: number; heading: string; text: string }[],
   registry: string,
   focus: string | undefined,
+  vaultReading: boolean,
   signal?: AbortSignal
 ): Promise<{ items: ExtractedItem[]; failed: boolean }> {
-  const { system, user } = buildExtractionPrompt(chunks, { registry, focus })
+  const { system, user } = buildExtractionPrompt(chunks, { registry, focus, vaultReading })
   const first = await collect(
     chat.chat({ system, messages: [{ role: 'user', content: user }], signal }),
     signal
@@ -389,8 +507,8 @@ async function extractWindow(
       system,
       messages: [
         { role: 'user', content: user },
-        { role: 'assistant', content: first.slice(0, 800) },
-        { role: 'user', content: 'That was not valid JSON in the required shape. Reply with ONLY the JSON object, nothing else.' }
+        { role: 'assistant', content: first.slice(0, JSON_REPAIR_REPLY_LIMIT) },
+        { role: 'user', content: JSON_REPAIR_USER }
       ],
       signal
     }
@@ -438,6 +556,7 @@ interface WindowOutcome {
 
 /** Everything the extraction loop carries from window to window. */
 interface ReadContext {
+  vaultReading: boolean
   chat: ChatModel
   chunks: Chunk[]
   prov: Map<number, ChunkProvenance>
@@ -460,7 +579,7 @@ interface ReadContext {
  *  established concept. */
 function registerTitles(ctx: ReadContext, items: ExtractedItem[], ids: number[]): void {
   if (items.length === 0) return
-  const { notes } = groundItems(items, ctx.prov, { windowOf: () => ids })
+  const { notes } = groundItems(items, ctx.prov, { windowOf: () => ids, strictEvidence: ctx.vaultReading })
   ctx.registry.add(notes.map((n) => n.title))
 }
 
@@ -491,12 +610,19 @@ async function readWindow(ctx: ReadContext, ids: number[], depth: number): Promi
           shown,
           ctx.registry.render(ctx.registryBudget),
           ctx.focus,
+          ctx.vaultReading,
           ctx.signal
         ),
       { ...ctx.retry, signal: ctx.signal }
     )
-    registerTitles(ctx, items, ids)
-    return { items, failed: failed ? 1 : 0, groups: oneCall(items, !failed) }
+    const allowed = ctx.vaultReading ? new Set(ids) : null
+    const cited = allowed ? items.map(item => ({
+      ...item,
+      evidence: item.evidence.map(evidence => allowed.has(evidence.chunkId) ? evidence :
+        { ...evidence, chunkId: -1 })
+    })) : items
+    registerTitles(ctx, cited, ids)
+    return { items: cited, failed: failed ? 1 : 0, groups: oneCall(cited, !failed) }
   } catch (err) {
     throwIfAborted(ctx.signal)
     if (err instanceof DistillAborted) throw err
@@ -562,7 +688,10 @@ async function nameThemes(
   opts: { retry?: RetryOptions; signal?: AbortSignal }
 ): Promise<(string | null)[]> {
   const { system, user } = themeNamingPrompt(
-    clusters.map((c) => ({ members: c.members.map((i) => notes[i]) }))
+    clusters.map(c => ({
+      members: c.members.map(i => notes[i]),
+      medoidIndex: c.members.indexOf(c.medoid)
+    }))
   )
   const ask = async (): Promise<(string | null)[]> => {
     const first = await collect(
@@ -575,8 +704,8 @@ async function nameThemes(
         system,
         messages: [
           { role: 'user', content: user },
-          { role: 'assistant', content: first.slice(0, 800) },
-          { role: 'user', content: 'That was not valid JSON in the required shape. Reply with ONLY the JSON object, nothing else.' }
+          { role: 'assistant', content: first.slice(0, JSON_REPAIR_REPLY_LIMIT) },
+          { role: 'user', content: JSON_REPAIR_USER }
         ],
         signal: opts.signal
       }
@@ -614,26 +743,31 @@ async function addThemes(
   source: DistillSource,
   deps: DistillDeps,
   opts: DistillOptions,
-  saved: string[] | null
+  saved: ReturnType<CheckpointStore['load']>
 ): Promise<ThemePass> {
-  const vectors = await embedAll(
-    deps.embedder,
-    titles.map((n) => `${n.title}\n${n.summary}`),
-    opts.signal
-  )
-  const clusters = clusterNotes(vectors)
-  // A resume that already paid for the naming call replays its answer: the
-  // notes are the same, so the grouping is the same, so the names still fit.
-  const replayed = saved && saved.length === clusters.length ? saved : null
-  const answered = replayed ?? (await nameThemes(deps.chat, clusters, titles, opts))
-  const resolved = clusters.map((c, i) =>
-    themeNameOf(
-      c,
-      titles.map((n) => n.title),
-      answered[i] ?? null
-    )
-  )
-  if (!replayed) opts.checkpoint?.save({ type: 'themes', names: resolved })
+  const notesHash = contentHash(JSON.stringify(titles))
+  const groups = saved?.themeGroups
+  const members = groups?.flat() ?? []
+  const restored = groups && saved.themeNotesHash === notesHash && saved.themes?.length === groups.length &&
+    groups.every(g => g.length > 0) && members.length === titles.length && new Set(members).size === titles.length &&
+    members.every(i => i >= 0 && i < titles.length)
+  let clusters: NoteCluster[]
+  let resolved: string[]
+  if (restored) {
+    clusters = groups.map(group => ({ members: group, medoid: group[0] }))
+    resolved = saved.themes!
+  } else {
+    opts.onModelStage?.('grouping')
+    const vectors = await embedAll(deps.embedder, titles.map(n => `${n.title}\n${n.summary}`), opts.signal)
+    clusters = clusterNotes(vectors)
+    // Old checkpoints saved labels alone. A new embedding model can yield the
+    // same number of groups with different members, so those labels cannot be reused safely.
+    opts.onModelStage?.('theme-naming')
+    const answered = await nameThemes(deps.chat, clusters, titles, opts)
+    const noteTitles = titles.map(n => n.title)
+    resolved = clusters.map((c, i) => themeNameOf(c, noteTitles, answered[i] ?? null))
+    opts.checkpoint?.save({ type: 'themes', names: resolved, groups: clusters.map(c => c.members), notesHash })
+  }
 
   // A theme is a note on disk like any other, so its name is de-collided
   // against the notes already placed (and the book) before anything links to
@@ -686,7 +820,11 @@ export async function distill(
   throwIfAborted(opts.signal)
 
   // 1. Chunk (pure). Chunk id = its index; provenance maps id → source span.
-  const { chunks, allowSpan } = distillEvidence(source.text, source.figures)
+  const snapshot = source.vaultSnapshot
+  const { chunks, allowSpan } = snapshot ? {
+    chunks: vaultSourceChunks(source.text, snapshot.notes),
+    allowSpan: (start: number, end: number) => vaultNoteAt(snapshot.notes, start, end) >= 0
+  } : distillEvidence(source.text, source.figures)
   report('chunking', chunks.length, chunks.length)
   if (chunks.length === 0 && source.figures?.length) {
     report('done', 1, 1)
@@ -704,23 +842,23 @@ export async function distill(
   //    only shift them under the results already recorded. A plan that no
   //    longer fits the text is ignored rather than trusted.
   const saved = opts.checkpoint?.load() ?? null
+  if (opts.readingPlan !== undefined) checkSavedReadingPlan(opts.readingPlan, chunks, !!snapshot)
   const savedPlan =
-    saved?.plan && saved.plan.every((w) => w.every((id) => id >= 0 && id < chunks.length))
+    saved?.plan && planFitsChunks(saved.plan, chunks.length)
       ? saved.plan
       : null
   // The model side declares how much prompt it accepts; an explicit option
   // (the estimate's, or a test's) wins over it.
-  const planned = planFor(chunks, {
-    ...opts,
-    inputBudget: opts.inputBudget ?? deps.chat.inputBudget
-  })
-  let plan: number[][]
-  if (savedPlan) {
-    plan = savedPlan
-  } else {
-    plan = planned.windows.map((w) => w.chunkIds)
-    opts.checkpoint?.save({ type: 'plan', windows: plan })
-  }
+  const effective = opts.readingPlan ?? (() => {
+    const planned = planFor(chunks, {
+      ...opts,
+      inputBudget: opts.inputBudget ?? deps.chat.inputBudget,
+      vaultReading: !!snapshot
+    })
+    return { windows: planned.windows.map((w) => w.chunkIds), registryBudget: planned.registryBudget }
+  })()
+  const plan = savedPlan ?? effective.windows
+  if (!savedPlan) opts.checkpoint?.save({ type: 'plan', windows: plan })
 
   // 3. Extract per window (injected chat), in document order. Each shown chunk
   //    remembers the call it was shown in, so grounding can look for a
@@ -732,11 +870,12 @@ export async function distill(
   //    stop the run — that is a provider that is not coming back, and the
   //    remaining windows would fail just as slowly.
   const ctx: ReadContext = {
+    vaultReading: !!snapshot,
     chat: deps.chat,
     chunks,
     prov,
     registry: new ConceptRegistry(),
-    registryBudget: planned.registryBudget,
+    registryBudget: effective.registryBudget,
     focus: opts.focus,
     windowOf: new Map<number, number[]>(),
     retry: opts.retry,
@@ -747,12 +886,14 @@ export async function distill(
   const extracted: ExtractedItem[] = []
   const maxConsecutive = opts.maxConsecutiveFailures ?? 3
   let failedWindows = 0
+  let failedReadingSteps = 0
   let consecutiveErrors = 0
   // Chunks a call actually read and answered for — what coverage is measured
   // over. A window the model never answered usably was not read, whatever the
   // plan said it would be.
   const readIds: number[] = []
   const takeGroups = (groups: WindowGroup[]): void => {
+    if (groups.some((g) => !g.ok)) failedReadingSteps++
     for (const g of groups) {
       for (const id of g.ids) ctx.windowOf.set(id, g.ids)
       if (g.ok) readIds.push(...g.ids)
@@ -787,6 +928,7 @@ export async function distill(
     }
     const callsBefore = ctx.calls
     const splitsBefore = ctx.splits
+    opts.onModelStage?.('extraction')
     const outcome = await readWindow(ctx, ids, 0)
     takeGroups(outcome.groups)
     if (outcome.error) {
@@ -819,12 +961,20 @@ export async function distill(
     recovered
   } = groundItems(extracted, prov, {
     windowOf: (chunkId) => ctx.windowOf.get(chunkId) ?? [],
-    fullText: source.text,
+    fullText: snapshot ? undefined : source.text,
+    strictEvidence: !!snapshot,
     allowSpan
   })
   // dedup renames notes and emit de-collides them, so a link written earlier
   // can name a note that no longer exists; `aliases` lets link.ts (inside
   // emitRun) point it at the surviving note instead of leaving a dead end.
+  if (snapshot) {
+    for (const note of grounded) {
+      for (const cite of note.citations) {
+        cite.where = `Note ${vaultNoteAt(snapshot.notes, cite.start, cite.end) + 1}`
+      }
+    }
+  }
   const { notes: deduped, merged, aliases } = dedup(grounded)
   // The book itself is written as a note of the run (artifact.planRunFiles), so
   // its name is off-limits to the emitted notes — see emitRun.
@@ -834,6 +984,7 @@ export async function distill(
   const emitted = emitRun(deduped, {
     reserved: [sourceNoteName(source.file)],
     aliases,
+    mentions: !snapshot,
     citeOffset: renderDocumentNote(source).citeOffset
   })
 
@@ -847,7 +998,7 @@ export async function distill(
   if (emitted.notes.length >= MIN_THEME_NOTES) {
     report('themes', 0, 1)
     try {
-      const pass = await addThemes(emitted, deduped, source, deps, opts, saved?.themes ?? null)
+      const pass = await addThemes(emitted, deduped, source, deps, opts, saved)
       notes = pass.notes
       themes = pass.names
       edges = pass.edges
@@ -867,6 +1018,7 @@ export async function distill(
 
   return {
     notes,
+    failedReadingSteps,
     themes,
     stats: {
       chunks: chunks.length,

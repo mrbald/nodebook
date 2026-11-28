@@ -11,13 +11,22 @@ For a document with text, open **Settings**, set a provider under `[talk.chat]`,
 1. Select the file. For text, Markdown or HTML, read the encoding preview. If the letters look wrong, select another encoding and check again. Nodebook reads the original bytes locally.
 2. Leave the focus blank for a general reading, select **Arguments**, **Timeline** or **People**, or enter your own request. For example, enter “Which conclusions do the authors support with experiments?” Select **Distill**.
 3. Read any warnings about missing PDF text, skipped figures or pages the importer could not inspect for figures. Continue if the available material is enough. Otherwise cancel and choose a more complete edition. An OCR edition can supply searchable page text for a scanned PDF. When a file has preserved figures but no usable authored passages, Nodebook can stage the source and images without calling a model.
-4. If the reading exceeds your budget, the dialog shows how many evenly spaced steps it will read and the estimated share of the extracted text. Accept that reading or cancel, raise `[distill] maxCalls` in Settings, and start again. The default is 120 planned reading steps. Retries, splitting a long step, and naming themes can add provider calls.
+4. A document within your saved budget is read in full. Over budget, compare **Read in full** and **Read sample**. The dialog shows each plan’s steps and percentage of extracted text. To change the evenly spaced sample for this book, enter a new step count and choose **Update sample**. **Cancel** closes the import before any model call. The saved budget defaults to 120 planned steps and can be changed under `[distill] maxCalls` in Settings. Retries, splitting a long step, and naming themes can add provider calls.
 
-A run reads the selected passages in document order. The completion message reports how much extracted text received a usable answer and counts missing or ambiguous quotes. A PDF can have missing pages even when the model reads 100% of the extracted text.
+A run reads the selected passages in document order. The completion message reports how much extracted text received a usable answer, how many steps failed, and any PDF pages without usable text. It also counts missing or ambiguous quotes. Open **Reading coverage** on a reopened book to see the recorded outcome. Unavailable readings or page counts are shown as unknown. A PDF can have missing pages even when the model reads 100% of the extracted text.
+
+## Distill the open vault
+
+**Whole vault map** shows existing links and can group related notes into themes. Choose **Distill vault…** beside it to ask your chat provider for draft notes and factual relations supported by quotes.
+
+1. Nodebook prepares a local snapshot of readable Markdown note text. It skips hidden files, map files, converted source documents and notes produced by earlier vault distills. The snapshot uses saved text, so save any edits you want included before starting.
+2. Choose a focus or leave it blank. Under **Review reading plan**, check the number of notes covered and where their passages will go. If there is a choice of full reading or sampling, check the count for the plan you select. Your focus, earlier draft titles and text used for theme naming can also go to the same provider. Choose **Cancel** to stop before any model call.
+3. Open the result under **Distilled runs**, where it is marked **Vault**. Read the claims and check the direction of their links. Under **Sources**, select a quote to see it highlighted in the verified original note. If Nodebook cannot verify the passage there, it opens the saved snapshot. The vault-relative path distinguishes notes with the same name.
+4. Choose **Merge notes…**, then review and confirm **Merge** to add the drafts as editable notes. Merge also saves the entire captured snapshot under `Sources/`, including text outside the reading sample. Opening the staged result, checking its sources and merging work offline.
 
 ## Pause or resume a run
 
-Choose **Pause** in the progress indicator. Completed steps stay in the vault. Switching to a different vault also pauses the run. Open the same vault and choose **Resume** under **Distilled runs** to continue. If the provider stopped responding, check its address, credentials or CLI sign-in in Settings before resuming. Only one run can be active at a time.
+Choose **Pause** in the progress indicator. The approved reading plan, extracted source and completed steps stay in the vault. Changing the global budget or step size leaves that run’s reading plan intact. Switching to a different vault also pauses the run. Open the same vault and choose **Resume** under **Distilled runs** to continue. If the provider stopped responding, check its address, credentials or CLI sign-in in Settings before resuming. Only one run can be active at a time.
 
 ## Check a claim against its source
 
@@ -49,6 +58,12 @@ Choose **Merge book…** on the run's toolbar. Read the preview before choosing 
 For any suggested match, tick the checkbox only when both notes describe the same thing. Merge writes `same_as:: [[Other note]]` into the new copy. The map shows one dot. Opening either note brings the other's summary, quotes and sources into the side panel. Both files remain editable. Delete the `same_as` line to separate them again.
 
 The converted document goes into `Sources/`, with its figure files under `Sources/figures/`. Runs can share an identical source. Open a merged note's **Sources** to read a citation. Open the source note itself and choose **Open original** to launch the file in its usual app if it is still at the recorded path. The **Source** toggle shows source documents on a vault map.
+
+## Share or open a distilled book
+
+Open a finished run and choose **Export book…**. The `.nbbook` file contains the book’s notes, links, themes, source quotes and recorded provenance. You can change its title and include the full converted source text or figures. You can also include the exact custom focus if it is available. Custom focus starts unchecked each time you export, including when you export a book someone shared with you. Choose **Update preview** after editing these options, then review the text, quotes, custom focus and any pictures. Names, watermarks and private details in the book itself can travel with it. Vault runs export the saved quotes. If you select **Include source text** and the run has its saved source, the archive includes the entire captured snapshot, including text outside the reading sample. The archive omits the local note paths used to verify originals. Names and paths written in notes may still appear in the exported text. Confirm your review and choose **Save book…**.
+
+On another machine, open a vault and choose **Open distilled book…** under **Distilled runs**. The book opens as a new staged run and can be read offline without setting up a provider. **Reading coverage** shows what the original run achieved. **Provenance** shows the recorded reading plan, focus and model stages when available. Expand a stage’s **Prompt template** to see the built-in instructions and the slots for book passages, earlier notes or retry text. If the source was left out, the notes still show their excerpts and known page or section references. **Open book details** shows any figures shared with the book. Use **Merge book…** separately to add the notes to the vault.
 
 ## Undo, discard or restore
 

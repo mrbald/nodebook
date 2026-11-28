@@ -24,8 +24,12 @@ import { weightOf } from '../rag/chunk'
 
 /** Opening line of the rendered block: what the list is, and what to do with
  *  it. Kept short — it is paid for out of the same budget as the titles. */
-const HEADER =
+export const REGISTRY_HEADER =
   'Known concepts so far — reuse these exact titles and link to them when the text discusses them:'
+
+export function formatRegistryTitle(title: string): string {
+  return `- ${title}`
+}
 
 export class ConceptRegistry {
   /** Titles in most-recent-first order; the key is the case-folded title, so
@@ -57,17 +61,17 @@ export class ConceptRegistry {
   render(budgetWeight: number): string {
     const titles = this.titles()
     if (titles.length === 0) return ''
-    let weight = weightOf(HEADER)
+    let weight = weightOf(REGISTRY_HEADER)
     if (weight > budgetWeight) return ''
     const lines: string[] = []
     for (const title of titles) {
-      const line = `- ${title}`
+      const line = formatRegistryTitle(title)
       const cost = weightOf(line) + 1 // + the newline that joins it
       if (weight + cost > budgetWeight) break
       lines.push(line)
       weight += cost
     }
     if (lines.length === 0) return ''
-    return [HEADER, ...lines].join('\n')
+    return [REGISTRY_HEADER, ...lines].join('\n')
   }
 }

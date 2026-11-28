@@ -7,6 +7,7 @@ A line on a note map can represent a link someone wrote or a suggestion based on
 | Which notes connect this part of the map? | Open a note map and choose **Colour → Links**. | Notes in the same link group share a color. A larger dot means the note ranks higher based on its incoming links and the importance of the notes linking to it (PageRank). |
 | Which notes discuss a similar topic? | Enable local search by meaning. On a local vault map, use **Related**. For topic colors, choose **Colour → Meaning**. | A dashed Related line suggests an unlinked note. It writes nothing to either file. |
 | Which groups can I browse across the vault? | Open **Whole vault map**, then **Themes**. | Browse groups or **Notes without a theme**. Each group's label comes from a representative note. Vault themes are read-only. |
+| What claims or factual relationships can I find across my own notes? | Choose **Distill vault…** beside **Whole vault map**, then review the reading plan. | The selected model reads a snapshot and proposes cited notes and relationships in a separate graph. You can inspect the evidence before merging. |
 | How is one imported book organized? | Open the run, choose **Scope → Standalone** and, when available, **View → Themes**. | The overview uses the book's stored theme notes and membership links. Inspect a connection between themes to see the notes and relationships behind it. |
 
 ## What determines a group?

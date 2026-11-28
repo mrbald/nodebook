@@ -8,7 +8,7 @@ Write in Markdown, link your notes, and turn a book into a map of ideas. Each no
 
 Risk measures in Sheldon Natenberg’s *Option Volatility & Pricing Workbook*. Select a note to read its summary. Hover over a neighbour to trace its connections.
 
-The screenshots and guide describe Nodebook 0.2. [Latest published release](https://github.com/mrbald/nodebook/releases/latest)
+The screenshots show the note map and editor. The guide covers Nodebook 0.3. [Latest published release](https://github.com/mrbald/nodebook/releases/latest)
 
 ## Install Nodebook
 
@@ -21,7 +21,7 @@ The Electron 45 build requires macOS 13 (Ventura) or later on both Apple silicon
 | Windows | `-setup.exe` for the installer, or `-portable.exe` to run without installing |
 | Linux on x86-64 | The `.AppImage` or the `amd64.deb` package for Debian-based systems |
 
-On Debian or Ubuntu, open a terminal in the download folder and run `sudo apt install ./nodebook_0.2.1_amd64.deb`. APT installs the audio and graphics libraries Nodebook needs. The AppImage uses those system libraries too.
+On Debian or Ubuntu, open a terminal in the download folder and run `sudo apt install ./nodebook_0.3.0_amd64.deb`. APT installs the audio and graphics libraries Nodebook needs. The AppImage uses those system libraries too.
 
 On a Mac, open the DMG, drag **Nodebook** to **Applications**, then open it there. The GitHub downloads are ad-hoc signed. If macOS says it cannot verify Nodebook, dismiss the message. For a copy you trust, choose **System Settings → Privacy & Security → Open Anyway** and confirm. [Apple’s first-launch instructions](https://support.apple.com/en-us/102445)
 
@@ -42,10 +42,12 @@ Choose **File → Distill a Document…** and pick a PDF, EPUB, Word (`.docx`), 
 
 Open the finished book and click a note’s citation to read the passage it came from. For a book with themes, choose **Scope → Standalone**, then **View → Themes**. Choose **Overlay** to see the book alongside your notes. **Merge book…** previews what will be added to your vault. [Book import, figures and Undo](docs/distill-documents.md)
 
+Choose **Distill vault…** beside **Whole vault map** to find claims and relationships across your existing notes. Review the number of notes, the provider and the reading budget before starting. The result opens as a separate map. Follow its quotations to check the original notes, then choose **Merge notes…** if you want to add the results to the vault.
+
 ## Search, privacy and backups
 
 - **Keyword search** works locally. **Search by meaning** downloads a model on first use, then searches on your computer. [Search and Ask](docs/talk-to-docs.md)
-- **Ask** sends your question and relevant passages to the chat provider you choose. **Distill** sends book passages. **Analyze figure** sends the image, its label, its place in the book, and any caption or recognized text. Choose a local model to keep this material on your computer. [Provider setup](docs/cli-providers.md)
+- **Ask** sends your question and relevant passages to the chat provider you choose. **Distill** sends the approved passages from a book or vault snapshot, along with any reading focus and previously extracted concept titles. **Analyze figure** sends the image, its label, its place in the book, and any caption or recognized text. Choose a local model to keep this material on your computer. [Provider setup](docs/cli-providers.md)
 - **Back up the whole vault**, including the hidden `.distill/` folder for unfinished books and merge history. Keep original documents for **Open original**. Back up the app profile too if you want to keep recovered reading copies or figure analyses. [How to restore your work](docs/state-and-scopes.md)
 
 ## Run from source

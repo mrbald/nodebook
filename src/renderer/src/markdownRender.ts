@@ -67,6 +67,15 @@ md.core.ruler.after('inline', 'managed-figure-links', (state) => {
   }
 })
 
+md.renderer.rules.link_open = (tokens, index, options, env, self) => {
+  const token = tokens[index]
+  const href = token.attrGet('href')
+  if (env?.staged && href && !/^https?:\/\//i.test(String(href)) && token.attrs) {
+    token.attrs = token.attrs.filter(([name]) => name !== 'href')
+  }
+  return self.renderToken(tokens, index, options)
+}
+
 const renderImage = md.renderer.rules.image!
 md.renderer.rules.image = (tokens, index, options, env, self) => {
   const token = tokens[index]
@@ -93,7 +102,11 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
 }
 
 export function renderMarkdown(content: string, figureScope?: { path: string; runId?: string; print?: boolean }): string {
-  return md.render(content, { figureScope, figureCounts: new Map<string, number>() })
+  return md.render(content, {
+    figureScope,
+    staged: !!figureScope?.runId && !figureScope.print,
+    figureCounts: new Map<string, number>()
+  })
 }
 
 export function renderAskMarkdown(content: string, citations: Citation[]): {

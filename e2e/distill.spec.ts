@@ -207,6 +207,8 @@ test('File ▸ Distill a document… runs from the menu and shows the run map', 
   // The completion banner says what happened and that nothing is merged yet.
   await expect(page.locator('.distill-coverage-banner')).toContainText(/Staged \d+ notes?/)
   await expect(page.locator('.distill-coverage-banner')).toContainText('Merge')
+  await expect(page.locator('.distill-coverage-banner')).toContainText('The model read all of the extracted text.')
+  await expect(page.getByRole('dialog', { name: 'Choose how much to read' })).toHaveCount(0)
   await page.locator('.distill-coverage-close').click()
 
   // Nothing was asked for, so nothing is recorded — an old run reads the same.
@@ -696,7 +698,10 @@ test('a legacy .nodebook/distill run migrates to .distill, and a lost run.db reb
   for (const f of ['run.db', 'run.db-wal', 'run.db-shm'])
     rmSync(join(root, '.distill', id, f), { force: true })
 
-  await page.evaluate((dir) => window.nodebook.openVault(dir), root)
+  await app.evaluate(({ BrowserWindow }, dir) =>
+    BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'open-vault', dir), root)
+  const legacyRun = page.getByRole('button', { name: 'Open run legacy-run', exact: true })
+  await expect(legacyRun).toBeVisible()
 
   const after = await page.evaluate(() => window.nodebook.distillListRuns())
   expect(after.map((r) => r.id)).toContain('legacy-run')
@@ -708,6 +713,10 @@ test('a legacy .nodebook/distill run migrates to .distill, and a lost run.db reb
   expect(migrated.nodes.length).toBeGreaterThan(1)
   const rebuilt = await page.evaluate((r) => window.nodebook.distillGraph(r), id)
   expect(rebuilt.nodes.length).toBeGreaterThan(1)
+
+  await legacyRun.click()
+  await page.getByText('Reading coverage', { exact: true }).click()
+  await expect(page.locator('.book-reading-summary')).toContainText('Extracted text read is unknown.')
 })
 
 test('a run can be told what to focus on, and the runs list says what it was', async () => {
@@ -758,6 +767,16 @@ test('a mixed PDF shows its missing page before spending a call and again after 
   const banner = page.locator('.distill-coverage-banner')
   await expect(banner).toContainText('Extracted text from 1 of 2 PDF pages.')
   await expect(banner).toContainText('The model read all of the extracted text.')
+  await expect(banner).toContainText(/0 steps failed out of [1-9]\d* planned\./)
+  await page.locator('.distill-coverage-close').click()
+
+  const completed = (await page.evaluate(() => window.nodebook.distillListRuns()))[0]
+  await page.locator('.graph-close:visible').click()
+  await page.getByRole('button', { name: `Open run ${completed.id}`, exact: true }).click()
+  await page.getByText('Reading coverage', { exact: true }).click()
+  const savedCoverage = page.locator('.book-reading-summary')
+  await expect(savedCoverage).toContainText('The model read all of the extracted text.')
+  await expect(savedCoverage).toContainText('No usable text on page 2.')
 })
 
 test('a failed estimate gives the user the error before any run is started', async () => {
@@ -832,4 +851,63 @@ test('legacy text import previews a local guess, supports correction, and stages
   const run = (await page.evaluate(() => window.nodebook.distillListRuns())).find((item) => !existing.includes(item.id))!
   expect(readFileSync(join(vaultDir, '.distill', run.id, 'source.md'), 'utf8')).toBe(content)
   expect(readFileSync(original)).toEqual(originalBytes)
+})
+
+
+test('an over-budget book can be cancelled, sampled at an edited size or read in full', async () => {
+  const settingsPath = await page.evaluate(() => window.nodebook.settingsPath())
+  const previousSettings = readFileSync(settingsPath, 'utf8')
+  writeFileSync(settingsPath, previousSettings + '\n[distill]\nwindowSize = 150\nmaxCalls = 1\n')
+  try {
+    const initialRuns = await page.evaluate(() => window.nodebook.distillListRuns())
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+    }, bookPath)
+
+    const plan = page.getByRole('dialog', { name: 'Choose how much to read' })
+    const openPlan = async (): Promise<void> => {
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'distill'))
+      await page.getByRole('dialog').getByRole('button', { name: 'Distill', exact: true }).click()
+      await expect(plan).toBeVisible()
+      await expect(plan).toContainText('Your saved budget is 1 step.')
+      await expect(plan.getByRole('region', { name: 'Full reading' })).toContainText('100% of extracted text')
+    }
+
+    await openPlan()
+    const sample = plan.getByRole('region', { name: 'Sample reading' })
+    await expect(sample.getByRole('status')).toContainText(/^1 step · .*% of extracted text$/)
+    await plan.getByLabel('Sample steps for this book').fill('2')
+    await expect(plan.getByRole('button', { name: 'Read sample' })).toBeDisabled()
+    await plan.getByRole('button', { name: 'Update sample' }).click()
+    await expect(sample.getByRole('status')).toContainText(/^2 steps · .*% of extracted text$/)
+    const sampledPercent = (await sample.getByRole('status').innerText()).match(/([\d.]+%)/)?.[1]
+    expect(sampledPercent).toBeTruthy()
+    expect(sampledPercent).not.toBe('100%')
+    await plan.getByRole('button', { name: 'Cancel' }).click()
+    await expect(plan).toBeHidden()
+    expect(await page.evaluate(() => window.nodebook.distillListRuns())).toEqual(initialRuns)
+
+    await openPlan()
+    await expect(plan.getByLabel('Sample steps for this book')).toHaveValue('1')
+    await plan.getByLabel('Sample steps for this book').fill('2')
+    await plan.getByRole('button', { name: 'Update sample' }).click()
+    await plan.getByRole('button', { name: 'Read sample' }).click()
+    const banner = page.locator('.distill-coverage-banner')
+    await expect(banner).toContainText(`The model read ${sampledPercent} of the extracted text.`)
+    const initialIds = initialRuns.map((run) => run.id)
+    await expect.poll(() => page.evaluate(async (ids) => (await window.nodebook.distillListRuns())
+      .filter((run) => !ids.includes(run.id)).map((run) => run.reading), initialIds)).toEqual([
+        expect.objectContaining({ mode: 'sample', plannedSteps: 2, failedSteps: 0 })
+    ])
+
+    await expect(page.locator('.distill-toast')).toHaveCount(0)
+    await openPlan()
+    await plan.getByRole('button', { name: 'Read in full' }).click()
+    await expect(banner).toContainText('The model read all of the extracted text.')
+    await expect.poll(() => page.evaluate(async (ids) => (await window.nodebook.distillListRuns())
+      .filter((run) => !ids.includes(run.id)).map((run) => run.reading?.mode).sort(), initialIds))
+      .toEqual(['full', 'sample'])
+  } finally {
+    writeFileSync(settingsPath, previousSettings)
+  }
 })

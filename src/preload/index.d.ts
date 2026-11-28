@@ -1,3 +1,4 @@
+import type { BookEmbedBatch, BookExportOptions, BookExportPreview, BookProvenance } from '../shared/bookExchange'
 import type { FigureSearchHit } from '../shared/figureSearch'
 import type { ReadingCopy, ReadingCopyPreview } from '../shared/readingCopy'
 import type { FigureAnalysis, FigureAnalysisStatus, FigureContext, FigureRef } from '../shared/figures'
@@ -10,6 +11,7 @@ import type {
   BookThemeDetails,
   DistillDocument,
   DistillEstimate,
+  DistillReadingMode,
   DistillMergePlan,
   DistillMergeResult,
   DistillMergeStatus,
@@ -17,6 +19,7 @@ import type {
   DistillRunInfo,
   DistillRunResult,
   DistillUnmergeResult,
+  DistillVaultEvidence,
   GraphData,
   MenuState,
   Outbound,
@@ -88,11 +91,13 @@ export interface NodebookApi {
   onVaultChanged: (cb: () => void) => () => void
   onIndexChanged: (cb: () => void) => () => void
   onFileChanged: (cb: (path: string) => void) => () => void
+  distillPickVault: () => Promise<DistillDocument>
+  distillVaultEvidence: (selector: string, start: number, end: number, quote: string) => Promise<DistillVaultEvidence | null>
   distillPick: () => Promise<DistillDocument | null>
   distillDiscardPick: (docId: string) => Promise<void>
   distillRegisterPath: (absPath: string) => Promise<string>
-  distillRun: (docId: string, focus?: string, encoding?: string, preparedId?: string) => Promise<DistillRunResult>
-  distillEstimate: (docId: string, focus?: string, encoding?: string, fromPreparedId?: string) => Promise<DistillEstimate>
+  distillRun: (docId: string, focus?: string, encoding?: string, preparedId?: string, readingMode?: DistillReadingMode) => Promise<DistillRunResult>
+  distillEstimate: (docId: string, focus?: string, encoding?: string, fromPreparedId?: string, sampleCalls?: number) => Promise<DistillEstimate>
   distillResume: (runId: string) => Promise<DistillRunResult>
   distillCancel: (runId: string) => Promise<void>
   distillGraph: (
@@ -109,6 +114,11 @@ export interface NodebookApi {
     focus?: string | null,
     opts?: { depth?: number; cap?: number; showSources?: boolean }
   ) => Promise<GraphData>
+  bookProvenance: (runId: string) => Promise<BookProvenance>
+  bookExportPreview: (runId: string, options: BookExportOptions) => Promise<BookExportPreview>
+  bookExportDiscard: (token: string) => Promise<void>
+  bookExportSave: (token: string) => Promise<boolean>
+  bookImport: () => Promise<string | null>
   distillListRuns: () => Promise<DistillRunInfo[]>
   distillRemove: (runId: string) => Promise<void>
   distillReadNote: (runId: string, note: string) => Promise<StagedNoteRead | null>
@@ -124,7 +134,7 @@ export interface NodebookApi {
   figureAnalysisStatus: (path: string, id: string, runId?: string, context?: FigureContext) => Promise<FigureAnalysisStatus>
   analyzeFigure: (path: string, id: string, runId?: string, context?: FigureContext) => Promise<FigureAnalysis>
   onDistillProgress: (cb: (runId: string, p: DistillProgress) => void) => () => void
-  onDistillEmbedRequest: (handler: (texts: string[]) => Promise<number[][]>) => () => void
+  onDistillEmbedRequest: (handler: (texts: string[], model?: string) => Promise<BookEmbedBatch | number[][]>) => () => void
   setMenuState: (s: MenuState) => void
   onMenuCommand: (cb: (cmd: string, arg?: string) => void) => () => void
 }

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildExtractionPrompt,
+  extractionPrompt,
+  formatExtractionChunk,
   focusSentence,
   normalizeFocus,
   parseExtraction,
@@ -71,9 +73,10 @@ describe("buildExtractionPrompt — the run's focus", () => {
     'how they relate. Each item needs at least one evidence quote with its chunk ' +
     'id. Prefer a few well-supported items over many weak ones.\n\nSOURCE CHUNKS:\n\n'
 
-  it('is byte-for-byte the old prompt when no focus is given', () => {
+  it('preserves the v1 preamble and treats whitespace-only focus as absent', () => {
     const plain = buildExtractionPrompt(chunks)
-    expect(plain.user.startsWith(PREAMBLE_BEFORE_FOCUS)).toBe(true)
+    const historical = extractionPrompt(formatExtractionChunk(chunks[0]), {}, 1)
+    expect(historical.user.startsWith(PREAMBLE_BEFORE_FOCUS)).toBe(true)
     // An empty field, and a field of nothing but spaces, are both "no focus".
     for (const focus of [undefined, '', '   ', '\n\t ']) {
       const p = buildExtractionPrompt(chunks, { focus })

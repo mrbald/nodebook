@@ -48,6 +48,8 @@ async function* sseData(res: Response, maxBytes?: number): AsyncIterable<string>
 }
 
 interface DeltaEvent {
+  model?: string
+  message?: { model?: string }
   type?: string
   delta?: { type?: string; text?: string }
   choices?: Array<{ delta?: { content?: string } }>
@@ -81,7 +83,7 @@ function anthropicChat(cfg: ProviderConfig): ChatModel {
       const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         signal: req.signal,
-        ...(req.image ? { redirect: 'error' } as const : {}),
+        ...(req.image || cfg.vaultInput ? { redirect: 'error' } as const : {}),
         headers: {
           'content-type': 'application/json',
           'x-api-key': cfg.apiKey,
@@ -121,6 +123,7 @@ function anthropicChat(cfg: ProviderConfig): ChatModel {
       for await (const data of sseData(res, req.image ? IMAGE_RESPONSE_BYTES : undefined)) {
         try {
           const ev = JSON.parse(data) as DeltaEvent
+          if (ev.type === 'message_start' && typeof ev.message?.model === 'string') cfg.onModel?.(ev.message.model)
           if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
             yield ev.delta.text ?? ''
           }
@@ -150,7 +153,7 @@ function openaiCompatChat(cfg: ProviderConfig): ChatModel {
       const res = await fetch(`${base}/chat/completions`, {
         method: 'POST',
         signal: req.signal,
-        ...(req.image ? { redirect: 'error' } as const : {}),
+        ...(req.image || cfg.vaultInput ? { redirect: 'error' } as const : {}),
         headers: {
           'content-type': 'application/json',
           ...(cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {})
@@ -178,10 +181,15 @@ function openaiCompatChat(cfg: ProviderConfig): ChatModel {
           status: res.status
         })
       }
+      let observedModel: string | undefined
       for await (const data of sseData(res, req.image ? IMAGE_RESPONSE_BYTES : undefined)) {
         if (data === '[DONE]') break
         try {
           const ev = JSON.parse(data) as DeltaEvent
+          if (typeof ev.model === 'string' && ev.model !== observedModel) {
+            observedModel = ev.model
+            cfg.onModel?.(ev.model)
+          }
           const delta = ev.choices?.[0]?.delta?.content
           if (typeof delta === 'string') yield delta
         } catch {

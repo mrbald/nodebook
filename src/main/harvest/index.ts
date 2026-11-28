@@ -33,6 +33,7 @@ export interface Harvested {
 }
 
 const KINDS = new Set<string>(['document', 'theme', 'concept', 'claim', 'entity'])
+const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/
 
 /**
  * The `kind:` a file declares in its frontmatter, or `note`.
@@ -43,7 +44,7 @@ const KINDS = new Set<string>(['document', 'theme', 'concept', 'claim', 'entity'
  * or writes `kind: my own thing`, is never mistaken for a distilled document.
  */
 export function frontmatterKind(content: string): NoteKind {
-  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content)
+  const fm = FRONTMATTER.exec(content)
   if (!fm) return 'note'
   const m = /^kind:[ \t]*([A-Za-z]+)[ \t]*\r?$/m.exec(fm[1])
   const kind = m?.[1].toLowerCase()
@@ -68,7 +69,8 @@ function cleanTarget(inner: string): string {
 export function harvest(
   path: string,
   content: string,
-  { linkedFieldsOnly = false }: { linkedFieldsOnly?: boolean } = {}
+  { linkedFieldsOnly = false, ignoreQuoteBlocks = false }:
+  { linkedFieldsOnly?: boolean; ignoreQuoteBlocks?: boolean } = {}
 ): Harvested {
   const noteName = basename(path).replace(/\.md$/i, '')
 
@@ -82,11 +84,13 @@ export function harvest(
     return { title: fastTitle(content, noteName), text: content, triples: [], kind }
   }
 
-  const tree = parser.parse(content)
+  const distilled = kind !== 'note' || ignoreQuoteBlocks
+  const body = distilled ? content.slice(FRONTMATTER.exec(content)?.[0].length ?? 0) : content
+  const tree = parser.parse(body)
 
   let title = ''
   const triples: Triple[] = []
-  const codeRanges: Array<[number, number]> = []
+  const literalRanges: Array<[number, number]> = []
 
   tree.iterate({
     enter: (node) => {
@@ -94,15 +98,16 @@ export function harvest(
         let start = node.from
         const mark = node.node.firstChild
         if (mark && mark.name === 'HeaderMark') start = mark.to
-        title = content.slice(start, node.to).trim()
+        title = body.slice(start, node.to).trim()
       }
-      if (node.name === 'FencedCode' || node.name === 'CodeBlock') {
-        codeRanges.push([node.from, node.to])
+      if (node.name === 'FencedCode' || node.name === 'CodeBlock' || (distilled && node.name === 'Blockquote')) {
+        literalRanges.push([node.from, node.to])
+        return false
       }
       // Wikilinks only exist as nodes outside code spans/blocks (inline parsing
       // doesn't run there), so this never picks up `[[...]]` inside a fence.
       if (node.name === 'Wikilink') {
-        const target = cleanTarget(content.slice(node.from + 2, node.to - 2))
+        const target = cleanTarget(body.slice(node.from + 2, node.to - 2))
         if (target) triples.push({ subject: noteName, relation: 'links_to', object: target })
       }
       return undefined
@@ -111,11 +116,11 @@ export function harvest(
 
   // Typed fields: our own line pass, skipping any line inside a code block.
   let offset = 0
-  for (const line of content.split('\n')) {
+  for (const line of body.split('\n')) {
     const lineStart = offset
     const lineEnd = offset + line.length
     offset = lineEnd + 1 // account for the consumed '\n'
-    if (codeRanges.some(([f, t]) => lineStart < t && lineEnd > f)) continue
+    if (literalRanges.some(([f, t]) => lineStart < t && lineEnd > f)) continue
     const m = FIELD_RE.exec(line)
     if (!m) continue
     const relation = m[1].trim()

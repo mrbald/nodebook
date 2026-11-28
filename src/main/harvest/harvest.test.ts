@@ -2,6 +2,13 @@ import { describe, it, expect } from 'vitest'
 import { harvest, frontmatterKind } from './index'
 
 describe('harvest', () => {
+  it('retains authored YAML links and excludes literal citation markup in distilled notes', () => {
+    const regular = '---\nsee: "[[Book]]"\n---\n# Authored'
+    expect(harvest('/v/Authored.md', regular).triples)
+      .toContainEqual({ subject: 'Authored', relation: 'links_to', object: 'Book' })
+    const distilled = '---\nkind: claim\nquote: "Look at [[Book]]"\n---\n# Claim\n\n> Look at [[Book]]'
+    expect(harvest('/v/Claim.md', distilled).triples).toEqual([])
+  })
   it('takes the title from the first H1, else the file name', () => {
     expect(harvest('/v/Note.md', '# My Title\n\nbody').title).toBe('My Title')
     expect(harvest('/v/Some File.md', 'no heading here').title).toBe('Some File')

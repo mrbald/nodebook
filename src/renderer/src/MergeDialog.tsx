@@ -21,12 +21,14 @@ import { useModal } from './useModal'
 export function MergeDialog({
   plan,
   folder,
+  vaultDistill = false,
   onCancel,
   onConfirm
 }: {
   plan: DistillMergePlan
   /** Vault-relative folder the notes will land in. */
   folder: string
+  vaultDistill?: boolean
   onCancel: () => void
   /** Names of the staged notes the user confirmed are the same as their twin. */
   onConfirm: (sameAs: string[]) => void
@@ -93,6 +95,10 @@ export function MergeDialog({
               </li>
             )}
           </ul>
+          {vaultDistill && <p>
+            If this run includes source text, Merge saves the entire captured vault snapshot in <code>Sources/</code>,
+            including passages outside the reading sample.
+          </p>}
         </div>
         {twins.length > 0 && (
           <div className="merge-clashes merge-twins">

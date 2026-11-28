@@ -6,6 +6,7 @@ import { BookOverviewView, pairsLabel } from './BookOverviewView'
 import { GraphView } from './GraphView'
 import type { MapLayout } from './mapLayoutPreference'
 import './bookMap.css'
+import { BookProvenanceDisclosure } from '../BookProvenance'
 
 type GraphProps = React.ComponentProps<typeof GraphView>
 type Focusable = HTMLElement | SVGElement
@@ -91,6 +92,9 @@ function backLabel(parent: Visit): string {
 
 export function BookMap({
   runId,
+  title = runId,
+  gallery,
+  vaultDistill = false,
   themeOverviewThreshold,
   vaultRoot,
   layoutPreference,
@@ -98,11 +102,16 @@ export function BookMap({
   onOpenVaultNote,
   onClose,
   mergeAction,
+  readingSummary,
+  exportAction,
   statusSlot,
   active = true,
   vaultRevision
 }: {
   runId: string
+  title?: string
+  gallery?: string
+  vaultDistill?: boolean
   themeOverviewThreshold: number
   vaultRoot: string | null
   layoutPreference: MapLayout
@@ -110,6 +119,8 @@ export function BookMap({
   onOpenVaultNote: (path: string, trigger?: Focusable) => void
   onClose: () => void
   mergeAction?: React.ReactNode
+  readingSummary?: string
+  exportAction?: React.ReactNode
   statusSlot: React.ReactNode
   active?: boolean
   vaultRevision?: number
@@ -169,7 +180,7 @@ export function BookMap({
   const goBack = (): void => backTo(history.length - 2)
 
   const openStagedNote = (path: string, label: string, backLabel: string, origin?: Focusable, theme?: Theme): void => {
-    const trail = scopeTrail(current.page, runId, showingOverlay)
+    const trail = scopeTrail(current.page, title, showingOverlay)
     if (theme) trail.push(themeCrumb(theme))
     goTo({ kind: 'note', path, label, trail, backLabel }, origin)
   }
@@ -195,7 +206,7 @@ export function BookMap({
   }
 
   const navigation = (page: BookPage, inOverlay = false): React.JSX.Element => {
-    const trail = scopeTrail(page, runId, inOverlay)
+    const trail = scopeTrail(page, title, inOverlay)
     const parentKeys = history.slice(0, -1).map(visitKey)
     return (
       <nav className="book-map-navigation" aria-label="Book path">
@@ -277,7 +288,7 @@ export function BookMap({
     onLayoutChange,
     talkReady: false,
     runId,
-    scopeLabel: runId,
+    scopeLabel: title,
     onOpenInEditor: openGraphNote,
     onClose,
     emptyMessage: 'This run staged no notes with matching source quotes.'
@@ -290,6 +301,23 @@ export function BookMap({
 
   return (
     <div className="book-map-views" ref={views} hidden={!active}>
+      {readingSummary && (
+        <div className="book-information">
+          <details className="book-reading-summary">
+            <summary>Reading coverage</summary>
+            <p>{readingSummary}</p>
+          </details>
+          <BookProvenanceDisclosure runId={runId} />
+          {vaultDistill && <span>Model-drafted notes and relations from a vault snapshot</span>}
+          {gallery && !(current.page.kind === 'note' && current.page.path === gallery) && (
+            <button type="button" className="status-btn"
+              onClick={(event) => openStagedNote(gallery, title, 'Back to book', event.currentTarget)}>
+              Open book details
+            </button>
+          )}
+          {exportAction}
+        </div>
+      )}
       {[...pages].map(([key, page]) => {
         const visible = key === visibleKey
         const paneActive = visible && active
@@ -319,7 +347,7 @@ export function BookMap({
             ))}
             {key === THEMES.view && overview && (
               <BookOverviewView
-                title={runId}
+                title={title}
                 overview={overview}
                 onExplore={openTheme}
                 onOpenNote={(path, title, theme, trigger) => openStagedNote(path, title, 'Back to themes', trigger, theme)}
@@ -372,7 +400,7 @@ export function BookMap({
           {navigation(current.page, true)}
           <GraphView
             {...graphProps}
-            scopeLabel={`${runId} · Overlay`}
+            scopeLabel={`${title} · Overlay`}
             reloadKey={vaultRevision}
             loadGraph={loadOverlay}
             defaultShowSources
@@ -400,7 +428,7 @@ function MemberMap({ graph, runId, scope, parent }: {
       themeMembers
       readOnly
       focusName={scope.label}
-      scopeLabel={[runId, parent?.label, scope.label].filter(Boolean).join(' · ')}
+      scopeLabel={[graph.scopeLabel, parent?.label, scope.label].filter(Boolean).join(' · ')}
       emptyMessage="This collection has no notes to show."
       loadGraph={loadGraph}
     />

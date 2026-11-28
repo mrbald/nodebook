@@ -126,11 +126,11 @@ export function BacklinksPanel({
     <div className="backlinks">
       {document && (
         <section className="sources">
-          <h2>Source document</h2>
+          <h2>{document.vaultSnapshot ? 'Vault snapshot' : 'Source document'}</h2>
           <p className="backlinks-empty source-document-path">
-            {document.path ?? 'This note is a document brought in by Distill.'}
+            {document.path ?? (document.vaultSnapshot ? 'Saved text from the vault distill run.' : 'This note is a document brought in by Distill.')}
           </p>
-          {document.hash && onOpenOriginal && (
+          {document.hash && document.path && onOpenOriginal && (
             <button className="graph-ctl source-open-original" onClick={onOpenOriginal}>
               Open original
             </button>
@@ -174,7 +174,16 @@ export function BacklinksPanel({
       {cites.length > 0 && (
         <section className="sources">
           <h2>Sources</h2>
-          {cites.map((c, i) => (
+          {cites.map((c, i) => c.quoteOnly ? (
+            <div key={i} className="outbound-item source-cite">
+              <div>
+                {c.source || 'Source excerpt'} {c.where && <span className="source-span">{c.where}</span>}
+                <span className="source-from"> · {c.source ? 'Source position unverified' : 'Excerpt only'}</span>
+                {c.from && <span className="source-from"> from {c.from}</span>}
+              </div>
+              {c.quote && <div className="source-quote">“{quoteLine(c.quote)}”</div>}
+            </div>
+          ) : (
             <div
               key={i}
               className="outbound-item is-link source-cite"

@@ -16,6 +16,8 @@ Older versions stored runs in `.nodebook/distill/`. Opening the vault migrates e
 
 **Before merge**, each run has its own database. Vault search, Ask and the ordinary vault map read the vault index. The run's notes live outside it. **Standalone** shows a run by itself. **Overlay** temporarily combines its graph with the vault graph to let you compare them. Opening either view keeps the run staged.
 
+**Distill vault…** takes a snapshot of eligible note bodies. Reading order favors linked notes. The snapshot and generated graph belong to the run until you merge. A citation remembers which original note supplied the passage. If the original changes and the quote can no longer be verified, the run still has its saved text. [Vault reading workflow](distill-documents.md#distill-the-open-vault)
+
 **After merge**, the new notes live under `Distilled/<run>/`. The converted document goes into `Sources/`, where runs can share the same copy. Links and citations point to the vault files. A `kind:` in a note's frontmatter describes its content, for example a document, theme, concept, claim or entity. A whole document remains searchable. The map hides source hubs by default and whole-note similarity excludes documents. [Import and undo](distill-documents.md) · [Match decisions](body-of-knowledge.md)
 
 The database boundary controls visibility. An earlier design proposed a `scope` column for authored, extracted, canonical, staged and saved-view records. Staged rows live in a separate database today, so a vault query cannot include them by accidentally omitting a filter. [Staged index](../src/main/distill/staged.ts)

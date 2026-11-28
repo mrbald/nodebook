@@ -79,7 +79,7 @@ self.onmessage = async (e: MessageEvent<InMsg>): Promise<void> => {
         }
       })) as FeatureExtractionPipeline
       const { dims } = await embed(['probe'])
-      self.postMessage({ type: 'ready', dims })
+      self.postMessage({ type: 'ready', dims, engineVersion: env.version })
     } else if (msg.type === 'embed') {
       const { vectors } = await embed(msg.texts, msg.role)
       self.postMessage(

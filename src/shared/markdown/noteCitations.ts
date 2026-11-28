@@ -27,10 +27,15 @@ export interface NoteCitation {
   /** Where a reader would say this is — "Page 42", or the chapter's name.
    *  Absent for a document with no headings, and for older runs. */
   where?: string
+  /** This excerpt has no verified source span in the imported reading. */
+  quoteOnly?: true
+  /** Local vault snapshot reference. */
+  vaultSnapshot?: true
+  vaultSnapshotId?: string
 }
 
 const CITE_RE =
-  /-\s*chunk:\s*(\d+)\s*\n\s*span:\s*(\d+)\s*-\s*(\d+)(?:\s*\n\s*where:\s*("(?:[^"\\]|\\.)*"))?(?:\s*\n\s*quote:\s*("(?:[^"\\]|\\.)*"))?/g
+  /-\s*chunk:\s*(\d+)\s*\n\s*(?:span:\s*(\d+)\s*-\s*(\d+)|(quote-only):[ \t]*true)(?:\s*\n\s*where:\s*("(?:[^"\\]|\\.)*"))?(?:\s*\n\s*quote:\s*("(?:[^"\\]|\\.)*"))?/g
 
 /** A JSON-escaped YAML scalar, or undefined when it is missing or malformed —
  *  a bad one falls back to "not recorded", never to a thrown parse. */
@@ -51,19 +56,24 @@ export function parseCitations(content: string): NoteCitation[] {
   // The whole line is ONE note name: a run distills a single document, and the
   // short human title may itself contain commas ("Options, Futures, and …").
   const source = (/^source:\s*(.+)$/m.exec(block)?.[1] ?? '').trim().replace(/\.md$/i, '')
+  const vaultSnapshot = /^vault-distill:[ \t]*true[ \t]*$/m.test(block) ? snapshotMarker(block) : undefined
   const out: NoteCitation[] = []
   for (const m of block.matchAll(CITE_RE)) {
-    const start = Number(m[2])
-    const end = Number(m[3])
-    if (end <= start) continue
+    const quoteOnly = m[4] === 'quote-only'
+    const start = quoteOnly ? 0 : Number(m[2])
+    const end = quoteOnly ? 0 : Number(m[3])
+    if (!quoteOnly && end <= start) continue
     // A malformed quote falls back to legacy (unverified) behaviour.
-    const quote = jsonScalar(m[5])
-    const where = jsonScalar(m[4])
+    const quote = jsonScalar(m[6])
+    const where = jsonScalar(m[5])
+    if (quoteOnly && !quote) continue
     out.push({
       source,
       chunk: Number(m[1]),
       start,
       end,
+      ...(quoteOnly ? { quoteOnly: true } : {}),
+      ...(vaultSnapshot ? { vaultSnapshot: true as const, vaultSnapshotId: vaultSnapshot } : {}),
       ...(quote !== undefined ? { quote } : {}),
       ...(where !== undefined ? { where } : {})
     })
@@ -78,6 +88,7 @@ export interface NoteDocument {
   hash?: string
   /** Where it came from, for display only. */
   path?: string
+  vaultSnapshot?: string
 }
 
 /**
@@ -86,10 +97,16 @@ export interface NoteDocument {
  * Only a `kind: document` note answers, so an ordinary note can never talk the
  * app into opening a file by writing `hash:` in its own frontmatter.
  */
+function snapshotMarker(frontmatter: string): string | undefined {
+  const id = jsonScalar(/^vault-snapshot:[ \t]*("(?:[^"\\]|\\.)*")[ \t]*$/m.exec(frontmatter)?.[1])
+  return typeof id === 'string' ? id : undefined
+}
+
 export function parseDocumentNote(content: string): NoteDocument | null {
   const fm = /^---\n([\s\S]*?)\n---/.exec(content)
   if (!fm || !/^kind:[ \t]*document[ \t]*$/m.test(fm[1])) return null
   const hash = /^hash:[ \t]*([0-9a-f]{40})[ \t]*$/m.exec(fm[1])?.[1]
   const path = jsonScalar(/^document:[ \t]*("(?:[^"\\]|\\.)*")[ \t]*$/m.exec(fm[1])?.[1])
-  return { ...(hash ? { hash } : {}), ...(path ? { path } : {}) }
+  const vaultSnapshot = snapshotMarker(fm[1])
+  return { ...(vaultSnapshot ? { vaultSnapshot } : {}), ...(hash ? { hash } : {}), ...(path ? { path } : {}) }
 }

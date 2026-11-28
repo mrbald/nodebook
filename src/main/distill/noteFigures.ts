@@ -24,6 +24,7 @@ interface NoteFigures {
   text: string
   citeOffset: number
   figures: FigureRef[]
+  portable?: boolean
 }
 
 function stagedFigures(vault: string, path: string, runId: string): NoteFigures | null {
@@ -32,7 +33,8 @@ function stagedFigures(vault: string, path: string, runId: string): NoteFigures 
   if (!run?.figures?.length) return null
   return {
     bookPath: join(dirname(path), `${sourceNoteName(run.file)}.md`), hash: run.hash,
-    text: run.text, citeOffset: renderDocumentNote(run).citeOffset, figures: run.figures
+    text: run.text, citeOffset: renderDocumentNote(run).citeOffset, figures: run.figures,
+    portable: run.exchanged
   }
 }
 
@@ -204,6 +206,21 @@ function explicitFigures(vault: string, path: string, content: string, requested
   })
 }
 
+function portableMergedFigures(vault: string, path: string, links: Set<string>): LocatedFigure[] {
+  const rel = relative(vault, path)
+  const [top, id, file, ...rest] = rel.split(sep)
+  if (top !== 'Distilled' || !isRunId(id) || !file || rest.length) return []
+  const receipt = readMergeManifest(vault, id) ?? archivedFigureMerge(vault, id)
+  if (!receipt?.complete || !receipt.portableFigures?.length ||
+      !receipt.files.some((entry) => !entry.asset && entry.path === rel)) return []
+  return receipt.portableFigures.flatMap((ref) => {
+    const link = figurePath(ref)
+    const asset = join(dirname(rel), link)
+    return links.has(link) && receipt.files.some((entry) => entry.asset && entry.path === asset)
+      ? [{ ref, base: dirname(path) }] : []
+  })
+}
+
 function locatedFigures(vault: string, path: string, runId?: string): LocatedFigure[] {
   if (typeof path !== 'string' || !isAbsolute(path) || resolve(path) !== path || !/\.md$/i.test(path)) return []
   if (runId !== undefined && (typeof runId !== 'string' || !isRunId(runId))) return []
@@ -214,7 +231,11 @@ function locatedFigures(vault: string, path: string, runId?: string): LocatedFig
   if (!content) return []
   const embedded = linkedFigurePaths(content)
   const source = sourceFromRun ?? mergedFigures(vault, path, content) ?? approvedDocument(vault, path, content)
-  if (!source) return explicitFigures(vault, path, content, [...embedded])
+  if (!source) {
+    const portable = portableMergedFigures(vault, path, embedded)
+    const handled = new Set(portable.map(({ ref }) => figurePath(ref)))
+    return [...portable, ...explicitFigures(vault, path, content, [...embedded].filter((link) => !handled.has(link)))]
+  }
   const book = path === source.bookPath
   if (book) {
     const parsed = parseDocumentNote(content)
@@ -226,13 +247,16 @@ function locatedFigures(vault: string, path: string, runId?: string): LocatedFig
   const cited = book ? new Set<FigureRef>() : citedFigures(content, source)
   const located = source.figures.flatMap((ref) => {
     const link = figurePath(ref)
+    if (source.portable && (book || embedded.has(link))) return [{ ref, base: dirname(path) }]
     if (!approved.has(link)) return []
     if (embedded.has(link)) return [{ ref, base: dirname(path) }]
     return cited.has(ref) ? [{ ref, base: dirname(source.bookPath) }] : []
   })
   if (staged) return located
   const handled = new Set(located.map(({ ref }) => figurePath(ref)))
-  return [...located, ...explicitFigures(vault, path, content, [...embedded].filter((link) => !handled.has(link)))]
+  const portable = portableMergedFigures(vault, path, new Set([...embedded].filter((link) => !handled.has(link))))
+  for (const { ref } of portable) handled.add(figurePath(ref))
+  return [...located, ...portable, ...explicitFigures(vault, path, content, [...embedded].filter((link) => !handled.has(link)))]
 }
 
 export async function resolveNoteFigures(vault: string, path: string, runId?: string): Promise<FigureRef[]> {

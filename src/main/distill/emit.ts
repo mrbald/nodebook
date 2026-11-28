@@ -131,10 +131,12 @@ export interface DocumentNote {
  */
 export function renderDocumentNote(source: {
   text: string
+  vaultSnapshot?: { id: string }
   originalPath?: string
   hash?: string
 }): DocumentNote {
   const lines = ['---', 'kind: document']
+  if (source.vaultSnapshot) lines.push(`vault-snapshot: ${JSON.stringify(source.vaultSnapshot.id)}`)
   if (source.originalPath) lines.push(`document: ${JSON.stringify(source.originalPath)}`)
   if (source.hash) lines.push(`hash: ${source.hash}`)
   lines.push('---', '', '')
