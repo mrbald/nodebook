@@ -32,6 +32,7 @@ it('gives a key from the environment only to the provider it is named for', () =
   vi.stubEnv('ANTHROPIC_API_KEY', '')
   expect(key('anthropic', owned)).toBeUndefined()
   expect(key('openai-compat', owned)).toBe('mine')
+  expect(key('openai-compat', owned.replace('/v1', '/v1/'))).toBe('mine')
   expect(key('openai-compat', owned.replace('box', 'old'))).toBeUndefined()
   expect(key('openai-compat', owned.replace('https://box.example/v1', 'openai-compat'))).toBeUndefined()
 })

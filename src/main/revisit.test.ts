@@ -158,6 +158,7 @@ describe('writing the answer', () => {
     const spaced = writeAnswer('--- \nprivate: yes\n---\t\n\nText\n', given)!
     expect(spaced).toMatch(/^--- \nprivate: yes\nrevisited: .*\nrevisit: .*\n---\t\n\nText\n$/)
     expect(readAnswer(spaced)).toEqual(given)
+    expect(writeAnswer('---\nprivate: yes\n---\rText\n', given)).toBeNull()
     // Not YAML, so nobody can say what a line in it means.
     expect(header('title: a: b')).toBeNull()
     // The names of these keys hold a colon, or the open quote is in a list.

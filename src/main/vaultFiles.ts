@@ -144,7 +144,10 @@ export async function planLinks(root: string, oldPath: string, newPath: string):
     const path = moves.get(old) ?? old
     const left = edit !== null && locked.has(old)
     after.set(path, left ? content : edit?.after ?? content)
-    if (left) plan.unread.push(path)
+    if (left) {
+      plan.unread.push(path)
+      plan.broken += edit.links
+    }
     if (!edit || left) continue
     edits.set(path, edit)
     const headings = { before: headingsOf(content), after: headingsOf(edit.after) }

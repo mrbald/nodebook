@@ -367,7 +367,7 @@ export function updateMapBlock(
   // After the last line ending there is nothing, or the closing marks.
   real.pop()
   read.pop()
-  const margin = /[^\r\n]*$/.exec(content.slice(0, from))![0]
+  const margin = content.slice(Math.max(...['\n', '\r'].map((end) => content.lastIndexOf(end, from - 1))) + 1, from)
   const end = content.slice(from, inside.from).endsWith('\r\n') ? '\r' : ''
   const lines = changedLines(read.join('\n'), next).flatMap((line) => {
     // An empty block has no lines, but an empty text has one.
