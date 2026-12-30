@@ -137,7 +137,10 @@ it('refuses bad names, other places and files that are not text', async () => {
       { name: '../Up' }, { name: '.hidden' }, { name: '.map.md' },
       { name: 'Plan', beside: join(outside, 'x.md') }, { name: 'Plan', beside: join(root, 'link', 'x.md') },
       { path: join(outside, 'Far.map.md'), base: '' }, { path: join(root, 'link', 'Far.map.md'), base: '' },
-      { path: `${root}/link/../${basename(outside)}/Far.map.md`, base: '' }, { name: 'Plan', beside: `${root}/link/../Alpha.md` },
+      // Windows takes `link/..` out of a path before it follows the link, so there these stay in the vault.
+      ...(process.platform === 'win32' ? [] : [
+        { path: `${root}/link/../${basename(outside)}/Far.map.md`, base: '' }, { name: 'Plan', beside: `${root}/link/../Alpha.md` }
+      ]),
       { path: join(root, 'Alpha.md'), base: '# Alpha\n\n[[Beta]]' }
     ]) expect(await save(file, ['Beta.md'])).toMatchObject({ status: 'refused' })
     const latin = join(root, 'Latin.map.md')

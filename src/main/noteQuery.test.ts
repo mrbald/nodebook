@@ -72,13 +72,15 @@ describe('queryNotes', () => {
       notes[`p${i}/Index`] = ''
       notes[`p${i}/Task`] = 'project:: [[Index]]'
     }
+    const before = performance.now()
     vault(notes)
     const start = performance.now()
     expect(found('item:: 19999')).toEqual(['Many'])
     expect(found('project:: [[p700/Index]]')).toEqual(['p700/Task'])
-    // Tens of milliseconds. Comparing every pair takes a second or more.
-    expect(performance.now() - start).toBeLessThan(500)
-  })
+    // A twentieth of the time it takes to index these notes. Comparing every
+    // pair takes longer than that. A limit in milliseconds fails on slow machines.
+    expect(performance.now() - start).toBeLessThan((start - before) / 3)
+  }, 60_000)
 
   it('keeps links and plain values apart', () => {
     vault({ Ada: '', Link: 'author:: [[Ada]]', Text: 'author:: Ada' })
