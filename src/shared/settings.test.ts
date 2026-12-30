@@ -107,7 +107,8 @@ describe('keepKeyPlace', () => {
     ['Nobody, who had an address', ['none', 'https://a/v1'], ['anthropic', ''], 'https://a/v1'],
     ['Nobody', ['none', ''], ['anthropic', ''], 'none'],
     ['a command', ['cli', ''], ['ollama', ''], 'cli'],
-    ['nothing: the same address', ['ollama', 'https://a/v1'], ['none', 'https://a/v1'], ''],
+    ['an address that Nobody keeps', ['ollama', 'https://a/v1'], ['none', 'https://a/v1'], 'https://a/v1'],
+    ['nothing: the same address with a slash', ['ollama', 'https://a/v1'], ['ollama', 'https://a/v1/'], ''],
     ['nothing: an address that Anthropic does not use', ['anthropic', 'https://a/v1'], ['anthropic', ''], '']
   ])('keeps the key of %s', (_name, from, to, expected) => {
     expect(owner(chat(from[0], from[1]), chat(to[0], to[1]))).toBe(expected)

@@ -163,14 +163,14 @@ test('closing Settings does not hand one provider the settings or the key of ano
   const chat = `[talk.chat]\nprovider = "openai-compat"\nmodel = "m"\nbaseUrl = "https://box.example/v1"\napiKey = "k"\n`
   await launch(chat)
   await control('Who answers questions').selectOption('Nobody')
-  await expect.poll(saved).toBe(chat.replace('openai-compat', 'none'))
+  const owned = '[talk.chat]\napiKeyFor = "https://box.example/v1"\n'
+  await expect.poll(saved).toBe(chat.replace('openai-compat', 'none').replace('[talk.chat]\n', owned))
   await page.locator('.tree-file').first().click()
   await expect(page.locator('.settings-form')).toHaveCount(0)
   await openSettings()
   await control('Who answers questions').selectOption('Ollama')
   await expect(control('Address')).toHaveValue('')
   await expect(page.getByText('an API key for another place, so Nodebook does not send it here')).toBeVisible()
-  const owned = '[talk.chat]\napiKeyFor = "https://box.example/v1"\n'
   await expect.poll(saved).toBe(chat.replace('"https://box.example/v1"', '""').replace('[talk.chat]\n', owned)
     .replace('"openai-compat"\nmodel = "m"', '"ollama"\nmodel = ""'))
 

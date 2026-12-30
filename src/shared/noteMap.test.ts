@@ -184,6 +184,14 @@ describe('updateMapBlock', () => {
     expect(updated(swapped, { note, at: 0 }, map({ layout: 'groups' }))).toBe('changed')
   })
 
+  it('does not get slow below a very long line, such as a picture in the text', () => {
+    const picture = `![](data:image/png;base64,${'A'.repeat(1_000_000)})\n\n`
+    const started = performance.now()
+    expect(update(`${picture}> \`\`\`map\n> layout: tree\n> \`\`\`\n`, (now) => ({ ...now, source: true })))
+      .toBe(`${picture}> \`\`\`map\n> layout: tree\n> source: on\n> \`\`\`\n`)
+    expect(performance.now() - started).toBeLessThan(3000)
+  })
+
   it('takes nothing from the line above, however that line ends', () => {
     expect(update('# Earlier\r~~~map\nlayout: tree\n~~~\n', (now) => ({ ...now, related: false })))
       .toBe('# Earlier\r~~~map\nlayout: tree\nrelated: off\n~~~\n')

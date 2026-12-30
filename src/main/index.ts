@@ -1065,13 +1065,13 @@ function registerIpc(): void {
   // Turn off + drop the derived embeddings/chunks (rebuildable by re-enabling).
   ipcMain.handle('talk:disable', (): TalkStatus => {
     const path = ensureSettingsFile()
-    // All or nothing: the setting is saved first, and comes back if the vectors have to stay.
-    const before = readText(path)
-    atomicWrite(path, setTalkEnabled(before, false))
+    // All or nothing: the setting is saved first, and comes back if the vectors have to
+    // stay. That can take a while, so whatever else the file says by then is kept.
+    atomicWrite(path, setTalkEnabled(readText(path), false))
     try {
       index?.disableTalk()
     } catch (err) {
-      atomicWrite(path, before)
+      atomicWrite(path, setTalkEnabled(readText(path), true))
       throw err
     }
     notifyVaultThemesChanged()

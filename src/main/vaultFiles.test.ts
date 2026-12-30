@@ -202,10 +202,11 @@ describe('planning a rename', () => {
     fs.writeFileSync(at('Outline.md'), Buffer.from('# See [[Plan#Old Plan]] [[Plan]]\n\nCaf\xe9\n', 'latin1'))
     write('Index.md', '[[Outline#See Plan#Old Plan Plan]]\n')
     const heading = await planHeading(vault, at('Plan.md'), read('Plan.md'), { index: 0, source: 'Old [[Plan]]' }, 'New')
-    expect([heading.edits, heading.unread, heading.broken]).toEqual([[], [at('Outline.md')], 0])
+    expect([heading.edits, heading.unread, heading.broken]).toEqual([[], [at('Outline.md')], 1])
     const note = await planLinks(vault, at('Plan.md'), at('Next.md'))
     expect(note.edits.map(({ path }) => path)).toEqual([at('Next.md')])
-    expect([note.unread, note.broken]).toEqual([[at('Outline.md')], 0])
+    // The reader hears of these before the rename.
+    expect([note.unread, note.broken]).toEqual([[at('Outline.md')], 2])
   })
 
   it('follows a heading that names the renamed note', async () => {

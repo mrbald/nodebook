@@ -181,7 +181,10 @@ export function useTalk(): UseTalk {
       const st = await window.nodebook.talkStatus()
       if (epoch !== embedEpochRef.current) return
       setStatus(st)
-      if (st.enabled) await enable()
+      if (st.enabled) return enable()
+      // A first download of the model before this one has nobody waiting for it now.
+      setModelProgress(null)
+      setPhase('off')
     },
     [enable]
   )

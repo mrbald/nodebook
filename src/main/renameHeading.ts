@@ -165,6 +165,7 @@ export async function followHeadings({ contents, locked, changed, paths, aliases
       if (!edit) continue
       if (locked.has(file)) {
         found.left.push(file)
+        found.broken += edit.links
         continue
       }
       found.edits.set(file, edit)

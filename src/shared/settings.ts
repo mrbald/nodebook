@@ -362,9 +362,10 @@ export function setSetting(
   }
 }
 
-/** Where questions go, and a key with them: an address, or a provider that has its own. */
+/** Where questions go, and a key with them: an address, or a provider that has its
+ *  own. A slash at the end of an address makes no difference. */
 export const chatPlace = ({ provider, baseUrl }: Pick<Settings['talk']['chat'], 'provider' | 'baseUrl'>): string =>
-  (['ollama', 'openai-compat', 'none'].includes(provider) && baseUrl) || provider
+  (['ollama', 'openai-compat', 'none'].includes(provider) && baseUrl.replace(/\/+$/, '')) || provider
 
 /** The API key in the file and the one place it is for, if the file says so. */
 export function fileApiKey(raw: string): { key: string; owner: string } | null {
@@ -372,17 +373,19 @@ export function fileApiKey(raw: string): { key: string; owner: string } | null {
     const { talk } = parse(raw)
     const chat = isTable(talk) ? talk.chat : undefined
     if (!isTable(chat) || typeof chat.apiKey !== 'string' || !chat.apiKey) return null
-    return { key: chat.apiKey, owner: typeof chat.apiKeyFor === 'string' ? chat.apiKeyFor : '' }
+    return { key: chat.apiKey, owner: typeof chat.apiKeyFor === 'string' ? chat.apiKeyFor.replace(/\/+$/, '') : '' }
   } catch {
     return null
   }
 }
 
-/** `next` for a change of `raw` in the form. If questions go to another place now,
- *  the key in the file stays with the place it was for. Null like `setSetting`. */
+/** `next` for a change of `raw` in the form. The key in the file stays with the place
+ *  it was for, which nobody can tell any more once the provider or the address is
+ *  another one. Null like `setSetting`. */
 export function keepKeyPlace(raw: string, next: string): string | null {
-  const [was, now] = [raw, next].map((text) => chatPlace(parseSettings(text).talk.chat))
-  return was !== now && fileApiKey(raw)?.owner === '' ? setSetting(next, 'talk.chat', 'apiKeyFor', was) : next
+  const [was, now] = [raw, next].map((text) => parseSettings(text).talk.chat)
+  const same = was.provider === now.provider && chatPlace(was) === chatPlace(now)
+  return !same && fileApiKey(raw)?.owner === '' ? setSetting(next, 'talk.chat', 'apiKeyFor', chatPlace(was)) : next
 }
 
 /** For a control outside the form, which has to say when nothing changed. */
