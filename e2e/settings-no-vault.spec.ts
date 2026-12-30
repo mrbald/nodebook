@@ -45,6 +45,7 @@ test('Settings open with no vault opened', async () => {
   await page.locator('.settings-btn').click()
   await expect(page.getByRole('button', { name: /^Appearance:/ })).toHaveCount(0)
   await expect(page.locator('.settings-title')).toHaveText('Settings')
+  await page.getByRole('button', { name: 'Edit the file' }).click()
   await expect(page.locator('.cm-content')).toContainText('followSystem')
 })
 

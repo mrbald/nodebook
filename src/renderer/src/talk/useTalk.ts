@@ -30,9 +30,10 @@ export interface UseTalk {
   ask: (question: string, onToken: (t: string) => void, signal: AbortSignal) => Promise<AskResult>
   /** Call after a vault is (re)opened to resume indexing for the new vault. */
   onVaultOpened: () => void
-  /** Call when `[talk.embed]` settings changed while the app runs. Reloads the
-   *  embedder; a model change (vs. threads-only) also rebuilds the index —
-   *  vectors from two models never mix. No-op beyond disposal when disabled. */
+  /** Call when `[talk.embed]` settings changed while the app runs, or `[talk]`
+   *  was turned on in the file. Reloads the embedder; a model change (vs.
+   *  threads-only) also rebuilds the index — vectors from two models never mix.
+   *  No-op beyond disposal when disabled. */
   onEmbedConfigChanged: (modelChanged: boolean) => Promise<void>
 }
 
@@ -160,7 +161,9 @@ export function useTalk(): UseTalk {
       embedderRef.current = null
       sessionRef.current = null
       const st = await window.nodebook.talkStatus()
-      if (st.enabled && epoch === embedEpochRef.current) await enable()
+      if (epoch !== embedEpochRef.current) return
+      setStatus(st)
+      if (st.enabled) await enable()
     },
     [enable]
   )

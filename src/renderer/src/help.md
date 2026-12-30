@@ -9,9 +9,11 @@ A vault is a folder of Markdown notes. You can open the same files in another ed
 2. Choose **File → New Note**, give the note a name, and start writing. To put it in a particular folder, right-click the folder in the sidebar and choose **New note**.
 3. Choose **File → Save**. A dot beside the note marks unsaved edits. By default Nodebook also saves when you switch away or close the window.
 
-**Go → Today** opens a note named after today's date, ready to write in, and makes it if it is not there. The note goes in a folder called `Journal`. To use another folder, change `folder` under `[journal]` in **Settings**.
+**Go → Today** opens a note named after today's date, ready to write in, and makes it if it is not there. The note goes in a folder called `Journal`. To use another folder, change **Journal folder** in **Settings**.
 
-Under **Settings**, the `[editor]` option `autosaveDelayMs` sets how long to wait after you stop typing before saving. The default of `0` turns timed saving off. Set `autosaveOnSwitch = false` if you want to choose **Save**, **Discard** or **Cancel** when leaving an edited note. **Cancel** keeps the editor open with your changes.
+**Settings**, at the bottom of the sidebar, is a form for the common choices, and each change applies at once. All settings are in one text file. **Edit the file** shows it, with some settings that are not in the form. Save the file to apply what you change there. **Back to the form** returns. The form changes one value at a time and keeps the rest of the file, with your comments, as it is. If it says **Change this one in the file**, it could not change that value safely.
+
+In **Settings**, **Save when you stop typing** sets how long Nodebook waits before it saves. It is off at first. Turn off **Save when you leave a note** if you want to choose **Save**, **Discard** or **Cancel** when leaving an edited note. **Cancel** keeps the editor open with your changes.
 
 If another program changes the file while you edit, **Overwrite** replaces its version with yours. If it removes the file, **Restore** writes your version back. Choose **Cancel** to keep editing and decide later.
 
@@ -129,18 +131,18 @@ You can change or delete both lines yourself. With `revisit: never`, the note st
 
 ## Choose where questions and documents go
 
-Choose **Settings** at the bottom of the sidebar and find `[talk.chat]`. Ask and text distillation use this provider. Semantic search works without one. Use **Reveal defaults** to see all the settings beside yours. Save the settings to apply them. **Reset to defaults** replaces your settings file.
+Choose **Settings** at the bottom of the sidebar and find **Who answers questions**. Ask and text distillation use this provider. The form says where your text goes with each one. Semantic search works without a provider. In **Edit the file**, these settings are under `[talk.chat]`, and **Reveal defaults** shows all the settings beside yours. **Reset to defaults** replaces your settings file.
 
-- For a model on your computer, install Ollama, run `ollama pull llama3.2`, and set `provider = "ollama"` and `model = "llama3.2"`. The default address is local. If you set `baseUrl` to another host, it receives the requests.
-- For an OpenAI-compatible server, set `provider = "openai-compat"`, `baseUrl` and `model`. Use `OPENAI_API_KEY` if the server requires a key. For the Anthropic API, set `provider = "anthropic"` and `ANTHROPIC_API_KEY`. Keys placed directly in Settings are stored as plain text.
-- With `provider = "cli"`, your configured command receives the prompt on standard input and returns the answer on standard output.
-- `provider = "none"` is the default. Keyword search and local search by meaning remain available.
+- For a model on your computer, install Ollama and run `ollama pull llama3.2`. Then choose **Ollama** and enter `llama3.2` as the **Model**. The default address is local. If you enter the **Address** of another computer, it receives the requests.
+- For an **OpenAI-compatible server**, enter its **Address** and **Model**. If the server needs a key, put it in the environment variable `OPENAI_API_KEY`. The **Anthropic API** needs a key in `ANTHROPIC_API_KEY`. The form never asks for a key. A key that you write in the settings file is stored as plain text.
+- **Your own command** receives the prompt on standard input and returns the answer on standard output.
+- **Nobody** is the default. Keyword search and local search by meaning remain available.
 
 ### Use Codex or Claude Code
 
-For Codex, run `codex login` in a terminal and sign in with ChatGPT. In the existing `[talk.chat]` section, set `provider = "codex-cli"`. For Claude Code, run `claude auth login`, sign in with your Claude account and set `provider = "claude-cli"`.
+For Codex, run `codex login` in a terminal and sign in with ChatGPT. In **Settings**, choose **Codex** under **Who answers questions**. For Claude Code, run `claude auth login`, sign in with your Claude account and choose **Claude Code**.
 
-Leave `model` and `command` empty for the defaults. Save with **⌘S** on Mac or **Ctrl+S** on Windows or Linux. Open a saved note and use **Ask your notes** to ask about a fact it contains. Select the citation to check the passage. In the development build, web research uses Codex independently of the provider you select for Ask and distillation. [Setup examples and troubleshooting](https://github.com/mrbald/nodebook/blob/main/docs/cli-providers.md)
+Leave **Model** and **Command** empty for the defaults. Open a saved note and use **Ask your notes** to ask about a fact it contains. Select the citation to check the passage. In the development build, web research uses Codex independently of the provider you select for Ask and distillation. [Setup examples and troubleshooting](https://github.com/mrbald/nodebook/blob/main/docs/cli-providers.md)
 
 ## Explore the knowledge map
 

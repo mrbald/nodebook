@@ -26,7 +26,6 @@ This page tracks open product and engineering work, in order. For features you c
 
 ## 3. First use and upkeep
 
-- Give Settings a form for common changes while keeping the TOML editor.
 - Update the app from GitHub Releases. Users download new builds by hand today.
 - Keep a merged vault summary's citation working when its source note is renamed. Without a snapshot, it finds the source by its old path.
 - Establish a repeatable real-provider quality check beside the offline distill evaluation: how many target concepts appear, and whether the sources support each relationship. [Book import measurements](docs/distill-documents.md) · [Quality trials](docs/quality-trials.md)

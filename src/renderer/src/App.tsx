@@ -43,6 +43,8 @@ import {
 import { ipcMessage } from './ipcMessage'
 import { MapView } from './MapView'
 import { ConfigEditor } from './editor/ConfigEditor'
+import { SettingsForm } from './SettingsForm'
+import { settingsSyntaxError } from '@shared/settings'
 import { insertInNote, NOTE_END, NOTE_START, readNotePlace, showNotePlace, type NotePlace } from './editor/notePlace'
 import { coverNote, findStep, goToEntry, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote } from './noteHistory'
 import { QuickOpen } from './QuickOpen'
@@ -64,6 +66,7 @@ import { coveragePercent, readingCoverageText, readingSteps } from './readingCov
 import { Confirm } from './Confirm'
 import { MergeDialog } from './MergeDialog'
 import { StatusSelect } from './StatusSelect'
+import { MODE_OPTIONS } from './viewModes'
 import { renderForPrint } from './markdownRender'
 import { useDirtyDoc } from './useDirtyDoc'
 import { describePdfExtraction } from '@shared/pdfExtraction'
@@ -85,13 +88,10 @@ import { EXAMPLE_FOLDER, EXAMPLE_NOTES, FIRST_EXAMPLE } from './exampleNotes'
 
 const isMac = navigator.platform.startsWith('Mac')
 type ThemeMode = 'system' | 'dark' | 'light'
+const savedWithError = (error: string | null): string | null => error &&
+  `Saved, but the file has a TOML error — your previous settings stay in effect until it's fixed. (${error})`
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`
 
-const MODE_OPTIONS = [
-  { value: 'code', label: 'Code' },
-  { value: 'live', label: 'Live preview' },
-  { value: 'reading', label: 'Reading' }
-]
 const MAP_MODE_OPTIONS = [
   { value: 'reading', label: 'Outline' },
   { value: 'code', label: 'Code' }
@@ -281,6 +281,7 @@ export default function App() {
   const [distillEstimate, setDistillEstimate] = useState<DistillEstimate['full'] | null>(null)
   const talk = useTalk()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsView, setSettingsView] = useState<'form' | 'file'>('form')
   const [helpOpen, setHelpOpen] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
   const [revisitOpen, setRevisitOpen] = useState(false)
@@ -288,8 +289,8 @@ export default function App() {
   const [fromRevisit, setFromRevisit] = useState(false)
   const [settingsPath, setSettingsPath] = useState<string | null>(null)
   const [settingsDoc, setSettingsDoc] = useState<string | null>(null)
-  // Bumped on "reset to defaults" to force the settings editor to remount with
-  // the restored text (and reset its dirty baseline).
+  // Bumped to remount the settings form or editor with a new text from disk
+  // (and reset its dirty baseline).
   const [settingsEpoch, setSettingsEpoch] = useState(0)
   // Non-null while "Reveal defaults" is showing the read-only defaults reference.
   const [defaultsDoc, setDefaultsDoc] = useState<string | null>(null)
@@ -366,19 +367,22 @@ export default function App() {
     setThemeOverviewThreshold(s.distill.themeOverviewThreshold)
     if (prev?.talk.chat.provider !== s.talk.chat.provider) void talk.refreshCanAsk()
     applyTheme(resolveThemeName(s), s.editor.fontSize)
+    if (prev && prev.editor.defaultMode !== s.editor.defaultMode) setNoteMode(s.editor.defaultMode)
     setAutosave({ delayMs: s.editor.autosaveDelayMs, onSwitch: s.editor.autosaveOnSwitch })
     setTelemetryOn(s.telemetry.enabled)
     // The quick selector collapses the theme config to system / dark / light.
     setThemeMode(s.theme.followSystem ? 'system' : getTheme(s.theme.name).dark ? 'dark' : 'light')
-    // A live [talk.embed] change (settings save or "Reset to defaults"; prev is
-    // null on the mount-time load, where the enable path handles it). Deferred
-    // while a distill run is embedding — swapping models mid-run would mix two
-    // vector spaces inside one clustering.
+    // A live change of [talk.embed] or of [talk] enabled (settings save or "Reset
+    // to defaults"; prev is null on the mount-time load, where the enable path
+    // handles it). Deferred while a distill run is embedding — swapping models
+    // mid-run would mix two vector spaces inside one clustering.
     const modelChanged = prev !== null && prev.talk.embed.model !== s.talk.embed.model
     const threadsChanged = prev !== null && prev.talk.embed.threads !== s.talk.embed.threads
-    if (modelChanged || threadsChanged) {
+    const enabledChanged = prev !== null && prev.talk.enabled !== s.talk.enabled
+    if (modelChanged || threadsChanged || enabledChanged) {
       pendingEmbedSwap.current = {
-        modelChanged: modelChanged || pendingEmbedSwap.current?.modelChanged === true
+        modelChanged: modelChanged || pendingEmbedSwap.current?.modelChanged === true,
+        enabledChanged: enabledChanged || pendingEmbedSwap.current?.enabledChanged === true
       }
       if (!activeDistill.current) runPendingEmbedSwap()
     }
@@ -411,17 +415,18 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // A [talk.embed] settings change waiting to be applied. A ref (nothing
+  // A [talk] or [talk.embed] settings change waiting to be applied. A ref (nothing
   // renders it), checked against activeDistill so a change saved mid-distill
   // is deferred to the run's end — swapping the embedder inside one run would
   // cluster vectors from two different models. `modelChanged` is sticky across
   // coalesced changes: any model change in the batch means a full re-index.
-  const pendingEmbedSwap = useRef<{ modelChanged: boolean } | null>(null)
+  const pendingEmbedSwap = useRef<{ modelChanged: boolean; enabledChanged: boolean } | null>(null)
   const runPendingEmbedSwap = (): void => {
     const swap = pendingEmbedSwap.current
     if (!swap) return
     pendingEmbedSwap.current = null
-    void talk.onEmbedConfigChanged(swap.modelChanged)
+    if (swap.enabledChanged && !settingsRef.current?.talk.enabled) void talk.disable()
+    else void talk.onEmbedConfigChanged(swap.modelChanged)
   }
   const distillBusy = distilling !== null
   useEffect(() => {
@@ -506,7 +511,7 @@ export default function App() {
         return false
       }
       try {
-        setSettingsError(await window.nodebook.validateSettings(content))
+        setSettingsError(savedWithError(await window.nodebook.validateSettings(content)))
         applySettings(await window.nodebook.readSettings())
       } catch (err) {
         setError(`Settings were saved but could not be applied: ${String(err)}`)
@@ -516,6 +521,29 @@ export default function App() {
     autosaveDelayMs: autosave.delayMs
   })
   const { hasChanges: configHasChanges } = configSaver
+
+  /** Put this text in Settings. The form needs a text that can be read. */
+  const showSettingsText = useCallback((text: string): void => {
+    const error = settingsSyntaxError(text)
+    setSettingsDoc(text)
+    setSettingsEpoch((e) => e + 1)
+    setSettingsError(savedWithError(error))
+    if (error) setSettingsView('file')
+  }, [])
+
+  // The sidebar's switch for search by meaning writes the settings file itself.
+  const talkOn = talk.status?.enabled
+  useEffect(() => {
+    const known = settingsRef.current
+    if (talkOn === undefined || !known || known.talk.enabled === talkOn) return
+    known.talk.enabled = talkOn
+    if (!settingsPath || !settingsOpen) return
+    void window.nodebook.readFile(settingsPath).then((text) => {
+      if (!configSaver.hasChanges() && text !== configSaver.getContent()) showSettingsText(text)
+    })
+    // Only a change of the switch matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [talkOn])
 
   const noteVisible =
     active !== null && doc !== null && !settingsOpen && !helpOpen && !askOpen && !revisitOpen && !distillRun && !graphOpen
@@ -1160,9 +1188,8 @@ export default function App() {
         const p = await window.nodebook.settingsPath()
         const content = await window.nodebook.readFile(p)
         setSettingsPath(p)
-        setSettingsDoc(content)
-        setSettingsEpoch((e) => e + 1)
-        setSettingsError(null) // fresh open — feedback comes from the next save
+        setSettingsView('form')
+        showSettingsText(content)
         setDefaultsDoc(null) // start with the defaults reference hidden
         setSettingsOpen(true)
         setHelpOpen(false)
@@ -1175,7 +1202,7 @@ export default function App() {
         return null
       }
     })
-  }, [navigate, settingsOpen])
+  }, [navigate, settingsOpen, showSettingsText])
 
   // Explicitly recenter the vault map on a different note.
   const openPathInGraph = useCallback(
@@ -1242,7 +1269,7 @@ export default function App() {
       const { folder } = (await window.nodebook.readSettings()).journal
       const page = journalPage({ files, dirs }, folder, day)
       if (!page) {
-        setError(`“${folder}” can't be used as the journal folder. Change it under [journal] in Settings.`)
+        setError(`“${folder}” can't be used as the journal folder. Change the journal folder in Settings.`)
         return null
       }
       let { file } = page
@@ -1274,8 +1301,7 @@ export default function App() {
       onConfirm: () => {
         setConfirm(null)
         void window.nodebook.resetSettings().then(async (toml) => {
-          setSettingsDoc(toml)
-          setSettingsEpoch((e) => e + 1) // remount editor + reset dirty baseline
+          showSettingsText(toml)
           applySettings(await window.nodebook.readSettings())
         })
       }
@@ -1290,6 +1316,16 @@ export default function App() {
     if (defaultsDoc !== null) setDefaultsDoc(null)
     else void window.nodebook.defaultSettings().then(setDefaultsDoc)
   }, [defaultsDoc])
+
+  // The form and the TOML editor each start from the current, maybe unsaved, text.
+  const switchSettingsView = (): void => {
+    if (settingsView === 'form') return setSettingsView('file')
+    const error = settingsSyntaxError(configSaver.getContent() ?? '')
+    setSettingsError(error && `Fix this TOML error to go back to the form. (${error})`)
+    if (error) return
+    setDefaultsDoc(null)
+    setSettingsView('form')
+  }
 
   // Render the note's *current* (possibly unsaved) text into the off-screen
   // print container. CodeMirror virtualizes off-screen lines, so we can't print
@@ -2558,13 +2594,18 @@ export default function App() {
             <div className="settings-header">
               <span className="settings-title">Settings</span>
               <div className="settings-actions">
-                <button
-                  className="settings-reveal"
-                  onClick={revealDefaults}
-                  title="Show every option with its default value, read-only, for reference"
-                >
-                  {defaultsDoc !== null ? 'Hide defaults' : 'Reveal defaults'}
+                <button className="settings-view" onClick={switchSettingsView}>
+                  {settingsView === 'form' ? 'Edit the file' : 'Back to the form'}
                 </button>
+                {settingsView === 'file' && (
+                  <button
+                    className="settings-reveal"
+                    onClick={revealDefaults}
+                    title="Show every option with its default value, read-only, for reference"
+                  >
+                    {defaultsDoc !== null ? 'Hide defaults' : 'Reveal defaults'}
+                  </button>
+                )}
                 <button className="settings-reset" onClick={resetSettingsToDefaults}>
                   Reset to defaults
                 </button>
@@ -2573,17 +2614,25 @@ export default function App() {
             </div>
             {settingsError && (
               <div className="settings-error" role="alert">
-                Saved, but the file has a TOML error — your previous settings stay in effect
-                until it's fixed. ({settingsError})
+                {settingsError}
               </div>
             )}
             <div className={`settings-body${defaultsDoc !== null ? ' settings-body--split' : ''}`}>
-              <ConfigEditor
-                key={`settings-${settingsEpoch}`}
-                initialDoc={settingsDoc}
-                onChange={configSaver.onChange}
-                theme={editorTheme}
-              />
+              {settingsView === 'form' ? (
+                <SettingsForm
+                  key={`form-${settingsEpoch}`}
+                  initialDoc={configSaver.getContent() ?? settingsDoc}
+                  onChange={configSaver.onChange}
+                  onSave={saveCurrent}
+                />
+              ) : (
+                <ConfigEditor
+                  key={`settings-${settingsEpoch}`}
+                  initialDoc={configSaver.getContent() ?? settingsDoc}
+                  onChange={configSaver.onChange}
+                  theme={editorTheme}
+                />
+              )}
               {defaultsDoc !== null && (
                 <aside className="settings-defaults">
                   <div className="settings-defaults-label">Defaults — read-only reference</div>

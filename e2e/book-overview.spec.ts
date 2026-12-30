@@ -555,6 +555,7 @@ test('the threshold applies when opening a themed book and zero opens its themes
     const editor = page.locator('.settings-body .cm-content')
     if (!(await editor.isVisible())) {
       await page.getByRole('button', { name: '⚙ Settings', exact: true }).click()
+      await page.getByRole('button', { name: 'Edit the file' }).click()
     }
     await editor.press('ControlOrMeta+A')
     await page.keyboard.insertText(text)

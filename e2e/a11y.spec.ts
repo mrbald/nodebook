@@ -137,3 +137,30 @@ test('list rows are focusable and open with Enter (tree + search)', async () => 
   await expect(page.locator('.cm-content')).toContainText('claim')
   await page.locator('.search-box').fill('') // restore the tree
 })
+
+test('every control in the settings form has a name and is reached with Tab', async () => {
+  await page.locator('.settings-btn').click()
+  const form = page.locator('.settings-form')
+  const provider = form.getByLabel('Who answers questions')
+  for (const value of ['none', 'ollama', 'openai-compat', 'anthropic', 'codex-cli', 'claude-cli', 'cli']) {
+    await provider.selectOption(value)
+    const controls = form.locator('input, select')
+    const names = await controls.evaluateAll((all) => all.map((el) =>
+      (el as HTMLInputElement).labels?.[0]?.textContent ?? ''))
+    expect(names).not.toContain('')
+    expect(new Set(names).size).toBe(names.length)
+    // Each hint that a control points to is on the page.
+    expect(await controls.evaluateAll((all) => all.flatMap((el) =>
+      (el.getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id && !document.getElementById(id))
+    ))).toEqual([])
+    await controls.first().focus()
+    for (let i = 1; i < names.length; i++) {
+      await page.keyboard.press('Tab')
+      await expect(controls.nth(i)).toBeFocused()
+    }
+  }
+  await expect(form.getByRole('region', { name: 'Search and answers' })).toBeVisible()
+  await form.getByLabel('Save when you leave a note').press('Space')
+  await expect(form.getByLabel('Save when you leave a note')).not.toBeChecked()
+  await page.locator('.settings-close').click()
+})

@@ -51,6 +51,7 @@ test.afterAll(async () => {
 
 test('saving a provider enables keyword-only Ask and its citations select the exact note passage', async () => {
   await page.locator('.ask-cta').click()
+  await page.getByRole('button', { name: 'Edit the file' }).click()
   const editor = page.locator('.settings-pane .cm-content')
   await editor.click()
   await page.keyboard.press('ControlOrMeta+A')
