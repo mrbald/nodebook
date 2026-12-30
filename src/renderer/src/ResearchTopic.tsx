@@ -128,6 +128,14 @@ export function ResearchTopic({ vault, navigating, onClose, onSave }: {
   const partial = Boolean(coverage && remaining.length)
   const questions = preview && broad ? comparisonQuestions(preview.findings) : []
   const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+  const cited = new Set(preview?.findings.map(finding => finding.sourceIndex))
+  const unused = (preview?.sources ?? []).filter((_, index) => !cited.has(index))
+  const sourceLink = (source: ResearchPreview['sources'][number]) => (
+    <a href={source.url} title={source.url} onClick={(event) => {
+      event.preventDefault()
+      void window.nodebook.openExternal(source.url).catch((reason) => setError(reasonText(reason)))
+    }}>{source.title || source.url}</a>
+  )
   const visible = (preview?.findings ?? []).map((finding, index) => ({ finding, index }))
     .filter(({ finding }) => (!branchFilter || finding.branch === branchFilter) &&
       (!questionFilter || finding.aspect === questionFilter))
@@ -186,16 +194,17 @@ export function ResearchTopic({ vault, navigating, onClose, onSave }: {
                 <strong>{index === preview.startHere ? 'Start here · ' : ''}{finding.branch}</strong>
                 <p>{finding.claim}</p>
                 <blockquote>{finding.quote}</blockquote>
-                {source && (
-                  <a href={source.url} title={source.url} onClick={(event) => {
-                    event.preventDefault()
-                    void window.nodebook.openExternal(source.url).catch((reason) => setError(reasonText(reason)))
-                  }}>{source.title || source.url}</a>
-                )}
+                {source && sourceLink(source)}
               </li>
             })}
           </ul>
         ) : <p>No verified passages match this selection.</p>}
+        {unused.length > 0 && <>
+          <h3>Saved without a cited passage</h3>
+          <ul className="research-unused">
+            {unused.map((source, index) => <li key={index}>{sourceLink(source)}</li>)}
+          </ul>
+        </>}
         {preview.gaps.length > 0 && <>
           <h3>Open questions and limits</h3>
           <ul>{preview.gaps.map((gap, index) => <li key={index}>{gap}</li>)}</ul>
