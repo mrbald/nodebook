@@ -663,7 +663,9 @@ function registerIpc(): void {
       s.hasNote === menuState.hasNote &&
       s.canSave === menuState.canSave &&
       s.canAsk === menuState.canAsk &&
-      s.distilling === menuState.distilling
+      s.distilling === menuState.distilling &&
+      s.canGoBack === menuState.canGoBack &&
+      s.canGoForward === menuState.canGoForward
     )
       return
     menuState = s
@@ -1463,7 +1465,9 @@ let menuState: MenuState = {
   hasNote: false,
   canSave: false,
   canAsk: false,
-  distilling: false
+  distilling: false,
+  canGoBack: false,
+  canGoForward: false
 }
 
 /** Rebuild + install the application menu (after recents or enabled-state change). */

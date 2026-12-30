@@ -237,6 +237,10 @@ export interface MenuState {
   canAsk: boolean
   /** A distill run is in flight — only one at a time, so the menu item is off. */
   distilling: boolean
+  /** There is an earlier note, or a map to return to (drives Back). */
+  canGoBack: boolean
+  /** There is a later note after going back (drives Forward). */
+  canGoForward: boolean
 }
 
 /** A semantically-similar note (cosine over per-note embedding centroids). */

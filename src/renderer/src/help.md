@@ -68,7 +68,11 @@ Properties show in the right panel and on the note's own map. The whole-vault ma
 
 ## Find a note or ask a question
 
-Choose **File → Find Note…**, type a few words from a note, then select a result. Use Down and Up to move through results and Enter to open one. **Show on map** opens the note's neighbours. Clear the search box to see the file tree again.
+Choose **File → Find Note…** to open a note by name. Type part of its title, one of its aliases or its folder, then press Enter. Before you type, the box lists the notes you opened last. You can also type a command, such as `print`.
+
+**Go → Back** and **Go → Forward** move through the notes you have opened and return you to your place in each. The **‹** and **›** buttons at the top of the sidebar do the same. If you opened a note from a map, **Back** returns to that map first.
+
+To search inside your notes, choose **File → Search Text…**, type a few words from a note, then select a result. Use Down and Up to move through results and Enter to open one. **Show on map** opens the note's neighbours. Clear the search box to see the file tree again.
 
 If search misses a file you added in another editor, reopen the vault from **File → Open Recent**. Nodebook checks the folder for changes when it opens. If distillation is running, let it finish first.
 
@@ -162,10 +166,13 @@ Choose **Merge** to add editable notes under `Distilled/` and a converted source
 
 Use Command on macOS and Ctrl on Windows and Linux with each key below.
 
-- **O** opens a vault. **N** creates a note. **K** finds a note.
+- **O** opens a vault. **N** creates a note. **K** finds a note or a command.
+- **Shift+F** searches the text of your notes.
+- **Option+Left** on macOS, or **Alt+Left** on Windows and Linux, goes back. The same with **Right** goes forward.
 - **S** saves the open note or settings. **P** opens Print.
 - **1** shows Code. **2** shows Live preview. **3** shows Reading.
 - **E** switches to Reading or returns from Reading to Live preview.
 - **G** opens the current note's knowledge map. **Comma** opens Preferences.
+- **]** indents the current line. **[** moves it back.
 
 Option+Enter on macOS, or Alt+Enter on Windows and Linux, follows the link at the cursor.

@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import type { MenuItemConstructorOptions } from 'electron'
 import { menuTemplate, vaultLabel, type MenuDeps } from './menu'
+import { APP_COMMANDS } from '../shared/commands'
 
-const ALL_ON = { hasVault: true, hasNote: true, canSave: true, canAsk: true, distilling: false }
+const ALL_ON = { hasVault: true, hasNote: true, canSave: true, canAsk: true, distilling: false, canGoBack: true, canGoForward: true }
 
 const deps = (over: Partial<MenuDeps> = {}): MenuDeps => ({
   isMac: true,
@@ -35,6 +36,7 @@ describe('menuTemplate', () => {
         'Open Vault…',
         'Open Recent',
         'Find Note…',
+        'Search Text…',
         'Save',
         'Export PDF…',
         'Print…'
@@ -43,7 +45,24 @@ describe('menuTemplate', () => {
     expect(item(file, 'New Note')?.accelerator).toBe('CmdOrCtrl+N')
     expect(item(file, 'Open Vault…')?.accelerator).toBe('CmdOrCtrl+O')
     expect(item(file, 'Find Note…')?.accelerator).toBe('CmdOrCtrl+K')
+    expect(item(file, 'Search Text…')?.accelerator).toBe('Shift+CmdOrCtrl+F')
     expect(item(file, 'Save')?.accelerator).toBe('CmdOrCtrl+S')
+  })
+
+  it('Go has Back and Forward, each off at its end of the history', () => {
+    const go = sub(menuTemplate(deps({ state: { ...ALL_ON, canGoForward: false } })), 'Go')
+    expect(item(go, 'Back')).toMatchObject({ accelerator: 'CmdOrCtrl+Alt+Left', enabled: true })
+    expect(item(go, 'Forward')).toMatchObject({ accelerator: 'CmdOrCtrl+Alt+Right', enabled: false })
+  })
+
+  it('places every shared command once', () => {
+    const calls: string[] = []
+    const click = (items: MenuItemConstructorOptions[]): void => items.forEach((entry) => {
+      if (Array.isArray(entry.submenu)) click(entry.submenu)
+      else (entry.click as (() => void) | undefined)?.()
+    })
+    click(menuTemplate(deps({ send: (cmd, arg) => calls.push(`${cmd} ${arg ?? ''}`) })))
+    expect(calls.sort()).toEqual(APP_COMMANDS.map((c) => `${c.cmd} ${'arg' in c ? c.arg : ''}`).sort())
   })
 
   it('Open Recent lists vaults (by folder name) + Clear, and is disabled when empty', () => {
@@ -119,7 +138,9 @@ describe('menuTemplate', () => {
   })
 
   it('greys out actions that do not apply (states hygiene)', () => {
-    const tpl = menuTemplate(deps({ state: { hasVault: false, hasNote: false, canSave: false, canAsk: false, distilling: false } }))
+    const tpl = menuTemplate(deps({ state: {
+      hasVault: false, hasNote: false, canSave: false, canAsk: false, distilling: false, canGoBack: false, canGoForward: false
+    } }))
     const file = sub(tpl, 'File')
     const view = sub(tpl, 'View')
     expect(item(file, 'New Note')?.enabled).toBe(false) // no vault

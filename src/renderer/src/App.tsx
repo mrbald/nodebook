@@ -2,6 +2,8 @@ import { FOCUS_LENSES } from '@shared/distillFocus'
 import type { FigureSearchHit } from '@shared/figureSearch'
 import { FigureDialog, OpenFigure, type FigureTarget } from './Figures'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { APP_COMMANDS, type AppCommand } from '@shared/commands'
 import {
   DEFAULT_EMBED_MODEL,
   DEFAULT_THEME_OVERVIEW_THRESHOLD,
@@ -14,6 +16,7 @@ import {
   type DistillRunResult,
   type DistillVaultEvidence,
   type MarkdownFile,
+  type MenuState,
   type SearchHit,
   type Settings
 } from '@shared/types'
@@ -29,6 +32,10 @@ import {
 } from './citations'
 import { MapView } from './MapView'
 import { ConfigEditor } from './editor/ConfigEditor'
+import { NOTE_START, readNotePlace, showNotePlace, type NotePlace } from './editor/notePlace'
+import { findStep, keepPlace, NO_HISTORY, renameInHistory, visitNote } from './noteHistory'
+import { QuickOpen } from './QuickOpen'
+import type { QuickRow } from './quickRows'
 import { getTheme } from './editor/themes'
 import { FileTree, type ContextTarget } from './FileTree'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
@@ -59,6 +66,7 @@ import { GraphView } from './graph/GraphView'
 import { readMapLayout, saveMapLayout, type MapLayout } from './graph/mapLayoutPreference'
 import HELP_DOC from './help.md?raw'
 
+const isMac = navigator.platform.startsWith('Mac')
 type ThemeMode = 'system' | 'dark' | 'light'
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`
 
@@ -169,6 +177,8 @@ export default function App() {
   const [readerOrigin, setReaderOrigin] = useState<{
     book: typeof distillRun
     trigger?: HTMLElement | SVGElement
+    /** Where Back and Forward stood when the reader left the map. */
+    historyIndex: number
   } | null>(null)
   const [graphOpening, setGraphOpening] = useState(0)
   const mapLauncher = useRef<HTMLElement | SVGElement | null>(null)
@@ -281,6 +291,11 @@ export default function App() {
     discardLabel?: string
     resolve: (decision: 'save' | 'discard' | 'cancel') => void
   } | null>(null)
+  const [quickOpen, setQuickOpen] = useState(false)
+  // The notes shown in this window, for Back, Forward and the ⌘K box.
+  const [history, setHistory] = useState(NO_HISTORY)
+  // The place to show once the note being opened is on screen.
+  const placeToShow = useRef<NotePlace | null>(null)
   const navigation = useRef(false)
   const navigationVersion = useRef(0)
   const [navigating, setNavigating] = useState(false)
@@ -289,7 +304,7 @@ export default function App() {
   const settingsRef = useRef<Settings | null>(null)
   // Off-screen container that holds the fully-rendered note for Print / Export-PDF.
   const printRef = useRef<HTMLDivElement | null>(null)
-  // The sidebar search box, so File ▸ Find Note… (⌘K) can focus it.
+  // The sidebar search box, so File ▸ Search Text… (⇧⌘F) can focus it.
   const searchList = useRef<HTMLUListElement>(null)
   const searchRef = useRef<HTMLInputElement | null>(null)
   // Non-blocking syntax feedback for the settings editor (set on save).
@@ -473,6 +488,7 @@ export default function App() {
 
   const noteVisible =
     active !== null && doc !== null && !settingsOpen && !helpOpen && !askOpen && !distillRun && !graphOpen
+  const shownPath = noteVisible ? active.path : null
   const canSave = noteVisible || (settingsOpen && settingsDoc !== null)
 
   const saveCurrent = useCallback(() => {
@@ -509,6 +525,10 @@ export default function App() {
           if (decision === 'cancel' || (decision === 'save' && !(await saver.saveNow()))) return null
           discard = decision === 'discard'
         }
+        if (shownPath) {
+          const place = readNotePlace()
+          setHistory((h) => keepPlace(h, shownPath, place))
+        }
         const result = await action()
         if (result !== null && discard) saver.discard()
         approved = result !== null
@@ -521,7 +541,7 @@ export default function App() {
         }
       }
     },
-    [settingsOpen, configSaver, noteSaver, autosave.onSwitch, askToSave, active]
+    [settingsOpen, configSaver, noteSaver, autosave.onSwitch, askToSave, active, shownPath]
   )
 
   // Native close and quit both wait for the renderer's normal save decision.
@@ -576,6 +596,7 @@ export default function App() {
         if (switching) {
           currentVault.current = { dir }
           setResearchVault(null)
+          setHistory(NO_HISTORY)
           replaceRuns([])
           discardingRuns.current = new Set()
           setDistillDoneNote(null)
@@ -722,7 +743,7 @@ export default function App() {
       if (content === null) return null
       if (destination === 'editor') {
         if (distillRun || graphOpen) {
-          setReaderOrigin({ book: distillRun, trigger: trigger ?? visibleMapControl() })
+          setReaderOrigin({ book: distillRun, trigger: trigger ?? visibleMapControl(), historyIndex: history.index })
         }
         setGraphOpen(false)
       } else {
@@ -738,7 +759,7 @@ export default function App() {
       setDistillRun(null)
       return content
     }),
-    [navigate, readAndOpen, graphOpen, distillRun]
+    [navigate, readAndOpen, graphOpen, distillRun, history.index]
   )
 
   const saveResearch = async (id: string): Promise<boolean> => {
@@ -808,9 +829,51 @@ export default function App() {
       setDistillRun(readerOrigin.book)
       setGraphOpen(readerOrigin.book === null)
       setReaderOrigin(null)
+      setHistory((h) => ({ ...h, index: readerOrigin.historyIndex }))
       return true
     })
   }
+
+  // Every way of opening a note, and of leaving a map, ends with a note on screen.
+  useEffect(() => {
+    if (shownPath) setHistory((h) => visitNote(h, shownPath))
+  }, [shownPath])
+  const backShowsMap = readerOrigin !== null && !askOpen && !helpOpen && !settingsOpen && !graphOpen && !distillRun
+  const backStep = findStep(history, -1, shownPath, (path) => noteByPath.has(path))
+  const forwardStep = findStep(history, 1, shownPath, (path) => noteByPath.has(path))
+  const canGoBack = vault !== null && (backShowsMap || backStep !== null)
+  const canGoForward = vault !== null && forwardStep !== null
+  const goHistory = (step: number | null): void => {
+    const entry = step === null ? undefined : history.entries[step]
+    const file = entry && noteByPath.get(entry.path)
+    if (step === null || !file) return
+    void navigate(async () => {
+      if (await readAndOpen(file) === null) return null
+      placeToShow.current = entry.place ?? NOTE_START
+      if (step > history.index && (graphOpen || distillRun)) {
+        setReaderOrigin({ book: distillRun, trigger: visibleMapControl(), historyIndex: history.index })
+      }
+      setGraphOpen(false)
+      setDistillRun(null)
+      setHistory((h) => ({ ...h, index: step }))
+      return true
+    })
+  }
+  const goBack = (): void => {
+    if (backShowsMap) backToMap()
+    else goHistory(backStep)
+  }
+  const goForward = (): void => goHistory(forwardStep)
+  useEffect(() => {
+    if (navigating || !placeToShow.current) return
+    // Wait for the note's editor, which mounts with this update.
+    const frame = requestAnimationFrame(() => {
+      const place = placeToShow.current
+      placeToShow.current = null
+      if (place) showNotePlace(place)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [navigating, noteEpoch])
   useLayoutEffect(() => {
     if (!returnFocus.current || navigating) return
     const { trigger } = returnFocus.current
@@ -1178,6 +1241,10 @@ export default function App() {
     setNoteEpoch((e) => e + 1)
   }
 
+  /** Keep Back, Forward and recent notes on a renamed note or folder. */
+  const followRename = (oldPath: string, newPath: string): void =>
+    setHistory((h) => renameInHistory(h, oldPath, newPath))
+
   // Runs inside `navigate`: unsaved text is on disk before links are counted,
   // and the editor stays paused until it shows the updated note.
   const renameWithLinks = async (target: ContextTarget, name: string): Promise<true | null> => {
@@ -1221,6 +1288,7 @@ export default function App() {
         return listed.find((f) => f.path === now)
       }
       setMapAnchor((file) => file && (renamedFile(file) ?? null))
+      followRename(oldPath, result.path)
       setCitationOrigin((origin) => {
         const note = origin && renamedFile(origin.note)
         return note ? { ...origin, note } : null
@@ -1314,15 +1382,16 @@ export default function App() {
 
   // The native menu follows the visible pane, since maps can keep a note open
   // behind them. Main rebuilds it only when availability changes.
-  useEffect(() => {
-    window.nodebook.setMenuState({
-      hasVault: vault !== null,
-      hasNote: noteVisible,
-      canSave,
-      canAsk: talk.canAsk,
-      distilling: distillBusy
-    })
-  }, [vault, noteVisible, canSave, talk.canAsk, distillBusy])
+  const menuState = useMemo<MenuState>(() => ({
+    hasVault: vault !== null,
+    hasNote: noteVisible,
+    canSave,
+    canAsk: talk.canAsk,
+    distilling: distillBusy,
+    canGoBack,
+    canGoForward
+  }), [vault, noteVisible, canSave, talk.canAsk, distillBusy, canGoBack, canGoForward])
+  useEffect(() => window.nodebook.setMenuState(menuState), [menuState])
 
   const startDistilling = useCallback(
     async (start: () => Promise<DistillRunResult>, options: {
@@ -1687,56 +1756,80 @@ export default function App() {
     })
   }, [active, navigate])
 
-  useEffect(() => {
-    return window.nodebook.onMenuCommand((cmd, arg) => {
-      // ⌘E toggles writing (Live) ⇄ Reading; ⌘1/2/3 pick a mode.
-      if (cmd === 'toggle-read' && noteVisible) setEditorMode((m) => (m === 'reading' ? 'live' : 'reading'))
-      else if (cmd === 'mode-code' && noteVisible) setEditorMode('code')
-      else if (cmd === 'mode-live' && noteVisible) setEditorMode('live')
-      else if (cmd === 'mode-reading' && noteVisible) setEditorMode('reading')
-      else if (cmd === 'help') openHelp(arg)
-      else if (cmd === 'export-pdf' && noteVisible) void exportPdf()
-      else if (cmd === 'print' && noteVisible) {
-        void fillPrint().then((ready) => { if (ready) window.print() })
-      } else if (cmd === 'save') {
-        saveCurrent()
-      } else if (cmd === 'settings') void openSettings()
-      else if (cmd === 'new-vault') void newVault()
-      else if (cmd === 'open-vault-dialog') void openVault()
-      else if (cmd === 'open-vault') {
-        if (arg) void enterVault(arg)
-      } else if (cmd === 'new-note') {
-        if (vault) newNoteIn(vault)
-      } else if (cmd === 'find-note') {
-        // ⌘K: jump to the sidebar search box (select so typing replaces).
-        searchRef.current?.focus()
-        searchRef.current?.select()
-      } else if (cmd === 'map' && noteVisible) {
-        showActiveMap()
-      } else if (cmd === 'distill') {
-        void runDistill()
-      } else if (cmd === 'ask') {
-        if (talk.canAsk) openAsk()
-        else void openSettings()
+  const focusSearch = (): void => {
+    searchRef.current?.focus()
+    // Select the words, so typing replaces them.
+    searchRef.current?.select()
+  }
+  // One place runs a command, whether it came from the menu or the ⌘K box.
+  const runCommandByName = (cmd: string, arg?: string): void => {
+    // ⌘E toggles writing (Live) ⇄ Reading; ⌘1/2/3 pick a mode.
+    if (cmd === 'toggle-read' && noteVisible) setEditorMode((m) => (m === 'reading' ? 'live' : 'reading'))
+    else if (cmd === 'mode-code' && noteVisible) setEditorMode('code')
+    else if (cmd === 'mode-live' && noteVisible) setEditorMode('live')
+    else if (cmd === 'mode-reading' && noteVisible) setEditorMode('reading')
+    else if (cmd === 'help') openHelp(arg)
+    else if (cmd === 'export-pdf' && noteVisible) void exportPdf()
+    else if (cmd === 'print' && noteVisible) {
+      void fillPrint().then((ready) => { if (ready) window.print() })
+    } else if (cmd === 'save') {
+      saveCurrent()
+    } else if (cmd === 'settings') void openSettings()
+    else if (cmd === 'new-vault') void newVault()
+    else if (cmd === 'open-vault-dialog') void openVault()
+    else if (cmd === 'open-vault') {
+      if (arg) void enterVault(arg)
+    } else if (cmd === 'new-note') {
+      if (vault) newNoteIn(vault)
+    } else if (cmd === 'map' && noteVisible) {
+      showActiveMap()
+    } else if (cmd === 'distill') {
+      void runDistill()
+    } else if (cmd === 'ask') {
+      if (talk.canAsk) openAsk()
+      else void openSettings()
+    } else if (!document.querySelector('[role="dialog"][aria-modal="true"]')) {
+      // These move around the window, so an open dialog comes first.
+      if (cmd === 'find-note' && vault) setQuickOpen(true)
+      else if (cmd === 'search-text') focusSearch()
+      else if (cmd === 'go-back') goBack()
+      else if (cmd === 'go-forward') goForward()
+    }
+  }
+  // Close the box before acting: that puts the focus back where it was.
+  const closeQuickOpen = (): void => flushSync(() => setQuickOpen(false))
+  const onMenuCommand = useRef<(cmd: string, arg?: string) => void>(() => {})
+  onMenuCommand.current = (cmd, arg) => {
+    if (quickOpen) closeQuickOpen()
+    // ⌘K again only closes the box.
+    if (!quickOpen || cmd !== 'find-note') runCommandByName(cmd, arg)
+  }
+  useEffect(() => window.nodebook.onMenuCommand((cmd, arg) => onMenuCommand.current(cmd, arg)), [])
+
+  const recentNotes = useMemo(
+    // The note on screen is left out, so ⌘K then Enter returns to the one before it.
+    () => history.recent.flatMap((path) => (path !== shownPath && noteByPath.get(path)) || []),
+    [history.recent, shownPath, noteByPath])
+  const quickCommands = useMemo(
+    () => APP_COMMANDS.filter((c: AppCommand) => c.cmd !== 'find-note' && c.enabled?.(menuState) !== false),
+    [menuState])
+  const chooseQuickRow = (row: QuickRow): void => {
+    closeQuickOpen()
+    if (row.kind === 'command') runCommandByName(row.command.cmd, row.command.arg)
+    else if (row.kind === 'search') {
+      if (row.text !== query) {
+        setQuery(row.text)
+        setResults([])
+        setFigureHits([])
       }
-    })
-  }, [
-    exportPdf,
-    fillPrint,
-    openHelp,
-    openSettings,
-    openVault,
-    newVault,
-    enterVault,
-    newNoteIn,
-    openAsk,
-    saveCurrent,
-    vault,
-    noteVisible,
-    showActiveMap,
-    talk.canAsk,
-    runDistill
-  ])
+      searchRef.current?.focus()
+    } else if (row.file.path !== shownPath) {
+      placeToShow.current = NOTE_START
+      void openFile(row.file).then((content) => {
+        if (content === null) placeToShow.current = null
+      })
+    }
+  }
 
   // The right panel (backlinks) only shows when editing a note; collapse the grid
   // to two columns otherwise (map / settings / help / empty) so the centre fills
@@ -1774,7 +1867,15 @@ export default function App() {
     <div className={`app${showRightPanel ? '' : ' app--no-right'}`}>
       <aside className="sidebar">
         <div className="sidebar-controls">
-          {vault && <div className="vault-path" title={vault}>{vault.split('/').pop()}</div>}
+          {vault && (
+            <div className="vault-bar">
+              <div className="vault-path" title={vault}>{vault.split('/').pop()}</div>
+              <button type="button" className="history-btn" aria-label="Back" disabled={!canGoBack}
+                title={`Back (${isMac ? '⌥⌘←' : 'Ctrl+Alt+Left'})`} onClick={goBack}>‹</button>
+              <button type="button" className="history-btn" aria-label="Forward" disabled={!canGoForward}
+                title={`Forward (${isMac ? '⌥⌘→' : 'Ctrl+Alt+Right'})`} onClick={goForward}>›</button>
+            </div>
+          )}
           <div className="vault-switcher">
             <button className="open-btn" onClick={openVault}>
               Open vault
@@ -1808,7 +1909,7 @@ export default function App() {
             <input
               ref={searchRef}
               className="search-box"
-              placeholder={`Search notes…  ${navigator.platform.startsWith('Mac') ? '⌘K' : 'Ctrl+K'}`}
+              placeholder={`Search notes…  ${isMac ? '⇧⌘F' : 'Ctrl+Shift+F'}`}
               value={query}
               aria-label="Search notes"
               onChange={(e) => {
@@ -2268,6 +2369,10 @@ export default function App() {
           </>}
         />
       ))}
+      {quickOpen && (
+        <QuickOpen files={files} aliases={noteAliases} recent={recentNotes} commands={quickCommands}
+          onChoose={chooseQuickRow} onClose={() => setQuickOpen(false)} />
+      )}
       {prompt && (
         <Prompt
           key={prompt.seq}
