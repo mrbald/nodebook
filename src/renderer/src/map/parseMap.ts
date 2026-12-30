@@ -1,3 +1,5 @@
+import { wikilinkHeading } from '@shared/markdown/wikilink'
+
 /**
  * Parses a `.map.md` curated map into a containment tree plus explicit edges.
  *
@@ -22,13 +24,17 @@ export interface MapNode {
   label: string
   /** First wikilink target on the line, if any — what a click opens. */
   target?: string
+  /** The heading that link names, if any. */
+  heading?: string
   children: MapNode[]
 }
 
 export interface MapEdge {
   source: string
+  sourceHeading?: string
   relation: string
   target: string
+  targetHeading?: string
 }
 
 export interface ParsedMap {
@@ -58,9 +64,9 @@ function stripWikilinks(s: string): string {
   return s.replace(WIKILINK_G, (_m, inner) => displayText(inner))
 }
 
-function firstTarget(s: string): string | undefined {
+function firstLink(s: string): Pick<MapNode, 'target' | 'heading'> {
   const m = WIKILINK.exec(s)
-  return m ? cleanTarget(m[1]) : undefined
+  return m ? { target: cleanTarget(m[1]), heading: wikilinkHeading(m[1]) } : {}
 }
 
 export function parseMap(content: string): ParsedMap {
@@ -90,8 +96,10 @@ export function parseMap(content: string): ParsedMap {
       if (e) {
         edges.push({
           source: cleanTarget(e[1]),
+          sourceHeading: wikilinkHeading(e[1]),
           relation: e[2].trim(),
-          target: cleanTarget(e[3])
+          target: cleanTarget(e[3]),
+          targetHeading: wikilinkHeading(e[3])
         })
       }
       continue
@@ -103,7 +111,7 @@ export function parseMap(content: string): ParsedMap {
     const text = bullet[2].trim()
     const node: MapNode = {
       label: stripWikilinks(text),
-      target: firstTarget(text),
+      ...firstLink(text),
       children: []
     }
 

@@ -335,6 +335,33 @@ body {
   font-size: 13px;
 }
 .same-as-twin + .same-as-twin { margin-top: 10px; }
+.heading-list {
+  position: relative;
+  max-height: 40vh;
+  margin: 0 -6px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.heading-link {
+  display: block;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.heading-link:hover { background: var(--accent-bg); }
+.heading-link[aria-current] {
+  background: var(--accent-bg);
+  color: var(--inspector-link);
+  font-weight: 550;
+}
 
 /* Headings, values and button text share one inset; hover and focus extend around it. */
 .backlinks :is(.inspector-row, .figure-source-link) {
@@ -443,7 +470,7 @@ body {
   padding-inline: 12px;
   border-bottom: 1px solid var(--border);
 }
-.reader-return ~ :is(.note-pane, .map-view, .empty) { height: calc(100% - 36px); }
+.reader-return ~ :is(.note-pane, .empty) { height: calc(100% - 36px); }
 
 .note-pane {
   display: flex;
@@ -1605,27 +1632,34 @@ body {
   margin: 2px 0;
 }
 
-.map-node-toggle {
+.map-view button {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.map-view button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.map-view .map-node-toggle {
   display: inline-block;
   width: 16px;
   color: var(--muted);
-  cursor: pointer;
   user-select: none;
   text-align: center;
 }
 
-.map-node-toggle-empty {
-  cursor: default;
-}
-
-.map-node-label {
+.map-view .map-node-label {
   font-size: 14px;
   color: var(--text);
 }
 
-.map-link {
+.map-view .map-link {
   color: var(--accent);
-  cursor: pointer;
 }
 .map-link:hover {
   text-decoration: underline;
@@ -2239,7 +2273,6 @@ body {
   .backlinks,
   .status-bar,
   .note-content,
-  .map-view,
   .context-menu {
     display: none !important;
   }
@@ -2387,7 +2420,7 @@ body {
   display: flex;
   flex-direction: column;
 }
-.editor-pane:has(> .utility-status-bar) > :is(.empty, .settings-pane, .ask-pane, .map-view) {
+.editor-pane:has(> .utility-status-bar) > :is(.empty, .settings-pane, .ask-pane) {
   flex: 1;
   min-height: 0;
   height: auto;

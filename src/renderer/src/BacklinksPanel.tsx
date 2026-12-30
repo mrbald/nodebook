@@ -4,6 +4,8 @@ import type { MarkdownFile, Backlink, Outbound } from '@shared/types'
 import { parseCitations, type NoteCitation, type NoteDocument } from './citations'
 import { noteGist, quoteLine, unionCitations, type NoteGist } from './twins'
 import { compareNoteNames } from './compareNoteNames'
+import { HeadingList } from './HeadingList'
+import type { Outline } from './editor/headings'
 
 interface Props {
   active: MarkdownFile
@@ -21,6 +23,9 @@ interface Props {
   /** Bumped when the index changed, so a `same_as` ticked just now shows up
    *  without reopening the note. */
   reloadKey?: number
+  /** The note's headings, listed when there is more than one. */
+  outline?: Outline | null
+  onOpenHeading: (index: number) => void
 }
 
 /** A twin note as this panel shows it: its name, what it says, what it cites. */
@@ -71,7 +76,9 @@ export function BacklinksPanel({
   onOpenCitation,
   document,
   onOpenOriginal,
-  reloadKey
+  reloadKey,
+  outline,
+  onOpenHeading
 }: Props) {
   const [connections, setConnections] = useState<{ incoming: Backlink[]; outgoing: Outbound[] } | 'error' | null>(null)
   const [twins, setTwins] = useState<TwinView[]>([])
@@ -146,6 +153,7 @@ export function BacklinksPanel({
 
   return (
     <aside className="backlinks" aria-label="Note connections">
+      {outline && outline.headings.length > 1 && <HeadingList outline={outline} onOpen={onOpenHeading} />}
       {document && (
         <section className="sources">
           <h2>{document.vaultSnapshot ? 'Vault snapshot' : 'Source document'}</h2>

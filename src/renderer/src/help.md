@@ -20,6 +20,8 @@ Right-click a note or folder to rename or delete it. If other notes link to it, 
 
 Use **View** below the note. **Live preview** shows formatting as you write and reveals the Markdown around the cursor. **Code** shows the raw text. **Reading** opens a read-only view.
 
+When a note has two or more headings, the right panel lists them under **Headings**. Select one to go there. The list marks the heading your cursor is under.
+
 Try these in a note.
 
 ````markdown
@@ -44,6 +46,8 @@ For a paper copy, choose **File → Print…**. To save the formatted note as a 
 Create and save a note called `Ada Lovelace`. In a second note, type `[[`, choose **Ada Lovelace** from the suggestions, and save. Click `[[Ada Lovelace]]` to follow the link. Use `[[people/Ada Lovelace]]` if different folders contain the same name. Match the spelling and case. In Code mode, hold Command on macOS or Ctrl on Windows and Linux as you click a link. To use the keyboard, put the cursor in the link and press Option+Enter on macOS or Alt+Enter on Windows and Linux.
 
 If the note does not exist yet, following the link asks whether to create it. The new note goes beside the open note. For a link such as `[[people/Grace Hopper]]`, it goes in the `people` folder of the vault. Reading view does not offer this.
+
+To open a note at one of its headings, add `#` and the heading, as in `[[Ada Lovelace#Early life]]`. Use `[[#Early life]]` for a heading in the same note. Capital letters and Markdown marks such as `**` do not matter. If two headings match, the link goes to the first. If none does, the note opens at the top and Nodebook says so.
 
 The right panel shows which notes link here. Give a link a name when the relationship matters. For example, this line in a book note puts its author on the knowledge map.
 
@@ -107,7 +111,7 @@ To follow a connection, select a note and point to one of its lines. The map hig
 - Select a relationship in the legend to hide or show its links. Right-click a dot to hide it. **show all** restores hidden items. On a local vault map, **Related** adds suggested connections based on meaning when semantic search is ready. To record a relationship on an ordinary outgoing link, choose **+ name**. This writes a field into the note.
 - On the whole-vault map, choose **Themes** for groups based on your links and any local semantic index. Open a group or **Notes without a theme** to browse its notes. **Back to note map** restores the map. Turn **Source** on to include the source documents of merged notes.
 
-To keep your own outline as a map, write it in an ordinary note first. Save the note, then use **Rename** in the sidebar to give it a name ending in `.map.md`. Nodebook opens it as a collapsible tree. Indent bullets to put one item inside another. An optional **Edges** section names relationships.
+To keep your own outline as a map, write it in an ordinary note first. Save the note, then use **Rename** in the sidebar to give it a name ending in `.map.md`. Nodebook opens it as a collapsible tree. Indent bullets to put one item inside another. An optional **Edges** section names relationships. To change the map, choose **View → Code** below it, edit the text, and choose **View → Outline** to see the result. In the tree, Up and Down move between items. Right and Left open and close them.
 
 ```
 - [[Computing]]
@@ -172,6 +176,7 @@ Use Command on macOS and Ctrl on Windows and Linux with each key below.
 - **S** saves the open note or settings. **P** opens Print.
 - **1** shows Code. **2** shows Live preview. **3** shows Reading.
 - **E** switches to Reading or returns from Reading to Live preview.
+- In an outline map, **3** shows Outline, **1** and **2** show Code, and **E** switches between them.
 - **G** opens the current note's knowledge map. **Comma** opens Preferences.
 - **]** indents the current line. **[** moves it back.
 
