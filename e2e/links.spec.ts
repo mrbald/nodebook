@@ -1,6 +1,6 @@
 import { test, expect, launchElectron, expectElectronExit } from './electron'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
@@ -27,11 +27,12 @@ let page: Page
 let work: string
 let vault: string
 
-async function launch(notes: Record<string, string>): Promise<void> {
+async function launch(notes: Record<string, string>, settings = ''): Promise<void> {
   work = mkdtempSync(join(tmpdir(), 'nodebook-links-'))
   vault = join(work, 'vault')
   const profile = join(work, 'profile')
   mkdirSync(profile)
+  if (settings) writeFileSync(join(profile, 'settings.toml'), settings)
   for (const [path, content] of Object.entries(notes)) write(path, content)
   app = await launchElectron({
     args: [resolve(__dirname, '..')],
@@ -140,22 +141,98 @@ test('Rename only leaves links alone, and Cancel changes nothing', async () => {
   expect(disk('Links.md')).toBe('See [[Target]].\n')
 })
 
-test('a note that changes while the question is open is skipped and named', async () => {
-  await launch({
-    'work/Target.md': '# Target\n',
-    'Changed.md': 'See [[work/Target]].\n',
-    'Steady.md': 'See [[work/Target]].\n'
-  })
-  await note('Changed').click()
-  await rename(page.locator('.tree-folder', { hasText: 'work' }), 'job')
-  await expect(dialog()).toContainText('Update 2 links in 2 notes?')
-  write('Changed.md', 'Newer text about [[work/Target]].\n')
+test('Update works from the vault as it is then, not as it was when asked', async () => {
+  await launch({ 'a/Old.md': '# Old\n', 'b/Links.md': 'See [[Old]].\n', 'b/Later.md': 'Nothing yet\n' })
+  await note('Links').click()
+  await rename(note('Old'), 'New')
+  await expect(dialog()).toContainText('Update 1 link in 1 note?')
+  // One note gets newer text, one its first link, and one takes the new name nearby.
+  write('b/Links.md', 'Newer text about [[Old]].\n')
+  write('b/Later.md', 'Now [[Old]]\n')
+  write('b/New.md', 'Theirs\n')
   await choose('Update')
 
-  await expect(page.getByText('links were not updated in Changed.md')).toBeVisible()
   await expect(editor()).toContainText('Newer text about')
-  expect(disk('Changed.md')).toBe('Newer text about [[work/Target]].\n')
+  await expect.poll(() => [disk('b/Links.md'), disk('b/Later.md')])
+    .toEqual(['Newer text about [[a/New]].\n', 'Now [[a/New]]\n'])
+  expect(disk('b/New.md')).toBe('Theirs\n')
+})
+
+test('a note that cannot be read is left alone and named', async () => {
+  test.skip(process.platform === 'win32' || process.getuid?.() === 0, 'requires POSIX permissions')
+  await launch({ 'work/Target.md': '# Target\n', 'Locked.md': 'See [[work/Target]].\n', 'Steady.md': 'See [[work/Target]].\n' })
+  chmodSync(join(vault, 'Locked.md'), 0o000)
+  try {
+    await rename(page.locator('.tree-folder', { hasText: 'work' }), 'job')
+    await choose('Update')
+    await expect(page.getByText('links were not updated in Locked.md')).toBeVisible()
+  } finally {
+    chmodSync(join(vault, 'Locked.md'), 0o644)
+  }
+  expect(disk('Locked.md')).toBe('See [[work/Target]].\n')
   expect(disk('Steady.md')).toBe('See [[job/Target]].\n')
+})
+
+test('a rename never replaces a file that appears at the last moment', async () => {
+  await launch({ 'Old.md': '# Old\n', 'Links.md': 'See [[Old]].\n' })
+  await note('Links').click()
+  await rename(note('Old'), 'New')
+  await expect(dialog()).toContainText('Update 1 link in 1 note?')
+  write('Links.md', 'Newer text about [[Old]].\n')
+  write('Seen.md', '')
+  await expect(note('Seen')).toBeVisible() // both changes have reached the window
+  // The rename looks at the old note twice: to check the new name, then to list what moves.
+  await app.evaluate((_electron, dir) => {
+    const fs = process.getBuiltinModule('node:fs')
+    const stat = fs.promises.stat
+    let looks = 0
+    fs.promises.stat = (async (...args: Parameters<typeof stat>) => {
+      if (String(args[0]).endsWith('Old.md') && ++looks === 2) fs.writeFileSync(`${dir}/New.md`, 'Theirs\n')
+      return stat(...args)
+    }) as typeof stat
+  }, vault)
+  await choose('Rename only')
+
+  await expect(page.locator('.error-banner')).toContainText('Couldn\'t rename “Old”.')
+  await expect(editor()).toContainText('Newer text about')
+  expect(disk('New.md')).toBe('Theirs\n')
+  expect(disk('Old.md')).toBe('# Old\n')
+})
+
+test('links are updated even when the index cannot be', async () => {
+  await launch({ 'Old.md': '# Old\n', 'One.md': '[[Old]]\n', 'Two.md': '[[Old]]\n' })
+  await rename(note('Old'), 'New')
+  await expect(dialog()).toContainText('Update 2 links in 2 notes?')
+  await app.evaluate(({ app }) => {
+    const { createRequire } = process.getBuiltinModule('node:module')
+    const { prototype } = createRequire(`${app.getAppPath()}/package.json`)('better-sqlite3')
+    prototype.prepare = () => { throw new Error('database or disk is full') }
+  })
+  await choose('Update')
+
+  await expect(note('New')).toBeVisible()
+  await expect.poll(() => [disk('One.md'), disk('Two.md')]).toEqual(['[[New]]\n', '[[New]]\n'])
+  await expect(page.getByText('Couldn\'t rename')).toHaveCount(0)
+  await expect(page.getByText('links were not updated')).toHaveCount(0)
+})
+
+test('a question that replaces the rename question cancels the rename', async () => {
+  await launch({ 'Old.md': '# Old\n', 'Links.md': 'See [[Old]].\n' }, '[editor]\nautosaveDelayMs = 4000\n')
+  await page.locator('.settings-btn').click()
+  await editor().click()
+  await page.keyboard.insertText('# mine\n')
+  writeFileSync(join(work, 'profile/settings.toml'), '[editor]\nautosaveDelayMs = 4000\n# theirs\n')
+  await rename(note('Old'), 'New')
+  await expect(dialog()).toContainText('Update 1 link in 1 note?')
+  await expect(dialog()).toContainText('“Settings” changed on disk', { timeout: 10_000 })
+  await choose('Cancel')
+
+  await expect(dialog()).toHaveCount(0)
+  await expect(page.locator('main.editor-pane')).not.toHaveAttribute('inert')
+  expect(existsSync(join(vault, 'Old.md'))).toBe(true)
+  await rename(note('Old'), 'New')
+  await choose('Update')
+  await expect.poll(() => disk('Links.md')).toBe('See [[New]].\n')
 })
 
 test('a citation still opens its passage after the source note is renamed', async () => {

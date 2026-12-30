@@ -584,8 +584,6 @@ export interface DistillMergeStatus {
 
 /** What a rename would do to links, for the question asked before it. */
 export interface RenamePlan {
-  /** Hand back to `rename` to update the links counted here. */
-  id: string
   links: number
   notes: number
   /** Links no text can point at the new name, e.g. because it contains `#`. */

@@ -12,7 +12,7 @@ Under **Settings**, the `[editor]` option `autosaveDelayMs` sets how long to wai
 
 If another program changes the file while you edit, **Overwrite** replaces its version with yours. If it removes the file, **Restore** writes your version back. Choose **Cancel** to keep editing and decide later.
 
-Right-click a note or folder to rename or delete it. If other notes link to it, Nodebook asks before it renames. **Update** also changes those links, so they still open the same note. **Rename only** leaves the links as they are, and some may stop working. **Cancel** changes nothing. If a linking note changes while the question is open, Nodebook leaves that note alone and names it. Quoted passages in distilled notes and text in code blocks never change.
+Right-click a note or folder to rename or delete it. If other notes link to it, Nodebook asks before it renames. **Update** also changes those links, so they still open the same note. **Rename only** leaves the links as they are, and some may stop working. **Cancel** changes nothing. If Nodebook cannot read or change one of the notes, it leaves that note alone and says so. Quoted passages in distilled notes and text in code blocks never change.
 
 **Move to Trash** sends the saved files to your system Trash, where you can restore them. If the dialog mentions unsaved edits, choosing **Move to Trash** discards those edits.
 

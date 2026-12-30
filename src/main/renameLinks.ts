@@ -1,6 +1,6 @@
 import { parser as markdownParser } from '@lezer/markdown'
 import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget'
-import { WikilinkExtension } from '../shared/markdown/wikilink'
+import { WikilinkExtension, wikilinkTarget } from '../shared/markdown/wikilink'
 import { frontmatterKind } from './harvest'
 
 /**
@@ -56,6 +56,8 @@ const unescapeYaml = (text: string, quote: string): string =>
 const escapeYaml = (text: string, quote: string): string =>
   quote === '"' ? text.replace(/["\\]/g, '\\$&') : quote === "'" ? text.replaceAll("'", "''") : text
 
+const isMap = (path: string): boolean => /\.map\.md$/i.test(path)
+
 /** Length of a real YAML header. A note can also open with a `---` rule. */
 function headerLength(content: string): number {
   const match = HEADER.exec(content)
@@ -102,6 +104,7 @@ function headerSites(content: string): Site[] {
   return sites
 }
 
+/** A theme note's plain-text bullets, including any inside code blocks. */
 function memberSites(content: string): Site[] {
   if (frontmatterKind(content) !== 'theme') return []
   const from = headerLength(content)
@@ -111,26 +114,39 @@ function memberSites(content: string): Site[] {
   })
 }
 
-/** Names a note writes as plain text, which the index does not record as links. */
-export function plainNames(content: string): string[] {
-  return [...headerSites(content), ...memberSites(content)].map((site) => site.target)
+/** Every link in the bullets of a map. The map view reads lines, not Markdown,
+ *  so it also shows bullets that Markdown would take for code. */
+function mapSites(content: string): Site[] {
+  const start = headerLength(content)
+  return [...content.slice(start).matchAll(/^[^\S\n]*[-*+][^\S\n].*$/gm)].flatMap((line) =>
+    [...line[0].matchAll(/\[\[[^[\]]+\]\]/g)].flatMap((match) => {
+      const from = start + line.index + match.index
+      return linkSite(content, from, from + match[0].length) ?? []
+    }))
 }
 
-function bodySites(content: string): Site[] {
+function bodySites(content: string, map: boolean): Site[] {
   // A distilled quote is checked against its source, so it stays exact.
   const quoted = frontmatterKind(content) !== 'note'
   const start = headerLength(content)
-  const sites: Site[] = []
+  const sites = map ? mapSites(content) : []
+  const shown = new Set(sites.map((site) => site.from))
+  const code: Array<[number, number]> = []
   markdown.parse(content.slice(start)).iterate({
     enter: (node) => {
       if (quoted && node.name === 'Blockquote') return false
+      if (node.name === 'FencedCode' || node.name === 'CodeBlock') {
+        code.push([start + node.from, start + node.to])
+        return false
+      }
       if (node.name !== 'Wikilink') return undefined
       const site = linkSite(content, start + node.from, start + node.to)
-      if (site) sites.push(site)
+      if (site && !shown.has(site.from)) sites.push(site)
       return false
     }
   })
-  return sites
+  return [...sites, ...memberSites(content).filter((site) =>
+    !code.some(([from, to]) => site.from >= from && site.from < to))]
 }
 
 const segments = (path: string): string[] => path.replace(/\.md$/i, '').split(/[/\\]/).filter(Boolean)
@@ -160,13 +176,16 @@ export function renamePlanner({ paths, moves, root, aliases = [] }: {
   /** Every renamed note, old path to new path. */
   moves: Map<string, string>
   root: string
-  /** Other names notes answer to, by their path before the rename. */
+  /** Names from every header, maps included, by path before the rename. */
   aliases?: readonly NoteAlias[]
 }) {
   const moved = (path: string): string => moves.get(path) ?? path
-  const resolveBefore = targetResolver(paths, aliases)
-  const resolveAfter = targetResolver(
-    paths.map(moved), aliases.map(({ alias, path }) => ({ alias, path: moved(path) })))
+  // A map answers only to its file name, so a rename can add or remove aliases.
+  const resolver = (pathOf: (path: string) => string): ReturnType<typeof targetResolver> =>
+    targetResolver(paths.map(pathOf), aliases
+      .map(({ alias, path }) => ({ alias, path: pathOf(path) })).filter(({ path }) => !isMap(path)))
+  const resolveBefore = resolver((path) => path)
+  const resolveAfter = resolver(moved)
 
   /** The note a link would stop reaching, as a path before the rename. */
   const lost = (target: string, file: string): string | null => {
@@ -185,20 +204,23 @@ export function renamePlanner({ paths, moves, root, aliases = [] }: {
       (site.kind !== 'link' || linkable(text)) && resolveAfter(text, file).id === path)
   }
 
-  return {
-    /** Whether the rename would change what this link means. */
-    affects: (target: string, file: string): boolean => lost(target, file) !== null,
+  /** Whether anything that looks like a link changes meaning. Cheap, and never
+   *  misses one, so most notes need no Markdown parse. */
+  const mayChange = (file: string, content: string): boolean =>
+    [...content.matchAll(/\[\[([^[]+?)\]\]/g)].some((match) => lost(wikilinkTarget(match[1]), file) !== null) ||
+    [...headerSites(content), ...memberSites(content)].some((site) => lost(site.target, file) !== null)
 
+  return {
     /** `broken` counts links that no text can point at the new name. */
     edit(file: string, content: string): { edit: LinkEdit | null; broken: number } {
       // A converted document is somebody else's prose, and citations count its characters.
-      if (frontmatterKind(content) === 'document') return { edit: null, broken: 0 }
+      if (frontmatterKind(content) === 'document' || !mayChange(file, content)) return { edit: null, broken: 0 }
       const path = moved(file)
       let after = ''
       let from = 0
       let links = 0
       let broken = 0
-      for (const site of [...headerSites(content), ...bodySites(content), ...memberSites(content)]
+      for (const site of [...headerSites(content), ...bodySites(content, isMap(path))]
         .sort((a, b) => a.from - b.from)) {
         const note = lost(site.target, file)
         if (note === null || (site.kind === 'member' && !moves.has(note))) continue

@@ -54,6 +54,16 @@ export function frontmatterKind(content: string): NoteKind {
   return kind && KINDS.has(kind) ? (kind as NoteKind) : 'note'
 }
 
+/** The other names a note's YAML header gives it. Generated notes keep only
+ *  bookkeeping there. */
+export function headerAliases(content: string): string[] {
+  if (frontmatterKind(content) !== 'note') return []
+  const names = headerProperties(FRONTMATTER.exec(content)?.[1] ?? '')
+    // `[[C#]]` means the note `C`, so a name with link syntax in it can never be linked to.
+    .filter(([key, value]) => key === 'aliases' && !/[[\]|#]/.test(value))
+  return [...new Set(names.map(([, value]) => value))]
+}
+
 /** First `# ` heading, or the file's base name — the cheap title, for a file
  *  big enough that a full markdown parse is not worth its cost. */
 function fastTitle(content: string, fallback: string): string {
@@ -136,16 +146,12 @@ export function harvest(
 
   // The YAML header of a note someone wrote. Generated notes keep bookkeeping
   // there, and a saved `.map.md` is a view rather than a note.
-  const aliases = new Set<string>()
+  let aliases: string[] = []
   if (!distilled && !/\.map\.md$/i.test(path)) {
+    aliases = headerAliases(content)
     const linked = new Set(triples.filter((t) => t.relation === 'links_to').map((t) => t.object))
     for (const [relation, value] of headerProperties(FRONTMATTER.exec(content)?.[1] ?? '')) {
-      if (RESERVED_KEY.test(relation)) continue
-      if (relation === 'aliases') {
-        // `[[C#]]` means the note `C`, so a name with link syntax in it can never be linked to.
-        if (!/[[\]|#]/.test(value)) aliases.add(value)
-        continue
-      }
+      if (RESERVED_KEY.test(relation) || relation === 'aliases') continue
       const asLink = /^\[\[([^[\]]+)\]\]$/.exec(value)
       const object = asLink ? wikilinkTarget(asLink[1]) : relation === 'tags' ? value.replace(/^#/, '') : value
       if (!object || (linkedFieldsOnly && !asLink)) continue
@@ -158,5 +164,5 @@ export function harvest(
     }
   }
 
-  return { title: title || noteName, text: content, triples, aliases: [...aliases], kind }
+  return { title: title || noteName, text: content, triples, aliases, kind }
 }

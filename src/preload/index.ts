@@ -69,9 +69,9 @@ const api = {
   /** What renaming would do to links. Null when the name can't be used. */
   planRename: (path: string, newName: string): Promise<RenamePlan | null> =>
     ipcRenderer.invoke('fs:planRename', path, newName),
-  /** Rename, then update the links in the plan. A null plan leaves links alone. */
-  rename: (path: string, newName: string, planId: string | null): Promise<RenameResult | null> =>
-    ipcRenderer.invoke('fs:rename', path, newName, planId),
+  /** Rename, and with `withLinks` also update every link the rename affects. */
+  rename: (path: string, newName: string, withLinks: boolean): Promise<RenameResult | null> =>
+    ipcRenderer.invoke('fs:rename', path, newName, withLinks),
   deletePath: (path: string): Promise<boolean> => ipcRenderer.invoke('fs:delete', path),
   readFile: (path: string): Promise<string> => ipcRenderer.invoke('file:read', path),
   saveFile: (path: string, content: string, expected: string | null): Promise<SaveFileResult> =>

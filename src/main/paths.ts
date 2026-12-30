@@ -1,5 +1,12 @@
-import { lstatSync } from 'node:fs'
-import { resolve, relative, sep } from 'path'
+import { lstatSync, realpathSync } from 'node:fs'
+import { dirname, resolve, relative, sep } from 'path'
+
+/** A name as one safe path segment, or null. A leading dot would hide the
+ *  result from the sidebar. */
+export function validName(name: string): string | null {
+  const n = name.trim()
+  return !n || n.startsWith('.') || /[/\\]/.test(n) ? null : n
+}
 
 /**
  * True only if `p` — after resolving `.`/`..` segments — is `root` or strictly
@@ -11,6 +18,26 @@ export function withinRoot(root: string, p: string): boolean {
   const r = resolve(p)
   const prefix = root.endsWith(sep) ? root : root + sep
   return r === root || r.startsWith(prefix)
+}
+
+/** Anything at `p`, including a symbolic link that leads nowhere. */
+export function occupied(p: string): boolean {
+  return lstatSync(p, { throwIfNoEntry: false }) !== undefined
+}
+
+/**
+ * True if `p`, which need not exist yet, lies inside `root` without passing
+ * through a symbolic link. Such a link can lead out of the vault, and the
+ * sidebar shows nothing behind one. `root` must be canonical.
+ */
+export function reallyWithinRoot(root: string, p: string): boolean {
+  let existing = resolve(p)
+  while (withinRoot(root, existing) && !occupied(existing)) existing = dirname(existing)
+  try {
+    return withinRoot(root, existing) && realpathSync(existing) === existing
+  } catch {
+    return false // a link that leads nowhere
+  }
 }
 
 /**
