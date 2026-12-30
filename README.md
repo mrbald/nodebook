@@ -65,6 +65,8 @@ On Mac, open the DMG and drag Nodebook to **Applications**. If macOS blocks the 
 
 On Debian or Ubuntu, run `sudo apt install ./nodebook_0.3.0_amd64.deb` in the download folder.
 
+To see whether there is a newer version, choose **Check for Updates…** in the **Nodebook** menu on Mac, or in **Help** on Windows and Linux.
+
 Back up the vault including its hidden folders. They hold staged readings, source captures and merge history. [Backup and recovery](docs/state-and-scopes.md)
 
 ## Run from source

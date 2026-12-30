@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import type { MenuItemConstructorOptions } from 'electron'
 import { menuTemplate, vaultLabel, type MenuDeps } from './menu'
 import { APP_COMMANDS } from '../shared/commands'
@@ -13,6 +13,7 @@ const deps = (over: Partial<MenuDeps> = {}): MenuDeps => ({
   send: () => {},
   openExternal: () => {},
   showAbout: () => {},
+  checkForUpdates: () => {},
   clearRecents: () => {},
   ...over
 })
@@ -107,6 +108,16 @@ describe('menuTemplate', () => {
       expect.arrayContaining(['Markdown & Syntax', 'Keyboard Shortcuts', 'Learn More / Report an Issue'])
     )
     expect(roles(help)).toContain('toggleDevTools')
+  })
+
+  it('Check for Updates… is once in the menu, where each system has it', () => {
+    const checkForUpdates = vi.fn()
+    for (const [isMac, menu] of [[true, 'Nodebook'], [false, 'help']] as const) {
+      const all = menuTemplate(deps({ isMac, checkForUpdates }))
+      expect(all.filter((top) => labels(sub(all, top.label ?? top.role!)).includes('Check for Updates…'))).toHaveLength(1)
+      ;(item(sub(all, menu), 'Check for Updates…')?.click as () => void)()
+    }
+    expect(checkForUpdates).toHaveBeenCalledTimes(2)
   })
 
   it('Keyboard Shortcuts opens help scrolled to the shortcuts section (not a duplicate)', () => {
