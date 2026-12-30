@@ -36,3 +36,10 @@ export const WikilinkExtension: MarkdownConfig = {
 export function wikilinkTarget(inner: string): string {
   return inner.split('|')[0].split('#')[0].trim()
 }
+
+/** The heading a link names: `Target#Heading|Alias` and `#Heading` both give `Heading`. */
+export function wikilinkHeading(inner: string): string | undefined {
+  const target = inner.split('|')[0]
+  const at = target.indexOf('#')
+  return at < 0 ? undefined : target.slice(at + 1).trim() || undefined
+}

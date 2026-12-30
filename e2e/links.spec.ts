@@ -282,7 +282,7 @@ test('following a missing link offers to create the note', async () => {
   expect(existsSync(join(vault, 'work/Beside.md'))).toBe(true)
 
   await note('Plan.map').click()
-  await page.getByRole('link', { name: 'Outline' }).press('Enter')
+  await page.getByRole('button', { name: 'Outline', exact: true }).press('Enter')
   await expect(dialog()).toContainText('Create “Outline”?')
 })
 

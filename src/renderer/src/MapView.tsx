@@ -1,52 +1,45 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type KeyboardEvent } from 'react'
 import type { MapNode } from './map/parseMap'
 import { parseMap } from './map/parseMap'
 
 interface TreeNodeProps {
   node: MapNode
-  onOpen: (t: string) => void
+  onOpen: (link: string) => void
 }
 
-function MapLink({ label, className = '', onOpen }: { label: string; className?: string; onOpen: () => void }) {
-  return (
-    <span
-      className={`${className} map-link`}
-      role="link"
-      tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.key !== 'Enter') return
-        // Or the same key press also answers the question this can open.
-        e.preventDefault()
-        onOpen()
-      }}
-    >
-      {label}
-    </span>
-  )
-}
+const linkTo = (target: string, heading?: string): string => heading ? `${target}#${heading}` : target
 
+/** One row. A row that only holds others is a single button, like a folder in the
+ *  file tree. A row that is also a link gets a second button for its triangle. */
 function TreeNode({ node, onOpen }: TreeNodeProps) {
-  const [collapsed, setCollapsed] = useState(false)
-  const hasChildren = node.children.length > 0
+  const { label, target, heading, children } = node
+  const [open, setOpen] = useState(true)
+  const hasChildren = children.length > 0
+  const toggle = (): void => setOpen((o) => !o)
+  const triangle = open ? '▾' : '▸'
 
   return (
     <li className="map-node">
-      {hasChildren ? (
-        <span className="map-node-toggle" onClick={() => setCollapsed((c) => !c)}>
-          {collapsed ? '▸' : '▾'}
-        </span>
+      {hasChildren && !target ? (
+        <button type="button" className="map-node-main" aria-expanded={open} onClick={toggle}>
+          <span className="map-node-toggle" aria-hidden="true">{triangle}</span>
+          <span className="map-node-label">{label}</span>
+        </button>
       ) : (
-        <span className="map-node-toggle map-node-toggle-empty" />
+        <>
+          {hasChildren ? (
+            <button type="button" className="map-node-toggle" aria-expanded={open}
+              aria-label={`Items under ${label}`} onClick={toggle}>{triangle}</button>
+          ) : <span className="map-node-toggle" />}
+          {target ? (
+            <button type="button" className="map-node-main map-node-label map-link"
+              onClick={() => onOpen(linkTo(target, heading))}>{label}</button>
+          ) : <span className="map-node-label">{label}</span>}
+        </>
       )}
-      {node.target ? (
-        <MapLink className="map-node-label" label={node.label} onOpen={() => onOpen(node.target!)} />
-      ) : (
-        <span className="map-node-label">{node.label}</span>
-      )}
-      {hasChildren && !collapsed && (
+      {hasChildren && open && (
         <ul className="map-tree">
-          {node.children.map((child, i) => (
+          {children.map((child, i) => (
             <TreeNode key={i} node={child} onOpen={onOpen} />
           ))}
         </ul>
@@ -55,9 +48,36 @@ function TreeNode({ node, onOpen }: TreeNodeProps) {
   )
 }
 
+/** Up and Down move between rows. Right opens a row, then steps into it. Left
+ *  closes a row, then steps out of it. Plain text has nothing to focus. */
+function moveInTree(event: KeyboardEvent<HTMLUListElement>): void {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  const node = (event.target as Element).closest('.map-node')
+  if (!node) return
+  const main = (row: Element | null | undefined) => row?.querySelector<HTMLElement>(':scope > .map-node-main')
+  const toggle = node.querySelector<HTMLElement>(':scope > [aria-expanded]')
+  const open = toggle?.ariaExpanded === 'true'
+  const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('.map-node-main'))
+  const at = rows.indexOf(main(node)!)
+  switch (event.key) {
+    case 'ArrowDown': rows[at + 1]?.focus(); break
+    case 'ArrowUp': rows[at - 1]?.focus(); break
+    case 'ArrowRight':
+      if (toggle && !open) toggle.click()
+      else node.querySelector<HTMLElement>(':scope > .map-tree .map-node-main')?.focus()
+      break
+    case 'ArrowLeft':
+      if (open) toggle?.click()
+      else main(node.parentElement?.closest('.map-node'))?.focus()
+      break
+    default: return
+  }
+  event.preventDefault()
+}
+
 interface MapViewProps {
   content: string
-  onOpen: (target: string) => void
+  onOpen: (link: string) => void
 }
 
 export function MapView({ content, onOpen }: MapViewProps) {
@@ -66,7 +86,7 @@ export function MapView({ content, onOpen }: MapViewProps) {
   return (
     <div className="map-view">
       {parsed.title && <h1 className="map-title">{parsed.title}</h1>}
-      <ul className="map-tree">
+      <ul className="map-tree" onKeyDown={moveInTree}>
         {parsed.nodes.map((node, i) => (
           <TreeNode key={i} node={node} onOpen={onOpen} />
         ))}
@@ -76,9 +96,11 @@ export function MapView({ content, onOpen }: MapViewProps) {
           <h2>Edges</h2>
           {parsed.edges.map((edge, i) => (
             <div key={i} className="map-edge">
-              <MapLink label={edge.source} onOpen={() => onOpen(edge.source)} />
+              <button type="button" className="map-link"
+                onClick={() => onOpen(linkTo(edge.source, edge.sourceHeading))}>{edge.source}</button>
               <span className="map-edge-rel">{edge.relation}</span>
-              <MapLink label={edge.target} onOpen={() => onOpen(edge.target)} />
+              <button type="button" className="map-link"
+                onClick={() => onOpen(linkTo(edge.target, edge.targetHeading))}>{edge.target}</button>
             </div>
           ))}
         </div>

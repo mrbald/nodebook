@@ -63,6 +63,22 @@ const back = () => page.getByRole('button', { name: 'Back', exact: true })
 const forward = () => page.getByRole('button', { name: 'Forward', exact: true })
 const scrollTop = () => page.locator('.note-content .cm-scroller').evaluate((el) => el.scrollTop)
 
+/** The first line of text in view, and its distance from the top. The scroll
+ *  offset alone can differ for the same view, since CodeMirror estimates the
+ *  height of lines it has not drawn. */
+const topLine = (): Promise<{ text: string; y: number }> => page.locator('.note-content .cm-scroller').evaluate((el) => {
+  const { top } = el.getBoundingClientRect()
+  const line = [...el.querySelectorAll('.cm-line')]
+    .find((l) => l.textContent!.trim() && l.getBoundingClientRect().bottom > top + 1)
+  return { text: line?.textContent ?? '', y: line ? line.getBoundingClientRect().top - top : 0 }
+})
+async function expectTopLine(at: { text: string; y: number }): Promise<void> {
+  await expect.poll(async () => {
+    const now = await topLine()
+    return now.text === at.text ? Math.abs(now.y - at.y) : now.text
+  }).toBeLessThan(3)
+}
+
 /** CodeMirror corrects the offset once it has measured the lines it just drew. */
 async function settledTop(): Promise<number> {
   let top = 0
@@ -418,4 +434,39 @@ test('Back drops a selection when a rename changed the text before it', async ()
   const saved = () => readFileSync(join(vault, 'One.md'), 'utf8')
   await expect.poll(saved).toContain('+')
   expect(saved().replace('+', '')).toBe('[[A much longer name]] first\n\nKEEP\n')
+})
+
+test('Back returns to a place left after a heading link, and in an outline map', async () => {
+  const lines = Array.from({ length: 200 }, (_, i) => `Line ${i}\n\n`).join('')
+  await launch({
+    'Start.md': '# Start\n\n[[Long#Second]]\n',
+    'Long.md': `# Long\n\n${lines}## Second\n\n${lines}`,
+    'Plan.map.md': Array.from({ length: 200 }, (_, i) => `- [[Start|Item ${i}]]\n`).join('')
+  })
+  await open('Start')
+  await page.locator('.cm-wikilink').click()
+  await expect(activeNote()).toHaveText('Long')
+  await expect(editor().getByText('Second')).toBeVisible()
+  await page.locator('.note-content .cm-scroller').evaluate((el) => { el.scrollTop = 1500 })
+  await settledTop()
+  const at = await topLine()
+  expect(at.text).toMatch(/^Line \d+$/)
+
+  // Closing Settings does not repeat the jump.
+  await page.getByRole('button', { name: '⚙ Settings' }).click()
+  await back().click()
+  await expect(activeNote()).toHaveText('Long')
+  await expectTopLine(at)
+
+  await note('Plan.map').click()
+  const map = page.locator('.map-view')
+  await map.evaluate((el) => { el.scrollTop = 1200 })
+  await map.getByRole('button', { name: 'Item 60', exact: true }).click()
+  await expect(activeNote()).toHaveText('Start')
+  await back().click()
+  await expect.poll(() => map.evaluate((el) => el.scrollTop)).toBe(1200)
+  await expect(map.locator(':focus')).toHaveCount(1)
+  await back().click()
+  await expect(activeNote()).toHaveText('Long')
+  await expectTopLine(at)
 })

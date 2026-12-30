@@ -18,9 +18,9 @@ The whole-vault map starts with a limited set ranked by the number of connection
 | Drag, pin or hide a note, or hide a link type | Changes the open map. **Clear placements** resets dragged positions and pins. |
 | Choose a layout | Nodebook remembers the choice across note maps and restarts. **Force** is the initial layout. **Routed (ELK)** shows directed connections in layers. The standalone theme overview has its own arrangement. |
 | Choose **+ name** on an outgoing plain link in an editable vault note | Writes a typed field such as `cites:: [[Field notes]]` into the source note. Reindexing updates the map. Staged notes are read-only. |
-| Write a file ending in `.map.md` | Keeps your own outline and any explicitly listed edges in a Markdown file. Open it in Nodebook to browse the collapsible outline. |
+| Write a file ending in `.map.md` | Keeps your own outline and any explicitly listed edges in a Markdown file. Open it in Nodebook to browse the collapsible outline, or switch to Code to edit it. |
 
-There is no **Save view** command for capturing filters, placements and focus. To keep a particular reading order, write an outline with a text editor in the vault, for example `Fieldwork.map.md`.
+There is no **Save view** command for capturing filters, placements and focus. To keep a particular reading order, write an outline in a note and rename it to end in `.map.md`, for example `Fieldwork.map.md`. Choose **View → Code** below it to edit it.
 
 ```markdown
 # Fieldwork

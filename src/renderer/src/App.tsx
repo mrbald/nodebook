@@ -21,6 +21,7 @@ import {
   type Settings
 } from '@shared/types'
 import { Editor, type ViewMode } from './editor/Editor'
+import type { HeadingTarget, Outline } from './editor/headings'
 import { BacklinksPanel } from './BacklinksPanel'
 import {
   parseCitations,
@@ -55,7 +56,7 @@ import { renderMarkdown } from './markdownRender'
 import { useDirtyDoc } from './useDirtyDoc'
 import { describePdfExtraction } from '@shared/pdfExtraction'
 import { targetResolver, type NoteAlias } from '@shared/markdown/resolveTarget'
-import { wikilinkTarget } from '@shared/markdown/wikilink'
+import { wikilinkHeading, wikilinkTarget } from '@shared/markdown/wikilink'
 import { useCommandRun } from './useCommandRun'
 import { useTalk } from './talk/useTalk'
 import { getEmbedder } from './talk/embedder'
@@ -75,6 +76,10 @@ const MODE_OPTIONS = [
   { value: 'code', label: 'Code' },
   { value: 'live', label: 'Live preview' },
   { value: 'reading', label: 'Reading' }
+]
+const MAP_MODE_OPTIONS = [
+  { value: 'reading', label: 'Outline' },
+  { value: 'code', label: 'Code' }
 ]
 const THEME_OPTIONS = [
   { value: 'system', label: 'System' },
@@ -145,10 +150,14 @@ export default function App() {
   // Bumped when the active note's file changes on disk under a clean buffer,
   // to remount the editor on the fresh bytes (the island reads its doc once).
   const [noteEpoch, setNoteEpoch] = useState(0)
-  // A pending "jump to a cited span" — the source path + range to reveal once open.
-  const [pendingReveal, setPendingReveal] = useState<{ path: string; from: number; to: number } | null>(
-    null
-  )
+  // A pending jump: the note, and the cited span or the heading to show once open.
+  const [pendingReveal, setPendingReveal] = useState<
+    ({ path: string } & ({ from: number; to: number } | { heading: HeadingTarget })) | null
+  >(null)
+  // What the editor last reported about the note it shows.
+  const [outline, setOutline] = useState<(Outline & { path: string }) | null>(null)
+  // The outline map shown as Code. A map opens as Outline.
+  const [codeMap, setCodeMap] = useState<string | null>(null)
   const [noteNames, setNoteNames] = useState<string[]>([])
   const [noteAliases, setNoteAliases] = useState<NoteAlias[]>([])
   const [query, setQuery] = useState('')
@@ -298,7 +307,7 @@ export default function App() {
   const navigationVersion = useRef(0)
   const [navigating, setNavigating] = useState(false)
   // The markdown view mode (Code / Live / Reading), persisted across file switches.
-  const [editorMode, setEditorMode] = useState<ViewMode>('live')
+  const [noteMode, setNoteMode] = useState<ViewMode>('live')
   const settingsRef = useRef<Settings | null>(null)
   // Off-screen container that holds the fully-rendered note for Print / Export-PDF.
   const printRef = useRef<HTMLDivElement | null>(null)
@@ -364,7 +373,7 @@ export default function App() {
   useEffect(() => {
     void window.nodebook.readSettings().then((s) => {
       applySettings(s)
-      setEditorMode(s.editor.defaultMode) // notes open in the configured mode
+      setNoteMode(s.editor.defaultMode) // notes open in the configured mode
     })
     // Live-follow OS appearance changes when followSystem is on.
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
@@ -928,17 +937,28 @@ export default function App() {
     },
     [vault, active, createNote]
   )
+  const isMap = !!active?.rel.endsWith('.map.md')
   const openLink = useCallback(
     (link: string) => {
       const target = wikilinkTarget(link)
-      const file = resolveFile(target)
-      if (file) void openFile(file)
+      const heading = wikilinkHeading(link)
+      const file = !target && heading ? active : resolveFile(target)
+      if (file && heading && file.path === active?.path) {
+        setError(null)
+        setPendingReveal({ path: file.path, heading })
+      } else if (file) {
+        void openFile(file).then((content) => {
+          if (content !== null && heading) setPendingReveal({ path: file.path, heading })
+        })
       // Reading is a read-only view, so it only follows links.
-      else if (target && (editorMode !== 'reading' || active?.rel.endsWith('.map.md'))) offerNote(target)
+      } else if (target && (noteMode !== 'reading' || isMap)) offerNote(target)
     },
-    [resolveFile, openFile, offerNote, editorMode, active?.rel]
+    [resolveFile, openFile, offerNote, noteMode, isMap, active]
   )
-  const linkExists = useCallback((link: string) => !!resolveFile(wikilinkTarget(link)), [resolveFile])
+  const linkExists = useCallback(
+    (link: string) => !!(wikilinkTarget(link) ? resolveFile(wikilinkTarget(link)) : wikilinkHeading(link)),
+    [resolveFile]
+  )
 
   // Provenance: a distilled note carries `cite:` spans in its frontmatter.
   // Clicking one opens its source note scrolled to + selecting the cited range.
@@ -1056,12 +1076,23 @@ export default function App() {
     [files, openFile]
   )
   const revealRange = useMemo(
-    () =>
-      active && pendingReveal && pendingReveal.path === active.path
-        ? { from: pendingReveal.from, to: pendingReveal.to }
-        : null,
+    () => active && pendingReveal && pendingReveal.path === active.path ? pendingReveal : null,
     [active, pendingReveal]
   )
+
+  // A jump happens once. Without this, closing Settings would repeat it.
+  useEffect(() => { if (!noteVisible) setPendingReveal(null) }, [noteVisible])
+  useEffect(() => () => setCodeMap(null), [active?.path])
+  // A place in the text can only be shown in the text.
+  useEffect(() => { if (pendingReveal) setCodeMap(pendingReveal.path) }, [pendingReveal])
+  const mapOutline = isMap && codeMap !== active?.path
+  // For an outline map, Outline takes the place of Reading and Code of the rest.
+  const editorMode = !isMap ? noteMode : mapOutline ? 'reading' : 'code'
+  const setEditorMode = useCallback((mode: ViewMode): void => {
+    if (!isMap) return setNoteMode(mode)
+    setPendingReveal(null)
+    setCodeMap(mode === 'reading' ? null : active!.path)
+  }, [isMap, active])
 
   const openSettings = useCallback(() => {
     if (settingsOpen) return
@@ -1765,7 +1796,7 @@ export default function App() {
   // One place runs a command, whether it came from the menu or the ⌘K box.
   const runCommandByName = (cmd: string, arg?: string): void => {
     // ⌘E toggles writing (Live) ⇄ Reading; ⌘1/2/3 pick a mode.
-    if (cmd === 'toggle-read' && noteVisible) setEditorMode((m) => (m === 'reading' ? 'live' : 'reading'))
+    if (cmd === 'toggle-read' && noteVisible) setEditorMode(editorMode === 'reading' ? 'live' : 'reading')
     else if (cmd === 'mode-code' && noteVisible) setEditorMode('code')
     else if (cmd === 'mode-live' && noteVisible) setEditorMode('live')
     else if (cmd === 'mode-reading' && noteVisible) setEditorMode('reading')
@@ -1861,7 +1892,7 @@ export default function App() {
     </span>
   )
   const utilityFooter = !graphVisible && !bookVisible &&
-    (settingsOpen || helpOpen || askOpen || !active || doc === null || active.rel.endsWith('.map.md'))
+    (settingsOpen || helpOpen || askOpen || !active || doc === null)
 
   return (
     <OpenFigure.Provider value={setViewFigure}>
@@ -2257,11 +2288,11 @@ export default function App() {
             </div>
           </div>
         ) : bookVisible || graphVisible ? null : active && doc !== null ? (
-          active.rel.endsWith('.map.md') ? (
-            <MapView key={active.path} content={doc} onOpen={openLink} />
-          ) : (
-            <div className="note-pane" key="note">
-              <div className="note-content">
+          <div className="note-pane" key="note">
+            <div className="note-content">
+              {mapOutline ? (
+                <MapView key={active.path} content={noteSaver.getContent() ?? doc} onOpen={openLink} />
+              ) : (
                 <Editor
                   key={`${active.path}#${noteEpoch}`}
                   notePath={active.path}
@@ -2275,21 +2306,26 @@ export default function App() {
                   theme={editorTheme}
                   mode={editorMode}
                   revealRange={revealRange}
+                  onOutline={(next) => setOutline({ ...next, path: active.path })}
+                  onHeadingMissing={(heading) => {
+                    setPendingReveal(null)
+                    setError(`“${active.name}” has no heading “${heading}”.`)
+                  }}
                 />
-              </div>
-              <div className="status-bar" role="group" aria-label="Editor controls">
-                <div className="editor-controls">
-                  <StatusSelect kind="mode" prefix="View: " title="View mode" value={editorMode}
-                    options={MODE_OPTIONS} onChange={(v) => setEditorMode(v as ViewMode)} />
-                  <button type="button" className="status-btn graph-open-btn"
-                    title="Show this note in the knowledge map" onClick={() => showActiveMap()}>⊹ Map</button>
-                </div>
-                {appControls}
-              </div>
-              {/* Off-screen; populated only for Print / Export-PDF. */}
-              <div className="print-reader md-rendered" ref={printRef} />
+              )}
             </div>
-          )
+            <div className="status-bar" role="group" aria-label="Editor controls">
+              <div className="editor-controls">
+                <StatusSelect kind="mode" prefix="View: " title="View mode" value={editorMode}
+                  options={isMap ? MAP_MODE_OPTIONS : MODE_OPTIONS} onChange={(v) => setEditorMode(v as ViewMode)} />
+                {!isMap && <button type="button" className="status-btn graph-open-btn"
+                  title="Show this note in the knowledge map" onClick={() => showActiveMap()}>⊹ Map</button>}
+              </div>
+              {appControls}
+            </div>
+            {/* Off-screen; populated only for Print / Export-PDF. */}
+            <div className="print-reader md-rendered" ref={printRef} />
+          </div>
         ) : (
           <div className="empty">
             {vault && files.length === 0 ? (
@@ -2319,6 +2355,8 @@ export default function App() {
           onOpenOriginal={openOriginal}
           onOpenCitation={openCitation}
           reloadKey={graphEpoch}
+          outline={!mapOutline && outline?.path === active.path ? outline : null}
+          onOpenHeading={(heading) => setPendingReveal({ path: active.path, heading })}
         />
       )}
 

@@ -13,6 +13,7 @@ import { useCodeMirror } from './useCodeMirror'
 import { livePreview } from './livePreview'
 import { followLink, sourceLinks } from './sourceLinks'
 import { codeBlockFont } from './codeBlocks'
+import { noteOutline, type HeadingTarget, type Outline } from './headings'
 import { wikilinkComplete } from './wikilinkComplete'
 import type { NoteAlias } from '@shared/markdown/resolveTarget'
 import { WikilinkExtension } from '@shared/markdown/wikilink'
@@ -44,8 +45,13 @@ interface Props {
   theme: string
   /** Which of the three view modes to render; switches live. */
   mode: ViewMode
-  /** Scroll to + select this character range once (a citation jump). */
-  revealRange?: { from: number; to: number } | null
+  /** Scroll to + select this character range once (a citation jump), or put the
+   *  cursor on this heading. A new object asks again. */
+  revealRange?: { from: number; to: number } | { heading: HeadingTarget } | null
+  /** Told the note's headings and the one at the cursor whenever they change. */
+  onOutline?: (outline: Outline) => void
+  /** Called when `revealRange` names a heading the note does not have. */
+  onHeadingMissing?: (heading: string) => void
 }
 
 export function Editor({
@@ -59,7 +65,9 @@ export function Editor({
   linkExists,
   theme,
   mode,
-  revealRange
+  revealRange,
+  onOutline,
+  onHeadingMissing
 }: Props) {
   const openFigure = useContext(OpenFigure)
   // Live note list for autocomplete without rebuilding the editor.
@@ -81,6 +89,17 @@ export function Editor({
   const linkExistsRef = useRef(linkExists)
   linkExistsRef.current = linkExists
 
+  const onOutlineRef = useRef(onOutline)
+  onOutlineRef.current = onOutline
+
+  const onHeadingMissingRef = useRef(onHeadingMissing)
+  onHeadingMissingRef.current = onHeadingMissing
+
+  const outline = useMemo(() => noteOutline(
+    (next) => onOutlineRef.current?.(next),
+    (heading) => onHeadingMissingRef.current?.(heading)
+  ), [])
+
   // Everything that does NOT depend on the view mode. livePreview and the
   // read-only facets live in the mode compartment instead (see below).
   const extensions = useMemo(
@@ -92,6 +111,7 @@ export function Editor({
       // ```js / ```python / … get real language highlighting.
       markdown({ extensions: [GFM, WikilinkExtension], codeLanguages: languages }),
       codeBlockFont,
+      outline,
       autocompletion({ override: [wikilinkComplete(() => namesRef.current, () => aliasesRef.current)] }),
       EditorView.lineWrapping,
       keymap.of([{
@@ -100,7 +120,7 @@ export function Editor({
       }]),
       keymap.of([...defaultKeymap, ...historyKeymap, ...completionKeymap, ...searchKeymap])
     ],
-    []
+    [outline]
   )
 
   // The mode extension is reconfigured in place (no remount) when `mode` flips.
@@ -144,6 +164,10 @@ export function Editor({
   useEffect(() => {
     const view = viewRef.current
     if (!view || !revealRange) return
+    if ('heading' in revealRange) {
+      view.plugin(outline)?.goTo(revealRange.heading)
+      return
+    }
     const len = view.state.doc.length
     const from = Math.max(0, Math.min(revealRange.from, len))
     const to = Math.max(from, Math.min(revealRange.to, len))
@@ -152,7 +176,7 @@ export function Editor({
       effects: EditorView.scrollIntoView(from, { y: 'center' })
     })
     view.focus()
-  }, [revealRange, viewRef])
+  }, [revealRange, viewRef, outline])
 
   return <div className={`cm-host cm-mode-${mode}`} ref={containerRef} />
 }
