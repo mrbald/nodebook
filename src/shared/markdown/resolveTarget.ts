@@ -5,6 +5,20 @@ function folderOf(path: string): string {
   return i < 0 ? '' : norm.slice(0, i)
 }
 
+/** Another name a note answers to, from `aliases` in its YAML header. */
+export interface NoteAlias {
+  alias: string
+  path: string
+}
+
+/** Link text and names compare without a leading `./` or a `.md` ending. */
+function targetKey(name: string): string {
+  return name
+    .replace(/\\/g, '/')
+    .replace(/^\.?\//, '')
+    .replace(/\.md$/i, '')
+}
+
 /** Where a link target landed: a real note's path, or `ghost:<target>`. */
 export interface ResolvedTarget {
   id: string
@@ -21,8 +35,15 @@ export interface ResolvedTarget {
  * path — and either way the target is reported as ambiguous, because the link
  * really could have meant either note; none is a ghost. Matching is
  * case-sensitive, so a target that differs only in case is a ghost.
+ *
+ * `aliases` are tried only when no file has the name, so a real note always
+ * wins. An alias several notes claim is ambiguous in the same way as a shared
+ * file name. Aliases of files outside `paths` are ignored.
  */
-export function targetResolver(paths: string[]): (object: string, from: string) => ResolvedTarget {
+export function targetResolver(
+  paths: string[],
+  aliases: readonly NoteAlias[] = []
+): (object: string, from: string) => ResolvedTarget {
   // Every suffix keeps *all* of its files, because a name is not an identity:
   // several files can answer to it.
   const suffixToPaths = new Map<string, string[]>()
@@ -40,12 +61,20 @@ export function targetResolver(paths: string[]): (object: string, from: string) 
   }
   for (const list of suffixToPaths.values()) list.sort()
 
+  const aliasToPaths = new Map<string, string[]>()
+  const known = new Set(aliases.length ? paths : [])
+  for (const { alias, path } of aliases) {
+    if (!known.has(path)) continue
+    const key = targetKey(alias)
+    const list = aliasToPaths.get(key)
+    if (!list) aliasToPaths.set(key, [path])
+    else if (!list.includes(path)) list.push(path)
+  }
+  for (const list of aliasToPaths.values()) list.sort()
+
   return (object: string, from: string): ResolvedTarget => {
-    const key = object
-      .replace(/\\/g, '/')
-      .replace(/^\.?\//, '')
-      .replace(/\.md$/i, '')
-    const cands = suffixToPaths.get(key)
+    const key = targetKey(object)
+    const cands = suffixToPaths.get(key) ?? aliasToPaths.get(key)
     if (!cands || cands.length === 0) return { id: `ghost:${object}`, key, ambiguous: false }
     if (cands.length === 1) return { id: cands[0], key, ambiguous: false }
     const folder = folderOf(from)

@@ -46,7 +46,7 @@ import { StatusSelect } from './StatusSelect'
 import { renderMarkdown } from './markdownRender'
 import { useDirtyDoc } from './useDirtyDoc'
 import { describePdfExtraction } from '@shared/pdfExtraction'
-import { targetResolver } from '@shared/markdown/resolveTarget'
+import { targetResolver, type NoteAlias } from '@shared/markdown/resolveTarget'
 import { useCommandRun } from './useCommandRun'
 import { useTalk } from './talk/useTalk'
 import { getEmbedder } from './talk/embedder'
@@ -138,6 +138,7 @@ export default function App() {
     null
   )
   const [noteNames, setNoteNames] = useState<string[]>([])
+  const [noteAliases, setNoteAliases] = useState<NoteAlias[]>([])
   const [query, setQuery] = useState('')
   const [figureHits, setFigureHits] = useState<FigureSearchHit[]>([])
   const [results, setResults] = useState<SearchHit[]>([])
@@ -639,6 +640,16 @@ export default function App() {
     }
   }, [vault, relist])
 
+  // Aliases live in note text, so a save can change them without changing the
+  // file list. Refresh on either.
+  useEffect(() => {
+    let ignore = false
+    void window.nodebook.noteAliases()
+      .then((aliases) => { if (!ignore) setNoteAliases(aliases) })
+      .catch(() => { /* Links by file name still work. */ })
+    return () => { ignore = true }
+  }, [files, graphEpoch])
+
   // Reload a *clean* open buffer when its file changes on disk (an external
   // edit, or a relation typed from the map). Content is compared first, so our
   // own save echoing back through the watcher is a no-op. A dirty buffer is
@@ -796,7 +807,8 @@ export default function App() {
     target?.focus({ preventScroll: true })
   }, [navigating, readerOrigin])
 
-  const resolveTarget = useMemo(() => targetResolver([...noteByPath.keys()]), [noteByPath])
+  const resolveTarget = useMemo(
+    () => targetResolver([...noteByPath.keys()], noteAliases), [noteByPath, noteAliases])
   const resolveFile = useCallback(
     (target: string) => noteByPath.get(resolveTarget(target, active?.path ?? '').id),
     [noteByPath, resolveTarget, active?.path]
@@ -2050,6 +2062,7 @@ export default function App() {
                   notePath={active.path}
                   initialDoc={noteSaver.getContent() ?? doc ?? ''}
                   noteNames={noteNames}
+                  noteAliases={noteAliases}
                   onChange={noteSaver.onChange}
                   onOpenLink={openLink}
                   onOpenUrl={(url) => void window.nodebook.openExternal(url)}

@@ -5,6 +5,7 @@ import type { ModelStage } from '../../shared/bookExchange'
 import { encodingSample } from '../../shared/encodingSample'
 import { IMPORT_TEXT_ENCODINGS, importTextEncodingLabel } from '../../shared/textEncodings'
 import type { DistillDocument, DistillEstimate, DistillProgress, DistillReadingMode, DistillRunInfo, DistillRunResult } from '../../shared/types'
+import type { NoteAlias } from '../../shared/markdown/resolveTarget'
 import type { GraphRows } from '../graph'
 import { DEFAULT_INPUT_BUDGET, type ChatModel, type ProviderConfig } from '../rag/provider'
 import { scanVault } from '../vaultListing'
@@ -59,6 +60,7 @@ export interface DistillCommandDependencies {
   makeEmbedder(model: string, onRuntime: (info: { model?: string; engineVersion?: string }) => void): DistillEmbedder
   onProgress?(runId: string, progress: DistillProgress): void
   vaultTriples(): GraphRows['triples']
+  vaultAliases(): NoteAlias[]
   /** An indexed host may also build its derived cache when publishing. */
   publishRun: (...args: Parameters<typeof writeRunArtifact>) => { dir: string }
 }
@@ -205,7 +207,7 @@ export class DistillCommands {
       controller.signal.throwIfAborted()
       checkVaultRoot(root, rootIdentity)
       const snapshot = await captureVaultNotes(root, listing.files, controller.signal,
-        previousVaultOutputs(root), this.deps.vaultTriples())
+        previousVaultOutputs(root), this.deps.vaultTriples(), this.deps.vaultAliases())
       controller.signal.throwIfAborted()
       checkVaultRoot(root, rootIdentity)
       if (this.closed) throw new Error('The vault changed. Open the vault snapshot again.')

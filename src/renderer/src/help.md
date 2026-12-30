@@ -49,6 +49,19 @@ author:: [[Ada Lovelace]]
 
 You can also record a plain value such as `status:: draft`. Put fields in the body of the note, outside code blocks, so Nodebook can index them.
 
+Notes from Obsidian and similar editors often start with a block of properties between two `---` lines. Nodebook reads it too. The first `---` must be the first line of the note.
+
+```
+---
+aliases: [Ada, Countess of Lovelace]
+tags: [history, computing]
+born: 1815
+friend: "[[Charles Babbage]]"
+---
+```
+
+Properties show in the right panel and on the note's own map. The whole-vault map leaves out plain values such as dates and tags. Nodebook keeps a few names for its own use and does not show them: `kind`, `source`, `cite`, `hash`, `document`, `where`, `quote`, `span`, `chunk` and names that start with `vault-`. `aliases` are other names for the note. With this block in `Ada Lovelace`, `[[Countess of Lovelace]]` opens it, and the name appears when you type `[[`. If a note has that exact name, the link opens that note instead. A list can also have one `- item` per line. Nodebook skips more complex properties and never changes the block.
+
 ## Find a note or ask a question
 
 Choose **File → Find Note…**, type a few words from a note, then select a result. Use Down and Up to move through results and Enter to open one. **Show on map** opens the note's neighbours. Clear the search box to see the file tree again.

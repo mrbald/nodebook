@@ -63,6 +63,76 @@ describe('harvest', () => {
   })
 })
 
+describe('the YAML header of an ordinary note', () => {
+  const edges = (content: string, path = '/v/N.md', options = {}): string[] =>
+    harvest(path, content, options).triples.map((t) => `${t.relation} ${t.object}`)
+
+  // The layout Obsidian's property editor saves.
+  const obsidian = [
+    '---', 'tags:', '  - history', '  - "#computing/early"', 'aliases:', '  - Countess of Lovelace', '  - A. A. L.',
+    'author: "[[Ada Lovelace]]"', 'related:', '  - "[[Charles Babbage|Babbage]]"', '  - "[[Engine#Mill]]"',
+    'created: 2026-01-02', 'done: true', 'cssclasses: []', '---', '# Notes', '', 'See [[Body]].'
+  ]
+
+  it.each([['LF', '\n'], ['CRLF', '\r\n']])('reads a header written by Obsidian (%s)', (_name, eol) => {
+    const h = harvest('/v/N.md', obsidian.join(eol))
+    expect(h.triples.map((t) => `${t.relation} ${t.object}`).sort()).toEqual([
+      'author Ada Lovelace', 'created 2026-01-02', 'done true',
+      'links_to Ada Lovelace', 'links_to Body', 'links_to Charles Babbage', 'links_to Engine',
+      'related Charles Babbage', 'related Engine', 'tags computing/early', 'tags history'
+    ])
+    expect(h.aliases).toEqual(['Countess of Lovelace', 'A. A. L.'])
+    expect(h.title).toBe('Notes')
+  })
+
+  it('gives a header link the same triples as a field in the text', () => {
+    expect(edges('---\nauthor: "[[Ada]]"\n---\n').sort()).toEqual(edges('author:: [[Ada]]').sort())
+    expect(edges('---\nauthor: [[Ada]]\n---\n').sort()).toEqual(edges('author:: [[Ada]]').sort())
+  })
+
+  it('reads one-line tags and aliases', () => {
+    const h = harvest('/v/N.md', '---\ntags: [a, "#b", #c]\naliases: [X, Y, X, "[[Z]]", "C#", "p|q"]\n---\n')
+    expect(h.triples.filter((t) => t.relation === 'tags').map((t) => t.object)).toEqual(['a', 'b', 'c'])
+    expect(h.aliases).toEqual(['X', 'Y'])
+    expect(harvest('/v/N.md', '---\naliases: Only one\n---').aliases).toEqual(['Only one'])
+  })
+
+  it('never turns a reserved key into a property', () => {
+    const reserved = ['source: Book', 'hash: abc', 'document: "/a.pdf"', 'vault-snapshot: "x"', 'vault-x: y',
+      'where: here', 'quote: words', 'span: 1-2', 'chunk: 0', 'cite:', '  - chunk: 0', '    span: 1-2']
+    expect(edges(['---', 'kind: recipe', ...reserved, 'mine: yes', '---', ''].join('\n'))).toEqual(['mine yes'])
+  })
+
+  it('leaves generated notes and saved maps as they were', () => {
+    const header = 'mine: yes\naliases: [X]\nsee: "[[Y]]"\n---\n'
+    for (const kind of ['document', 'theme', 'concept', 'claim', 'entity']) {
+      expect(harvest('/v/N.md', `---\nkind: ${kind}\n${header}`)).toMatchObject({ triples: [], aliases: [] })
+    }
+    expect(harvest('/v/N.map.md', `---\n${header}`).aliases).toEqual([])
+    expect(edges(`---\n${header}`, '/v/N.map.md')).toEqual(['links_to Y'])
+  })
+
+  it('reads only linked properties when asked for linked fields', () => {
+    expect(edges('---\na: x\nb: "[[Y]]"\n---\n', '/v/N.md', { linkedFieldsOnly: true }).sort())
+      .toEqual(['b Y', 'links_to Y'])
+  })
+
+  it('does not take a rule in the body for a header', () => {
+    expect(edges('# T\n\n---\nstatus: open\n---\n')).toEqual([])
+    expect(edges('\n---\nstatus: open\n---\n')).toEqual([])
+    expect(edges('---\n\n# T\n\nstatus: open\n\n---\n')).toEqual([])
+    expect(edges('---\nstatus: never closed\n')).toEqual([])
+  })
+
+  it('survives malformed YAML and keeps the text searchable', () => {
+    const doc = '---\nstatus: [open\nauthor: "[[Ada]]\n: :\n}{\nyear: 1843\n---\nSee [[Body]].'
+    const h = harvest('/v/N.md', doc)
+    expect(h.triples.map((t) => `${t.relation} ${t.object}`).sort())
+      .toEqual(['links_to Ada', 'links_to Body', 'year 1843'])
+    expect(h.text).toBe(doc)
+  })
+})
+
 describe('frontmatterKind', () => {
   it('reads a known kind from a leading frontmatter block', () => {
     for (const k of ['document', 'theme', 'concept', 'claim', 'entity'])

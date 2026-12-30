@@ -1,12 +1,14 @@
-import { targetResolver } from '../../shared/markdown/resolveTarget'
+import { targetResolver, type NoteAlias } from '../../shared/markdown/resolveTarget'
 import type { GraphRows } from '../graph'
 
 /** Keep linked notes close when packing extraction windows. Links only choose
  * reading order; the model still has to cite the text for a factual claim. */
-export function orderedVaultPaths(paths: string[], triples: GraphRows['triples']): string[] {
+export function orderedVaultPaths(
+  paths: string[], triples: GraphRows['triples'], aliases?: readonly NoteAlias[]
+): string[] {
   const sorted = [...new Set(paths)].sort()
   const neighbors = new Map(sorted.map(path => [path, new Set<string>()]))
-  const resolve = targetResolver(sorted)
+  const resolve = targetResolver(sorted, aliases)
   for (const { source_file: from, relation, object } of triples) {
     if (relation !== 'links_to' || !neighbors.has(from)) continue
     const { id: to, ambiguous } = resolve(object, from)

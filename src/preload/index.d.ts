@@ -1,3 +1,4 @@
+import type { NoteAlias } from '../shared/markdown/resolveTarget'
 import type { ResearchPreview, ResearchProgress, ResearchRequest } from '../shared/research'
 import type { BookEmbedBatch, BookExportOptions, BookExportPreview, BookProvenance } from '../shared/bookExchange'
 import type { FigureSearchHit } from '../shared/figureSearch'
@@ -63,6 +64,7 @@ export interface NodebookApi {
   searchFigures: (query: string) => Promise<FigureSearchHit[]>
   search: (query: string) => Promise<SearchHit[]>
   noteNames: () => Promise<string[]>
+  noteAliases: () => Promise<NoteAlias[]>
   notePreview: (path: string, runId?: string) => Promise<string>
   graph: (
     focusPath: string | null,
