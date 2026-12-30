@@ -28,6 +28,7 @@ import type {
   Outbound,
   OutlinePreview,
   OutlineRequest,
+  PictureTarget,
   RenamePlan,
   RenameResult,
   RevisitNote,
@@ -111,6 +112,8 @@ export interface NodebookApi {
   defaultSettings: () => Promise<string>
   openExternal: (url: string) => Promise<void>
   exportPdf: (name: string) => Promise<boolean>
+  choosePicture: (name: string) => Promise<PictureTarget | null>
+  writePicture: (token: string, data: string | Uint8Array) => Promise<void>
   onVaultChanged: (cb: () => void) => () => void
   onIndexChanged: (cb: () => void) => () => void
   onFileChanged: (cb: (path: string) => void) => () => void

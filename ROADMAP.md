@@ -12,11 +12,10 @@ This page tracks open product and engineering work, in order. For features you c
 | **Move around** | Quick open, Back and Forward, a list of headings, local map, vault map, themes. | A book with hundreds of notes is a long list in the sidebar. |
 | **Understand** | Themes, distilled notes, comparison notes, a suggested outline of a vault or a book. | Figures and table headings from a book import can appear among its topics. |
 | **Remember** | Older notes worth another look, a few at a time. | You must think to ask, unless a note is due when no other note is open. |
-| **Present** | Reading view, PDF, maps on screen. | A map cannot leave the app as a picture. |
+| **Present** | Reading view, PDF, maps on screen and as pictures. | A map cannot be kept with its focus and filters and opened again. |
 
 ## 1. Show the result
 
-- Save a map as a picture (PNG or SVG).
 - Save a map with its focus, filters and placements, in a format that can restore them after notes change. [Maps and saved outlines](docs/mindmap-mode.md)
 
 ## 2. Evidence from several sources

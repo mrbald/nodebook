@@ -1,6 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BookOverview } from '@shared/types'
 import { bookThemeAnchors, bookThemeLayout, type Size } from './bookThemeLayout'
+import { SavePicture } from './SavePicture'
+import { drawGlyph, drawGroup, drawLink, drawPicture, nameList, type Picture } from './picture'
+import { colorReader, drawHtmlText, mapColors, measureFrom } from './pictureDom'
 
 type Theme = BookOverview['themes'][number]
 type Camera = { x: number; y: number; zoom: number }
@@ -52,6 +55,7 @@ export function BookOverviewView({
     scene: ReturnType<typeof bookThemeLayout>
   } | null>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
+  const sceneRef = useRef<HTMLDivElement>(null)
   const buttons = useRef(new Map<string, HTMLButtonElement>())
   const pan = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null)
   const anchors = useMemo(() => bookThemeAnchors(overview), [overview])
@@ -95,6 +99,42 @@ export function BookOverviewView({
     if (geometry) setCamera(boundedCamera(next, geometry.viewport, geometry.scene))
   }
 
+  const linkWidth = (count: number): number =>
+    Math.min(1.6, (selected ? 0.85 : 0.55) + Math.log2(1 + count) * 0.12)
+  const dotSize = (theme: Theme): number => 5 + 6 * Math.sqrt(theme.count / maxMembers)
+
+  /** The titles are HTML, so their places and line breaks come from the page. */
+  const drawOverview = (): Picture => {
+    const read = colorReader()
+    const { bg } = mapColors(read)
+    const accent = read('var(--accent)')
+    const labels = geometry!.scene.labels
+    const place = measureFrom(sceneRef.current!, view.zoom)
+    const dot = (id: string): { x: number; y: number } => ({ x: labels.get(id)!.x + 12, y: labels.get(id)!.y + 13 })
+    return drawPicture({
+      title: `${title} themes`,
+      description: `${overview.themes.length} themes in ${notesLabel(overview.noteCount)}. Themes: ` +
+        `${nameList(overview.themes.map((theme) => `${theme.label} (${notesLabel(theme.count)})`))}.`,
+      background: bg,
+      marks: [
+        ...shownLinks.map(({ source, target, count }) => drawLink([[dot(source), dot(target)]], {
+          stroke: selected ? accent : read('var(--muted)'), strokeWidth: linkWidth(count), opacity: selected ? 0.7 : 0.42
+        })),
+        ...overview.themes.map((theme) => {
+          const linked = linkedIds.has(theme.id)
+          const radius = dotSize(theme) / 2
+          return drawGroup(theme.label, [
+            drawGlyph(dot(theme.id), linked ? Math.max(1, radius - 1) : radius, false, linked
+              ? { fill: bg, stroke: accent, strokeWidth: 2 }
+              : { fill: theme === selected ? accent : read('color-mix(in srgb, var(--accent) 55%, var(--muted))') }),
+            ...[...buttons.current.get(theme.id)!.querySelectorAll('.book-theme-title, .book-theme-count')]
+              .map((label) => drawHtmlText(label, place, read, bg))
+          ])
+        })
+      ]
+    })
+  }
+
   return (
     <section className="book-overview" aria-label="Overview">
       <header className="book-overview-header">
@@ -111,6 +151,7 @@ export function BookOverviewView({
               Unassigned notes ({overview.unassignedCount})
             </button>
           )}
+          <SavePicture name={`${title} themes`} draw={drawOverview} disabled={!geometry || !overview.themes.length} />
         </div>
       </header>
       <div className="book-overview-body">
@@ -139,7 +180,7 @@ export function BookOverviewView({
           }}
           onLostPointerCapture={() => { pan.current = null }}
         >
-          <div className="book-theme-scene" style={{
+          <div className="book-theme-scene" ref={sceneRef} style={{
             width: geometry?.scene.width,
             height: geometry?.scene.height,
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`
@@ -155,7 +196,7 @@ export function BookOverviewView({
                     className="book-theme-link"
                     x1={a.x + 12} y1={a.y + 13}
                     x2={b.x + 12} y2={b.y + 13}
-                    strokeWidth={Math.min(1.6, (selected ? 0.85 : 0.55) + Math.log2(1 + count) * 0.12)}
+                    strokeWidth={linkWidth(count)}
                     vectorEffect="non-scaling-stroke"
                   />
                 )
@@ -163,7 +204,7 @@ export function BookOverviewView({
             </svg>
             {overview.themes.map((theme) => {
               const label = geometry?.scene.labels.get(theme.id)
-              const dotSize = 5 + 6 * Math.sqrt(theme.count / maxMembers)
+              const size = dotSize(theme)
               return (
                 <button
                   key={theme.id}
@@ -184,7 +225,7 @@ export function BookOverviewView({
                   }}
                   onClick={() => setSelectedId(theme.id === selectedId ? null : theme.id)}
                 >
-                  <span className="book-theme-dot" aria-hidden="true" style={{ width: dotSize, height: dotSize }} />
+                  <span className="book-theme-dot" aria-hidden="true" style={{ width: size, height: size }} />
                   <span className="book-theme-title">{theme.label}</span>
                   <span className="book-theme-count">{notesLabel(theme.count)}</span>
                 </button>

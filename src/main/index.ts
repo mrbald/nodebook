@@ -4,6 +4,7 @@ import type { ResearchRequest } from '../shared/research'
 import { isFieldName, type NoteQuery } from '../shared/properties'
 import { handleFigureRequest, searchFigureSources } from './figureProtocol'
 import { registerBookIpc } from './distill/bookIpc'
+import { registerPictureIpc } from './pictureIpc'
 import { FigureAnalyses } from './distill/figureAnalysis'
 import { resolveNoteFigureBytes, resolveNoteFigures } from './distill/noteFigures'
 import type { FigureAnalysis, FigureAnalysisStatus, FigureContext } from '../shared/figures'
@@ -661,6 +662,7 @@ function registerIpc(): void {
   clearBookPreview = registerBookIpc(
     () => vaultRoot && distillRuns ? { root: vaultRoot, owner: distillRuns } : null, () => mainWindow
   )
+  registerPictureIpc(() => mainWindow)
   ipcMain.on('window:close-ready', (event) => {
     if (event.sender === mainWindow?.webContents) closeReady = true
   })

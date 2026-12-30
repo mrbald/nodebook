@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { VaultThemeNote, VaultThemesData } from '@shared/types'
+import { SavePicture } from './SavePicture'
+import { drawCard, drawGroup, drawPicture, nameList, type Picture } from './picture'
+import { colorReader, drawHtmlText, mapColors, measureFrom } from './pictureDom'
 import './vaultThemes.css'
 
 const NOTE_PAGE = 80
@@ -88,6 +91,7 @@ export function VaultThemes({
   const returnTo = useRef<string | null>(null)
   const refreshFocus = useRef<HTMLElement | null>(null)
   const overviewScroll = useRef(0)
+  const grid = useRef<HTMLUListElement>(null)
   const [selection, setSelection] = useState<string | null>(null)
   const [semanticRevision, setSemanticRevision] = useState(0)
   const [result, setResult] = useState<{
@@ -162,6 +166,27 @@ export function VaultThemes({
     else overviewButtons.current.delete(id)
   }
 
+  /** The cards are HTML, so their places and line breaks come from the page. */
+  const drawOverview = (): Picture => {
+    const read = colorReader()
+    const { bg, elevated, border } = mapColors(read)
+    const place = measureFrom(grid.current!)
+    const { themes, noteCount } = data!
+    return drawPicture({
+      title: 'Vault themes',
+      description: `${themes.length} themes in ${countNotes(noteCount)}. Themes: ` +
+        `${nameList(themes.map(({ label, notes }) => `${label} (${countNotes(notes.length)})`))}.`,
+      background: bg,
+      marks: themes.map(({ id, label }) => {
+        const card = overviewButtons.current.get(id)!
+        return drawGroup(label, [
+          drawCard(place(card.getBoundingClientRect()), 6, { fill: elevated, stroke: border, strokeWidth: 1 }),
+          ...[...card.children].map((text) => drawHtmlText(text, place, read))
+        ])
+      })
+    })
+  }
+
   return (
     <section className="vault-themes" hidden={!active} aria-label="Vault themes">
       <header className="vault-themes-header">
@@ -186,6 +211,9 @@ export function VaultThemes({
           <button className="graph-ctl vault-theme-action" type="button" onClick={onNoteMap}>
             Back to note map
           </button>
+          {!showingList && !!data?.themes.length && (
+            <SavePicture className="graph-ctl vault-theme-action" name="Vault themes" draw={drawOverview} />
+          )}
         </div>
       </header>
       <div className="vault-themes-body" ref={body} aria-busy={refreshing}>
@@ -206,7 +234,7 @@ export function VaultThemes({
                   Grouped from {data.embeddedCount ? 'note links and available local embeddings' : 'links between notes'}.
                   Each theme is named after a representative note.
                 </p>
-                <ul className="vault-theme-grid">
+                <ul className="vault-theme-grid" ref={grid}>
                   {data.themes.map(({ id, label, notes, examples }) => (
                     <li key={id}>
                       <button

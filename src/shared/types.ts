@@ -693,3 +693,9 @@ export interface RenameResult {
 
 /** A checked write can report the current disk version for an overwrite decision. */
 export type SaveFileResult = { status: 'saved' } | { status: 'conflict'; content: string | null }
+
+/** Where a map's picture will go. The window holds the token; main holds the path. */
+export interface PictureTarget {
+  token: string
+  format: 'svg' | 'png'
+}

@@ -34,7 +34,7 @@ export function fitMapView(
   return { x: width / 2 - (left + right) * k / 2, y: height / 2 - (top + bottom) * k / 2, k }
 }
 
-interface Rect extends Point {
+export interface Rect extends Point {
   width: number
   height: number
 }
@@ -58,7 +58,7 @@ interface PlacedTitle extends Rect {
 
 // Only near neighbours can collide. The grid is rebuilt in screen space so
 // placing labels during pan and zoom doesn't compare every title to every node.
-class LabelGrid {
+export class LabelGrid {
   private cells = new Map<number, Rect[]>()
   private readonly columns: number
   private readonly size = 40
@@ -94,7 +94,7 @@ class LabelGrid {
   }
 }
 
-function wrapTitle(title: string, max: number, measure: (text: string) => number): string[] {
+export function wrapTitle(title: string, max: number, measure: (text: string) => number): string[] {
   const lines: string[] = []
   let line = ''
   for (const word of title.split(/\s+/)) {
