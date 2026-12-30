@@ -168,6 +168,7 @@ export function GraphView({
   talkReady,
   onOpen,
   onOpenInEditor,
+  onSuggestOutline,
   onClose,
   reloadKey,
   initialGlobal = false,
@@ -194,6 +195,8 @@ export function GraphView({
   onOpen?: (path: string, trigger?: HTMLElement | SVGElement) => void
   /** Leave the map and open a note in the editor ("Open ↗"). */
   onOpenInEditor: (path: string, trigger: HTMLElement | SVGElement | undefined, node: Partial<Pick<GraphNode, 'source' | 'label'>>) => void
+  /** Suggest an outline from the note in the middle, or from the whole vault. */
+  onSuggestOutline?: (centre?: string) => void
   onClose: () => void
   reloadKey?: number
   initialGlobal?: boolean
@@ -1063,6 +1066,9 @@ export function GraphView({
             {cappedTotal !== null && (
               <span>Showing {nodeCount.toLocaleString()} of {cappedTotal.toLocaleString()} nodes</span>
             )}
+            {/* Not in the toolbar, which is full: one more control there moves the map when a note is selected. */}
+            {onSuggestOutline && <button className="graph-ctl suggest-outline" type="button"
+              onClick={() => onSuggestOutline(global ? undefined : focusPath ?? undefined)}>Suggest an outline…</button>}
           </div>
         )}
         {visible && layout && visible.nodes.length > 0 ? (

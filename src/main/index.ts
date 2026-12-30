@@ -62,7 +62,8 @@ import {
   runDir,
   sourceNoteName,
   contentHash,
-  readVaultCitation
+  readVaultCitation,
+  SOURCES_FOLDER
 } from './distill/artifact'
 import { mergePlan, twinOf } from './distill/mergePlan'
 import { Telemetry } from './telemetry'
@@ -933,7 +934,7 @@ function registerIpc(): void {
       const rows = distillRuns.rows(runId)
       const start = centre ?? rows.files.find(({ kind }) => kind === 'document')?.path
       const blocked = readMergeManifest(root, runId)?.complete
-        ? 'This book is merged. Start from its note in the vault to save an outline.' : NOT_MERGED
+        ? 'These notes are merged. Start from one of them in the vault to save an outline.' : NOT_MERGED
       return { ...suggestOutline(runDir(root, runId), rows, new Map(), { centre: start, more }), base: '', blocked }
     }
     const { text, blocked } = outline === undefined ? { text: '', blocked: undefined } : readOutlineFile(root, outline)
@@ -1445,11 +1446,16 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('distill:mergeStatus', (_e, runId: string): DistillMergeStatus => {
-    if (!vaultRoot) return { merged: false }
-    const m = readMergeManifest(vaultRoot, runId)
+    const root = vaultRoot
+    if (!root) return { merged: false }
+    const m = readMergeManifest(root, runId)
     // A half-written merge (crash between manifest and copy) is not "merged".
     return m?.complete
-      ? { merged: true, folder: m.folder, count: m.files.filter((file) => !file.asset).length }
+      ? {
+          merged: true, folder: m.folder, count: m.files.filter((file) => !file.asset).length,
+          document: m.files.filter(({ path, asset }) => !asset && dirname(path) === SOURCES_FOLDER)
+            .map(({ path }) => join(root, path)).find((path) => existsSync(path))
+        }
       : { merged: false }
   })
 

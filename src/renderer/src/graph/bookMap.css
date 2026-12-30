@@ -55,6 +55,10 @@
   margin-left: auto;
 }
 
+.book-information > button ~ button {
+  margin-left: 0;
+}
+
 .book-map-pane > :is(.graph-view, .book-overview, .staged-note) {
   height: auto;
   flex: 1;

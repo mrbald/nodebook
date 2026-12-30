@@ -119,6 +119,7 @@ export function menuTemplate(d: MenuDeps): MenuItemConstructorOptions[] {
         item('toggle-read'),
         { type: 'separator' },
         item('map'),
+        item('suggest-outline'),
         item('ask'),
         { type: 'separator' },
         { role: 'resetZoom' },

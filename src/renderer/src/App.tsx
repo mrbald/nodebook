@@ -40,6 +40,7 @@ import { coverNote, findStep, keepPlace, NO_HISTORY, renameInHistory, uncoverNot
 import { QuickOpen } from './QuickOpen'
 import type { QuickRow } from './quickRows'
 import { propertyHits } from './propertySearch'
+import { OutlineDialog, type OutlineStart } from './OutlineDialog'
 import { getTheme } from './editor/themes'
 import { FileTree, type ContextTarget } from './FileTree'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
@@ -65,7 +66,7 @@ import { getEmbedder } from './talk/embedder'
 import { TalkPanel } from './talk/TalkPanel'
 import { AskPanel } from './AskPanel'
 import { TelemetryWidget } from './telemetry/TelemetryWidget'
-import { BookMap } from './graph/BookMap'
+import { BookMap, type BookMapHandle } from './graph/BookMap'
 import { GraphView } from './graph/GraphView'
 import { readMapLayout, saveMapLayout, type MapLayout } from './graph/mapLayoutPreference'
 import HELP_DOC from './help.md?raw'
@@ -219,6 +220,9 @@ export default function App() {
   const restoreCitation = useRef<typeof citationOrigin>(null)
   const returnFocus = useRef<{ trigger?: HTMLElement | SVGElement } | null>(null)
   const bookOpening = useRef(0)
+  const bookMap = useRef<BookMapHandle>(null)
+  const [outlineStart, setOutlineStart] = useState<OutlineStart | null>(null)
+  const outlineTrigger = useRef<HTMLElement | null>(null)
   const [exportBook, setExportBook] = useState<typeof distillRun>(null)
   const currentDistillRun = useRef(distillRun)
   currentDistillRun.current = distillRun
@@ -611,6 +615,7 @@ export default function App() {
           setDistillDoneNote(null)
         }
         switchingVault.current = false
+        setOutlineStart(null)
         setReaderOrigin(null)
         setCitationOrigin(null)
         if (pendingImport.current) void window.nodebook.distillDiscardPick(pendingImport.current).catch(() => {})
@@ -1749,9 +1754,10 @@ export default function App() {
     setMergeBusy(work)
     setMergePlan(null)
     try {
-      const res = await window.nodebook.distillMerge(runId, { sameAs })
+      await window.nodebook.distillMerge(runId, { sameAs })
+      const status = await window.nodebook.distillMergeStatus(runId)
       if (currentVault.current !== owner || switchingVault.current) return
-      applyMergeStatus(runId, { merged: true, folder: res.folder, count: res.count })
+      applyMergeStatus(runId, status)
       setDistillDoneNote((notice) => notice?.staged?.runId === runId ? null : notice)
       void refreshRuns(owner)
     } catch (err) {
@@ -1857,11 +1863,57 @@ export default function App() {
       if (talk.canAsk) openAsk()
       else void openSettings()
     } else if (!document.querySelector('[role="dialog"][aria-modal="true"]')) {
-      // These move around the window, so an open dialog comes first.
-      if (cmd === 'find-note' && vault) setQuickOpen(true)
+      // These need the window, so an open dialog comes first.
+      if (cmd === 'suggest-outline') suggestOutlineHere()
+      else if (cmd === 'find-note' && vault) setQuickOpen(true)
       else if (cmd === 'search-text') focusSearch()
       else if (cmd === 'go-back') goBack()
       else if (cmd === 'go-forward') goForward()
+    }
+  }
+  // A suggested outline starts from what is on screen.
+  const startOutline = async (start: OutlineStart): Promise<void> => {
+    const trigger = document.activeElement
+    if (noteVisible) {
+      // The suggestion reads saved notes, so unsaved text comes first.
+      const text = noteSaver.getContent()
+      if (await navigate(() => true) === null) return
+      const saved = noteSaver.getContent()
+      if (saved !== text) {
+        // Discarded. The editor owns its text, so it starts again from the saved one.
+        setDoc(saved)
+        setNoteEpoch((e) => e + 1)
+      }
+    }
+    outlineTrigger.current = trigger instanceof HTMLElement && trigger !== document.body ? trigger : null
+    setOutlineStart(start)
+  }
+  const suggestOutlineHere = (): void => {
+    // A map's own button knows what the map shows.
+    const button = [...document.querySelectorAll<HTMLButtonElement>('.suggest-outline')]
+      .find((element) => element.getClientRects().length > 0)
+    if (button) button.click()
+    else if (vault) void startOutline(noteVisible ? { centre: active.path } : {})
+  }
+  // Close the dialog before acting: that puts the focus back where it was.
+  const closeOutline = (): void => {
+    flushSync(() => setOutlineStart(null))
+    // Saving the note first takes the focus from it, so the dialog had none to give back.
+    if (document.activeElement === document.body) outlineTrigger.current?.focus({ preventScroll: true })
+  }
+  const openOutlineNote = ({ path, title }: { path: string; title: string }): void => {
+    closeOutline()
+    if (outlineStart?.runId) bookMap.current?.openNote(path, title)
+    else openPathInEditor(path, outlineTrigger.current ?? undefined)
+  }
+  const openSavedOutline = async ({ path, skipped }: { path: string; skipped: string[] }): Promise<void> => {
+    closeOutline()
+    const file = (await relist()).find((f) => f.path === path)
+    if (file) await openFile(file, 'editor', outlineTrigger.current ?? undefined)
+    else setError('The outline was saved, but it could not be opened.')
+    if (skipped.length) {
+      const names = skipped.map((note) => noteByPath.get(note)?.name ?? note.split(/[/\\]/).pop())
+      setDistillDoneNote({ message: `Not added to the outline, because no link can lead there: ${names.join(', ')}.` })
     }
   }
   // Close the box before acting: that puts the focus back where it was.
@@ -2184,6 +2236,7 @@ export default function App() {
         {mountedBook && (
           <div className="reader-map-host" hidden={!bookVisible}>
             <BookMap
+              ref={bookMap}
               key={`distill-${mountedBook.runId}-${mountedBook.opening}`}
               runId={mountedBook.runId}
               title={bookInfo?.title}
@@ -2191,7 +2244,12 @@ export default function App() {
               vaultDistill={bookInfo?.sourceKind === 'vault'}
               readingSummary={bookInfo && !bookInfo.unfinished ? readingCoverageText(bookInfo.reading) : undefined}
               exportAction={bookVisible && bookInfo && !bookInfo.unfinished ? (
-                <button type="button" className="status-btn" onClick={() => setExportBook(mountedBook)}>Export notes…</button>
+                <>
+                  <button type="button" className="status-btn suggest-outline" disabled={!mergeStatus}
+                    onClick={() => void startOutline(mergeStatus?.status.document
+                      ? { centre: mergeStatus.status.document } : { runId: mountedBook.runId })}>Suggest an outline…</button>
+                  <button type="button" className="status-btn" onClick={() => setExportBook(mountedBook)}>Export notes…</button>
+                </>
               ) : undefined}
               themeOverviewThreshold={themeOverviewThreshold}
               active={bookVisible}
@@ -2226,6 +2284,7 @@ export default function App() {
               talkReady={talk.ready}
               onOpen={openPathInGraph}
               onOpenInEditor={openPathInEditor}
+              onSuggestOutline={(centre) => void startOutline({ centre })}
               onClose={closeMap}
               reloadKey={graphEpoch}
               statusSlot={graphVisible ? appControls : undefined}
@@ -2350,6 +2409,8 @@ export default function App() {
                   options={isMap ? MAP_MODE_OPTIONS : MODE_OPTIONS} onChange={(v) => setEditorMode(v as ViewMode)} />
                 {!isMap && <button type="button" className="status-btn graph-open-btn"
                   title="Show this note in the knowledge map" onClick={() => showActiveMap()}>⊹ Map</button>}
+                {isMap && <button type="button" className="status-btn suggest-outline"
+                  onClick={() => void startOutline({ outline: active.path })}>Suggest additions…</button>}
               </div>
               {appControls}
             </div>
@@ -2442,6 +2503,10 @@ export default function App() {
       {quickOpen && (
         <QuickOpen files={files} aliases={noteAliases} recent={recentNotes} commands={quickCommands}
           onChoose={chooseQuickRow} onClose={() => setQuickOpen(false)} />
+      )}
+      {outlineStart && vault && (
+        <OutlineDialog vault={vault} start={outlineStart} files={files} aliases={noteAliases}
+          onOpen={openOutlineNote} onSaved={(result) => void openSavedOutline(result)} onClose={closeOutline} />
       )}
       {prompt && (
         <Prompt
