@@ -25,6 +25,11 @@ function unlessTaken(make: () => void): boolean {
   }
 }
 
+/** Write a new file, unless something already has the name. */
+export function writeNew(path: string, content: string): boolean {
+  return unlessTaken(() => writeFileSync(path, content, { flag: 'wx', flush: true }))
+}
+
 /** Create a note, with any folders it needs. Null for a bad name or place, or
  *  a name already taken. */
 export function createNote(root: string, dir: string, name: string): { path: string; content: string } | null {
@@ -34,7 +39,7 @@ export function createNote(root: string, dir: string, name: string): { path: str
   const path = join(dir, fileName)
   const content = `# ${fileName.replace(MD_EXT, '')}\n\n`
   mkdirSync(dir, { recursive: true })
-  return unlessTaken(() => writeFileSync(path, content, { flag: 'wx', flush: true })) ? { path, content } : null
+  return writeNew(path, content) ? { path, content } : null
 }
 
 export function createFolder(root: string, dir: string, name: string): string | null {

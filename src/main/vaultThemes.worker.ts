@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3'
 import { parentPort, workerData } from 'node:worker_threads'
 import { readGraphRows } from './graphRows'
+import { suggestOutline, type SuggestOptions } from './outlineSuggest'
 import { readNoteVectors } from './rag/store'
 import { projectVaultThemes } from './vaultThemes'
 
@@ -8,9 +9,11 @@ export interface VaultThemesWork {
   dbPath: string
   root: string
   semantic: { model: string; extension: string } | null
+  /** Suggest an outline instead of finding themes. Both need the same notes. */
+  outline?: SuggestOptions
 }
 
-const { dbPath, root, semantic } = workerData as VaultThemesWork
+const { dbPath, root, semantic, outline } = workerData as VaultThemesWork
 const db = new Database(dbPath, { readonly: true, fileMustExist: true })
 try {
   if (semantic) db.loadExtension(semantic.extension)
@@ -25,7 +28,9 @@ try {
     return { graph, vectors }
   })()
   db.close()
-  parentPort?.postMessage(projectVaultThemes(root, graph, vectors))
+  parentPort?.postMessage(outline
+    ? suggestOutline(root, graph, vectors, outline)
+    : projectVaultThemes(root, graph, vectors))
 } finally {
   if (db.open) db.close()
 }

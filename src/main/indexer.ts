@@ -17,10 +17,11 @@ import {
   type TripleRow,
   type GraphRows
 } from './graph'
-import type { Backlink, GraphData, Outbound, SameAsTwin, SearchHit, VaultThemesData } from '../shared/types'
+import type { Backlink, GraphData, OutlineSuggestion, Outbound, SameAsTwin, SearchHit, VaultThemesData } from '../shared/types'
 import { readGraphRows } from './graphRows'
 import { queryNotes } from './noteQuery'
 import type { NoteQuery, NoteQueryRow } from '../shared/properties'
+import type { SuggestOptions } from './outlineSuggest'
 import type { VaultThemesWork } from './vaultThemes.worker'
 
 /** What the notes in an index were last read for (`PRAGMA user_version`): 1 is
@@ -38,7 +39,7 @@ export interface RetrievedPassage extends Chunk {
   file: string
 }
 
-async function runVaultThemes(work: VaultThemesWork, signal: AbortSignal): Promise<VaultThemesData | null> {
+async function runVaultThemes<Data>(work: VaultThemesWork, signal: AbortSignal): Promise<Data | null> {
   const { default: makeVaultThemesWorker } = await import('./vaultThemes.worker?nodeWorker')
   if (signal.aborted) return null
   return new Promise((resolve, reject) => {
@@ -48,7 +49,7 @@ async function runVaultThemes(work: VaultThemesWork, signal: AbortSignal): Promi
       void worker.terminate()
     }
     signal.addEventListener('abort', abort, { once: true })
-    worker.once('message', (data: VaultThemesData) => resolve(data))
+    worker.once('message', (data: Data) => resolve(data))
     worker.once('error', reject)
     worker.once('exit', (code) => {
       signal.removeEventListener('abort', abort)
@@ -369,6 +370,19 @@ export class VaultIndex {
     return buildGraph(files, triples, focusPath, opts)
   }
 
+  private themesWork(root: string, model: string | null): VaultThemesWork {
+    const semantic = model ? { model, extension: sqliteExtensionPath(getLoadablePath(), process.resourcesPath) } : null
+    return { dbPath: this.dbPath, root, semantic }
+  }
+
+  /** Suggest what an outline is missing, off the main thread. Null if stopped. */
+  suggestOutline(
+    root: string, model: string | null, outline: SuggestOptions, signal: AbortSignal
+  ): Promise<OutlineSuggestion | null> {
+    const current = model && this.vec?.matchesModel(model) ? model : null
+    return runVaultThemes({ ...this.themesWork(root, current), outline }, signal)
+  }
+
   /** Theme snapshots are read and grouped off the main thread. Retry a worker
    * that raced an index edit or vector-space change. Partial embedding progress
    * can be returned without caching it under a newer revision. */
@@ -381,8 +395,7 @@ export class VaultIndex {
       if (cached?.model === current && cached.revision === revision && cached.vectorRevision === vectorRevision) {
         return cached.data
       }
-      const semantic = current ? { model: current, extension: sqliteExtensionPath(getLoadablePath(), process.resourcesPath) } : null
-      const data = await runVaultThemes({ dbPath: this.dbPath, root, semantic }, signal)
+      const data = await runVaultThemes<VaultThemesData>(this.themesWork(root, current), signal)
       if (!data || signal.aborted) return null
       if (revision !== this.themesRevision) continue
       if (!current || vectorRevision === this.themesVectorRevision) {

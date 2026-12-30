@@ -27,10 +27,14 @@ import type {
   GraphData,
   MenuState,
   Outbound,
+  OutlinePreview,
+  OutlineRequest,
   RenamePlan,
   RenameResult,
   SameAsTwin,
   SaveFileResult,
+  SaveOutlineRequest,
+  SaveOutlineResult,
   SearchHit,
   Settings,
   StagedNoteRead,
@@ -110,6 +114,14 @@ const api = {
   vaultThemes: (root: string, id: string): Promise<VaultThemesData | null> =>
     ipcRenderer.invoke('index:vaultThemes', root, id),
   cancelVaultThemes: (id: string): void => ipcRenderer.send('index:vaultThemes:cancel', id),
+  /** Suggest what an outline is missing. Null if stopped. A newer request with
+   *  the same id stops the one before it. */
+  suggestOutline: (root: string, id: string, request: OutlineRequest): Promise<OutlinePreview | null> =>
+    ipcRenderer.invoke('index:suggestOutline', root, id, request),
+  cancelSuggestOutline: (id: string): void => ipcRenderer.send('index:suggestOutline:cancel', id),
+  /** Add the ticked notes to an outline, or make a new one with them. */
+  saveOutline: (root: string, request: SaveOutlineRequest): Promise<SaveOutlineResult> =>
+    ipcRenderer.invoke('index:saveOutline', root, request),
   onVaultThemesChanged: (cb: () => void): (() => void) => {
     const listener = (): void => cb()
     ipcRenderer.on('index:vaultThemes:changed', listener)

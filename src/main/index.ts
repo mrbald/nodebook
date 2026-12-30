@@ -26,12 +26,24 @@ import { randomUUID } from 'crypto'
 import { setImmediate as yieldToLoop } from 'timers/promises'
 import { withinRoot, reallyWithinRoot, ignoredInVault, validName } from './paths'
 import chokidar, { type FSWatcher } from 'chokidar'
-import type { MenuState, RenamePlan, RenameResult, SaveFileResult, VaultListing } from '../shared/types'
+import type {
+  MenuState,
+  OutlinePreview,
+  OutlineRequest,
+  RenamePlan,
+  RenameResult,
+  SaveFileResult,
+  SaveOutlineRequest,
+  SaveOutlineResult,
+  VaultListing
+} from '../shared/types'
 import { VaultIndex } from './indexer'
 import { overlayGraph, noteName } from './graph'
 import { noteGist } from '../shared/markdown/noteGist'
 import { MD_EXT, scanVault } from './vaultListing'
 import { linkText } from './renameLinks'
+import { NOT_MERGED, readOutlineFile, saveOutline } from './outlineFile'
+import { suggestOutline } from './outlineSuggest'
 import { createFolder, createNote, markdownUnder, moveUnlessTaken, notesAt, planLinks, type LinkPlan } from './vaultFiles'
 import { noteVector, sameAsCandidatesYielding, type NoteVec } from './distill/sameAs'
 import { chunkMarkdown, embedText } from './rag/chunk'
@@ -47,6 +59,7 @@ import {
   readRunMeta,
   readRunJson,
   readRunNotes,
+  runDir,
   sourceNoteName,
   contentHash,
   readVaultCitation
@@ -905,6 +918,53 @@ function registerIpc(): void {
   })
   ipcMain.on('index:vaultThemes:cancel', (e, id: string) => {
     vaultThemesAbort.get(`${e.sender.id}:${id}`)?.abort()
+  })
+
+  // Suggest what an outline is missing. A newer request with the same id stops
+  // the one before it. Null means it was stopped.
+  ipcMain.handle('index:suggestOutline', async (
+    e, root: string, id: string, { centre, outline, runId, more }: OutlineRequest
+  ): Promise<OutlinePreview | null> => {
+    const target = index
+    if (!target || !distillRuns || root !== vaultRoot) return null
+    const key = `outline:${e.sender.id}:${id}`
+    vaultThemesAbort.get(key)?.abort()
+    if (runId !== undefined) {
+      const rows = distillRuns.rows(runId)
+      const start = centre ?? rows.files.find(({ kind }) => kind === 'document')?.path
+      const blocked = readMergeManifest(root, runId)?.complete
+        ? 'This book is merged. Start from its note in the vault to save an outline.' : NOT_MERGED
+      return { ...suggestOutline(runDir(root, runId), rows, new Map(), { centre: start, more }), base: '', blocked }
+    }
+    const { text, blocked } = outline === undefined ? { text: '', blocked: undefined } : readOutlineFile(root, outline)
+    const options = { centre, more, ...(outline === undefined ? {} : { outline: { path: outline, text } }) }
+    const controller = new AbortController()
+    vaultThemesAbort.set(key, controller)
+    try {
+      const found = await target.suggestOutline(root, vaultThemeModel(), options, controller.signal)
+      return found && target === index ? { ...found, base: text, ...(blocked ? { blocked } : {}) } : null
+    } finally {
+      if (vaultThemesAbort.get(key) === controller) vaultThemesAbort.delete(key)
+    }
+  })
+  ipcMain.on('index:suggestOutline:cancel', (e, id: string) => {
+    vaultThemesAbort.get(`outline:${e.sender.id}:${id}`)?.abort()
+  })
+
+  // Add the ticked notes to an outline, or make a new one with them.
+  ipcMain.handle('index:saveOutline', async (_e, root: string, request: SaveOutlineRequest): Promise<SaveOutlineResult> => {
+    const target = index
+    if (!target || root !== vaultRoot) return { status: 'refused', reason: 'That vault is no longer open.' }
+    const result = saveOutline(
+      { root, rows: target.graphRows(), resolve: target.linkResolver(), replace: atomicWrite }, request
+    )
+    if (result.status === 'saved' && result.added) {
+      await tryIndex(() => indexPath(result.path))
+      if ('name' in request.file) notifyVaultChanged()
+      notifyTalkDirty()
+      notifyIndexChanged()
+    }
+    return result
   })
 
   // --- Talk to docs -------------------------------------------------------

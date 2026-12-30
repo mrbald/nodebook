@@ -20,6 +20,15 @@ interface Affinity {
 
 type Affinities = Map<number, Affinity>[]
 
+/** What the notes themselves say joins two of them. */
+export interface LinkAffinity extends Affinity {
+  /** The one relationship to show for the pair, and the note that states it. */
+  relation: string
+  from: number
+  /** A bare link to or from an index note. Too weak to group notes by. */
+  hub: boolean
+}
+
 function connect(edges: Affinities, a: number, b: number, affinity: Affinity): void {
   edges[a].set(b, affinity)
   edges[b].set(a, affinity)
@@ -150,11 +159,12 @@ function linkAffinities(
   canonical: (path: string) => string,
   positions: Map<string, number>,
   documents: Set<string>
-): Affinities {
+): Map<number, LinkAffinity>[] {
   // Harvest emits a bare link beside its typed field. Require the bare link
   // to prove a field refers to an actual note, then count the pair only once.
   const outgoing: Map<number, Set<string>>[] = Array.from({ length: positions.size }, () => new Map())
-  for (const { source_file, relation, object } of triples) {
+  for (const { source_file, relation, object, plain } of triples) {
+    if (plain) continue
     const source = canonical(source_file)
     const from = positions.get(source)
     if (from === undefined || documents.has(source)) continue
@@ -168,12 +178,13 @@ function linkAffinities(
     outgoing[from].set(to, relations)
   }
 
-  const directed: Map<number, boolean>[] = outgoing.map((links) => {
-    const explicit = new Map<number, boolean>()
+  // Each link's named relationship, or '' for a bare link.
+  const directed: Map<number, string>[] = outgoing.map((links) => {
+    const explicit = new Map<number, string>()
     for (const [target, relations] of links) {
       if (!relations.has('links_to')) continue
-      const typed = [...relations].some((r) => r !== 'links_to' && r !== 'source' && r !== SAME_AS)
-      if (typed || (!relations.has('source') && !relations.has(SAME_AS))) explicit.set(target, typed)
+      const typed = [...relations].filter((r) => r !== 'links_to' && r !== 'source' && r !== SAME_AS).sort()[0]
+      if (typed || (!relations.has('source') && !relations.has(SAME_AS))) explicit.set(target, typed ?? '')
     }
     return explicit
   })
@@ -184,31 +195,31 @@ function linkAffinities(
       neighbors[to].add(from)
     }
   }
-  const edges: Affinities = directed.map(() => new Map())
+  const edges: Map<number, LinkAffinity>[] = directed.map(() => new Map())
   for (const [from, links] of directed.entries()) {
-    for (const [to, typed] of links) {
+    for (const [to, forward] of links) {
       if (edges[from].has(to)) continue
-      const reciprocal = directed[to].has(from)
-      const named = typed || directed[to].get(from) === true
+      const back = directed[to].get(from)
+      const reciprocal = back !== undefined
+      const named = Boolean(forward || back)
       // An index note with many outgoing links is weak evidence by itself.
       const reach = Math.max(neighbors[from].size, neighbors[to].size)
-      if (reach > 24 && !reciprocal && !named) continue
-      connect(edges, from, to, {
+      const affinity: LinkAffinity = {
         weight: (1 + Number(reciprocal) * 0.5 + Number(named) * 0.5) * Math.min(1, 6 / reach),
-        corroborated: reciprocal || named
-      })
+        corroborated: reciprocal || named,
+        relation: forward || back || '',
+        from: !forward && back ? to : from,
+        hub: reach > 24 && !reciprocal && !named
+      }
+      edges[from].set(to, affinity)
+      edges[to].set(from, affinity)
     }
   }
   return edges
 }
 
-/** Project the full index into disjoint group and unmatched lists, writing
- * nothing. Canonical notes are kept even when they have zero usable evidence. */
-export function projectVaultThemes(
-  root: string,
-  { files, triples }: GraphRows,
-  vectors: ReadonlyMap<string, Float32Array>
-): VaultThemesData {
+/** The vault's notes, one per confirmed identity, and how links reach them. */
+export function noteSpace(root: string, { files, triples }: GraphRows) {
   const ignored = ignoredInVault(root)
   const eligible = files.filter(({ path }) =>
     withinRoot(root, path) && !ignored(path) && !/\.map\.md$/i.test(path)
@@ -226,6 +237,15 @@ export function projectVaultThemes(
     .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
   const positions = new Map(notes.map(({ path }, n) => [path, n]))
   const documents = new Set(eligible.filter(({ kind }) => kind === 'document').map(({ path }) => path))
+  return { eligible, notes, positions, documents, resolve, canon, aliasGroups }
+}
+
+/** How strongly notes belong together. A note is its position in `notes`.
+ * `links` holds every real link. `edges` adds similar vectors and leaves out
+ * the bare links of index notes, which say too little to group notes by. */
+export function relateNotes(root: string, rows: GraphRows, vectors: ReadonlyMap<string, Float32Array>) {
+  const space = noteSpace(root, rows)
+  const { notes, positions, documents, resolve, canon, aliasGroups } = space
   const embedded = notes.flatMap(({ path }, note) => {
     if (documents.has(path)) return []
     // A current canonical vector takes precedence; a confirmed alias can cover
@@ -237,22 +257,16 @@ export function projectVaultThemes(
     }
     return []
   })
-
-  const result: VaultThemesData = {
-    themes: [],
-    unmatched: notes,
-    noteCount: notes.length,
-    embeddedCount: embedded.length
-  }
-  const byTitle = (a: VaultThemeNote, b: VaultThemeNote): number =>
-    a.title.localeCompare(b.title) || a.relativePath.localeCompare(b.relativePath)
-  if (notes.length < MIN_VAULT_SIZE) {
-    result.unmatched = [...notes].sort(byTitle)
-    return result
-  }
-
-  const edges = linkAffinities(triples, resolve, canon, positions, documents)
+  const links = linkAffinities(rows.triples, resolve, canon, positions, documents)
+  const edges: Affinities = links.map((pairs) => new Map([...pairs].filter(([, { hub }]) => !hub)))
   addSemanticAffinities(edges, embedded)
+  return { ...space, links, edges, embeddedCount: embedded.length }
+}
+
+/** Disjoint groups of notes, each with its best-connected note first. */
+export function themeGroups({ notes, edges }: Pick<ReturnType<typeof relateNotes>, 'notes' | 'edges'>): number[][] {
+  if (notes.length < MIN_VAULT_SIZE) return []
+  const groups: number[][] = []
   const labels = communities(edges)
   const members = new Map<number, number[]>()
   for (const [note, group] of labels.entries()) {
@@ -260,7 +274,6 @@ export function projectVaultThemes(
     list.push(note)
     members.set(group, list)
   }
-  const assigned = new Set<number>()
   for (const [group, list] of members) {
     if (list.length < MIN_THEME_SIZE || list.length > notes.length * 0.8) continue
     let internal = 0
@@ -285,12 +298,36 @@ export function projectVaultThemes(
     // least as much weight inside as outside a proposed boundary.
     if ((!corroborated && internalPairs < 2 * list.length) || internal / 2 < external) continue
     ranked.sort((a, b) => b.strength - a.strength || a.note - b.note)
-    for (const note of list) assigned.add(note)
+    groups.push(ranked.map(({ note }) => note))
+  }
+  return groups
+}
+
+/** Project the full index into disjoint group and unmatched lists, writing
+ * nothing. Canonical notes are kept even when they have zero usable evidence. */
+export function projectVaultThemes(
+  root: string,
+  rows: GraphRows,
+  vectors: ReadonlyMap<string, Float32Array>
+): VaultThemesData {
+  const related = relateNotes(root, rows, vectors)
+  const { notes, embeddedCount } = related
+  const result: VaultThemesData = {
+    themes: [],
+    unmatched: notes,
+    noteCount: notes.length,
+    embeddedCount
+  }
+  const byTitle = (a: VaultThemeNote, b: VaultThemeNote): number =>
+    a.title.localeCompare(b.title) || a.relativePath.localeCompare(b.relativePath)
+  const assigned = new Set<number>()
+  for (const ranked of themeGroups(related)) {
+    for (const note of ranked) assigned.add(note)
     result.themes.push({
-      id: notes[list[0]].path,
-      label: notes[ranked[0].note].title,
-      notes: list.map((id) => notes[id]).sort(byTitle),
-      examples: ranked.slice(1, 3).map(({ note }) => notes[note].title)
+      id: notes[ranked.reduce((a, b) => Math.min(a, b))].path,
+      label: notes[ranked[0]].title,
+      notes: ranked.map((note) => notes[note]).sort(byTitle),
+      examples: ranked.slice(1, 3).map((note) => notes[note].title)
     })
   }
   result.themes.sort((a, b) => b.notes.length - a.notes.length || a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
