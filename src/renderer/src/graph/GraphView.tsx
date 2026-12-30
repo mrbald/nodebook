@@ -872,6 +872,8 @@ export function GraphView({
       else selectNode(node.id)
       return
     }
+    // ⌥⌘← and ⌥⌘→ are Back and Forward in the menu, which sees only keys left alone here.
+    if (event.metaKey || event.ctrlKey || event.altKey) return
     const next = event.key === 'ArrowRight' || event.key === 'ArrowDown'
     if (!next && event.key !== 'ArrowLeft' && event.key !== 'ArrowUp') return
     if (!positioned.length) return

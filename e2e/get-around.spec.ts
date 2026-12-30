@@ -336,7 +336,24 @@ test('leaving a map adds an entry, and Back to map wins while it is shown', asyn
   await expect(back()).toBeDisabled()
 })
 
-test('the editor leaves the Back and Forward keys to the menu, and still indents', async () => {
+test('closing a map keeps the notes opened after it', async () => {
+  await launch({ 'Hub.md': '# Hub\n\n[[Leaf]]\n', 'Leaf.md': '# Leaf\n', 'Last.md': '# Last\n' })
+  await open('Hub')
+  await page.locator('.graph-open-btn').click()
+  await page.locator('.search-box').fill('Leaf')
+  await page.locator('.search-result-title', { hasText: 'Leaf' }).click()
+  await expect(editor()).toContainText('Leaf')
+  await page.locator('.search-box').fill('')
+  await open('Last')
+  await page.getByRole('button', { name: /Back to map/ }).click()
+  await page.locator('.graph-close').click()
+  await expect(editor()).toContainText('Last')
+  await expect(forward()).toBeDisabled()
+  await back().click()
+  await expect(editor()).toContainText('Leaf')
+})
+
+test('the editor and the map leave the Back and Forward keys to the menu, and the editor still indents', async () => {
   await launch({ 'One.md': 'word\n' })
   await open('One')
   const line = editor().locator('.cm-line').first()
@@ -346,26 +363,34 @@ test('the editor leaves the Back and Forward keys to the menu, and still indents
     ;(window as unknown as { seen: boolean[] }).seen = seen
     window.addEventListener('keydown', (e) => { if (e.key.startsWith('Arrow')) seen.push(e.defaultPrevented) })
   })
-  await page.keyboard.press(`${MOD}+Alt+ArrowLeft`)
-  await page.keyboard.press(`${MOD}+Alt+ArrowRight`)
-  expect(await page.evaluate(() => (window as unknown as { seen: boolean[] }).seen)).toEqual([false, false])
+  const pressBoth = async (): Promise<boolean[]> => {
+    await page.keyboard.press(`${MOD}+Alt+ArrowLeft`)
+    await page.keyboard.press(`${MOD}+Alt+ArrowRight`)
+    return page.evaluate(() => (window as unknown as { seen: boolean[] }).seen.splice(0))
+  }
+  expect(await pressBoth()).toEqual([false, false])
   await page.keyboard.press(`${MOD}+]`)
   await expect.poll(() => line.evaluate((el) => el.textContent)).toBe('  word')
   await page.keyboard.press(`${MOD}+[`)
   await expect.poll(() => line.evaluate((el) => el.textContent)).toBe('word')
+
+  await page.locator('.graph-open-btn').click()
+  await page.locator('.graph-node.is-focus').focus()
+  expect(await pressBoth()).toEqual([false, false])
 })
+
+async function rename(item: ReturnType<typeof note>, to: string): Promise<void> {
+  await item.click({ button: 'right' })
+  await page.locator('.context-menu-item', { hasText: 'Rename' }).click()
+  await page.locator('.modal-input').fill(to)
+  await page.getByRole('dialog').getByRole('button', { name: 'Rename', exact: true }).click()
+}
 
 test('Back follows renamed notes and folders', async () => {
   await launch({ 'old/Kept.md': '# Kept\n', 'Named.md': '# Named\n', 'Last.md': '# Last\n' })
   await open('Kept')
   await open('Named')
   await open('Last')
-  const rename = async (item: ReturnType<typeof note>, to: string): Promise<void> => {
-    await item.click({ button: 'right' })
-    await page.locator('.context-menu-item', { hasText: 'Rename' }).click()
-    await page.locator('.modal-input').fill(to)
-    await page.getByRole('dialog').getByRole('button', { name: 'Rename', exact: true }).click()
-  }
   await rename(note('Named'), 'Renamed')
   await expect(note('Renamed')).toBeVisible()
   await rename(page.locator('.tree-folder', { hasText: 'old' }).first(), 'new')
@@ -374,4 +399,23 @@ test('Back follows renamed notes and folders', async () => {
   await expect(editor()).toContainText('Named')
   await back().click()
   await expect(editor()).toContainText('Kept')
+})
+
+test('Back drops a selection when a rename changed the text before it', async () => {
+  await launch({ 'One.md': '[[X]] first\n\nKEEP\n', 'Two.md': '# Two\n', 'X.md': '# X\n' })
+  await open('One')
+  await editor().getByText('KEEP').dblclick()
+  await open('Two')
+  await rename(note('X'), 'A much longer name')
+  await page.getByRole('button', { name: 'Update', exact: true }).click()
+  await expect(note('A much longer name')).toBeVisible()
+  await back().click()
+  await expect(editor()).toContainText('first')
+  await expect(editor()).toBeFocused()
+  await page.keyboard.insertText('+')
+  await expect(editor()).toContainText('KEEP')
+  await page.keyboard.press(`${MOD}+s`)
+  const saved = () => readFileSync(join(vault, 'One.md'), 'utf8')
+  await expect.poll(saved).toContain('+')
+  expect(saved().replace('+', '')).toBe('[[A much longer name]] first\n\nKEEP\n')
 })

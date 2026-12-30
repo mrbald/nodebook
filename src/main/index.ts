@@ -725,7 +725,8 @@ function registerIpc(): void {
         const before = await notesAt(oldPath)
         const plan = withLinks ? await planLinks(root, oldPath, newPath) : null
         if (index !== owner) throw new Error('The vault changed.')
-        if (!moveUnlessTaken(oldPath, newPath)) return null
+        // Folders can change while links are counted, so look again just before moving.
+        if (!reallyWithinRoot(root, oldPath) || !moveUnlessTaken(oldPath, newPath)) return null
         for (const path of before) {
           await tryIndex(() => { if (index === owner) owner.removeFile(path) })
           await tryIndex(() => indexPath(newPath + path.slice(oldPath.length)))

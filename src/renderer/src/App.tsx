@@ -34,7 +34,7 @@ import { ipcMessage } from './ipcMessage'
 import { MapView } from './MapView'
 import { ConfigEditor } from './editor/ConfigEditor'
 import { NOTE_START, readNotePlace, showNotePlace, type NotePlace } from './editor/notePlace'
-import { findStep, keepPlace, NO_HISTORY, renameInHistory, visitNote } from './noteHistory'
+import { findStep, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote } from './noteHistory'
 import { QuickOpen } from './QuickOpen'
 import type { QuickRow } from './quickRows'
 import { getTheme } from './editor/themes'
@@ -197,6 +197,7 @@ export default function App() {
       } else if (launcher?.isConnected && launcher.getClientRects().length) return launcher
       return document.querySelector<HTMLElement>('.graph-open-btn') ?? document.querySelector<HTMLElement>('.vault-map-link')
     }
+    if (active) setHistory((h) => uncoverNote(h, active.path))
     setDistillRun(null)
     setGraphOpen(false)
   }
