@@ -21,6 +21,14 @@ interface Options {
   onDocChange?: (doc: string) => void
 }
 
+/** The line ending most of the text uses. CodeMirror itself reports only `\n`,
+ *  so saving that would rewrite every line of a file made on Windows. */
+function lineEnding(text: string): '\r\n' | '\n' {
+  const all = text.match(/\n/g)?.length ?? 0
+  const windows = text.match(/\r\n/g)?.length ?? 0
+  return windows * 2 > all ? '\r\n' : '\n'
+}
+
 /**
  * Mounts CodeMirror 6 as an imperative island: the EditorView is created once
  * and owns its own state. React never drives the document reactively — it hands
@@ -45,6 +53,7 @@ export function useCodeMirror({ initialDoc, extensions, theme, mode, onDocChange
     const parent = containerRef.current
     if (!parent) return
 
+    const ending = lineEnding(initialDoc)
     const view = new EditorView({
       state: EditorState.create({
         doc: initialDoc,
@@ -53,7 +62,7 @@ export function useCodeMirror({ initialDoc, extensions, theme, mode, onDocChange
           themeCompartment.current.of(theme ?? []),
           modeCompartment.current.of(mode ?? []),
           EditorView.updateListener.of((u) => {
-            if (u.docChanged) onChangeRef.current?.(u.state.doc.toString())
+            if (u.docChanged) onChangeRef.current?.(u.state.doc.sliceString(0, undefined, ending))
           })
         ]
       }),
