@@ -1066,12 +1066,15 @@ function registerIpc(): void {
   ipcMain.handle('talk:disable', (): TalkStatus => {
     const path = ensureSettingsFile()
     // All or nothing: the setting is saved first, and comes back if the vectors have to
-    // stay. That can take a while, so whatever else the file says by then is kept.
-    atomicWrite(path, setTalkEnabled(readText(path), false))
+    // stay. That can take a while, so whatever else the file says by then is kept. When
+    // the reader already saved it in the settings, that stands.
+    const before = readText(path)
+    const off = setTalkEnabled(before, false)
+    if (off !== before) atomicWrite(path, off)
     try {
       index?.disableTalk()
     } catch (err) {
-      atomicWrite(path, setTalkEnabled(readText(path), true))
+      if (off !== before) atomicWrite(path, setTalkEnabled(readText(path), true))
       throw err
     }
     notifyVaultThemesChanged()

@@ -87,7 +87,7 @@ export function writeAnswer(content: string, answer: Answer): string | null {
   const eol = /\r?\n/.exec(content)?.[0] ?? '\n'
   const length = headerLength(content)
   // A second header above one that is there would hide its properties.
-  if (!length && headerProperties(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---/.exec(content)?.[1] ?? '').length) return null
+  if (!length && headerProperties(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:[\r\n]|$)/.exec(content)?.[1] ?? '').length) return null
   // Each line keeps its own line break.
   const lines = length ? content.slice(0, length).split(/(?<=\n)/) : [`---${eol}`, `---${eol}`]
   for (const key of ['revisited', 'revisit'] as const) {

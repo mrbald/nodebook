@@ -159,6 +159,10 @@ describe('writing the answer', () => {
     expect(spaced).toMatch(/^--- \nprivate: yes\nrevisited: .*\nrevisit: .*\n---\t\n\nText\n$/)
     expect(readAnswer(spaced)).toEqual(given)
     expect(writeAnswer('---\nprivate: yes\n---\rText\n', given)).toBeNull()
+    // Two rules are not a header.
+    const rules = '---\n# Weekly meeting\nWhen: Friday\n\n----\n\nBring the budget.\n'
+    expect(writeAnswer(rules, given)).toMatch(/^---\nrevisited: .*\nrevisit: .*\n---\n/)
+    expect(writeAnswer(rules, given)!.endsWith(rules)).toBe(true)
     // Not YAML, so nobody can say what a line in it means.
     expect(header('title: a: b')).toBeNull()
     // The names of these keys hold a colon, or the open quote is in a list.
