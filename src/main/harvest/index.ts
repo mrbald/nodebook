@@ -1,6 +1,6 @@
 import { basename } from 'path'
 import { parser as markdownParser } from '@lezer/markdown'
-import { WikilinkExtension } from '../../shared/markdown/wikilink'
+import { WikilinkExtension, wikilinkTarget } from '../../shared/markdown/wikilink'
 import type { NoteKind } from '../../shared/types'
 import { headerProperties } from './yamlHeader'
 
@@ -70,11 +70,6 @@ const RESERVED_KEY = /^(?:kind|source|cite|hash|document|where|quote|span|chunk|
 const FIELD_RE = /^[ \t>]*([A-Za-z][\w -]*?)\s*::\s*(\S.*?)\s*$/
 const WIKILINK_ONLY = /^\[\[(.+)\]\]$/
 
-/** `[[Target|Alias]]` / `[[Target#Heading]]` → `Target`. */
-function cleanTarget(inner: string): string {
-  return inner.split('|')[0].split('#')[0].trim()
-}
-
 export function harvest(
   path: string,
   content: string,
@@ -116,7 +111,7 @@ export function harvest(
       // Wikilinks only exist as nodes outside code spans/blocks (inline parsing
       // doesn't run there), so this never picks up `[[...]]` inside a fence.
       if (node.name === 'Wikilink') {
-        const target = cleanTarget(body.slice(node.from + 2, node.to - 2))
+        const target = wikilinkTarget(body.slice(node.from + 2, node.to - 2))
         if (target) triples.push({ subject: noteName, relation: 'links_to', object: target })
       }
       return undefined
@@ -135,7 +130,7 @@ export function harvest(
     const relation = m[1].trim()
     let object = m[2].trim()
     const asLink = WIKILINK_ONLY.exec(object)
-    if (asLink) object = cleanTarget(asLink[1])
+    if (asLink) object = wikilinkTarget(asLink[1])
     if (object && (asLink || !linkedFieldsOnly)) triples.push({ subject: noteName, relation, object })
   }
 
@@ -152,7 +147,7 @@ export function harvest(
         continue
       }
       const asLink = /^\[\[([^[\]]+)\]\]$/.exec(value)
-      const object = asLink ? cleanTarget(asLink[1]) : relation === 'tags' ? value.replace(/^#/, '') : value
+      const object = asLink ? wikilinkTarget(asLink[1]) : relation === 'tags' ? value.replace(/^#/, '') : value
       if (!object || (linkedFieldsOnly && !asLink)) continue
       triples.push({ subject: noteName, relation, object })
       // The markdown pass above already saw most of these links in the header.

@@ -1,0 +1,220 @@
+import { test, expect, launchElectron, expectElectronExit } from './electron'
+import type { ElectronApplication, Page } from '@playwright/test'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+
+const QUOTE = 'The engine weaves algebraic patterns.'
+const BOOK = `# Book\n\n${QUOTE}\n`
+const START = BOOK.indexOf(QUOTE)
+const CLAIM = `---
+kind: claim
+source: Book.md
+cite:
+  - chunk: 1
+    span: ${START}-${START + QUOTE.length}
+    quote: "${QUOTE}"
+---
+
+# Claim
+
+See [[Book]].
+`
+
+let app: ElectronApplication
+let closed = false
+let page: Page
+let work: string
+let vault: string
+
+async function launch(notes: Record<string, string>): Promise<void> {
+  work = mkdtempSync(join(tmpdir(), 'nodebook-links-'))
+  vault = join(work, 'vault')
+  const profile = join(work, 'profile')
+  mkdirSync(profile)
+  for (const [path, content] of Object.entries(notes)) write(path, content)
+  app = await launchElectron({
+    args: [resolve(__dirname, '..')],
+    env: { ...process.env, NODEBOOK_E2E: '1', NODEBOOK_USER_DATA: profile }
+  })
+  closed = false
+  app.on('close', () => { closed = true })
+  page = await app.firstWindow()
+  await app.evaluate(({ dialog }, dir) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
+  }, vault)
+  await page.getByRole('button', { name: 'Open vault', exact: true }).click()
+}
+
+test.afterEach(async () => {
+  // A failed assertion can leave a dialog open, which would block a normal close.
+  if (app && !closed) {
+    expectElectronExit(app)
+    const exited = app.waitForEvent('close')
+    await app.evaluate(({ app }) => setImmediate(() => app.exit())).catch(() => {})
+    await exited
+  }
+  rmSync(work, { recursive: true, force: true })
+})
+
+function write(path: string, content: string): void {
+  mkdirSync(dirname(join(vault, path)), { recursive: true })
+  writeFileSync(join(vault, path), content)
+}
+const disk = (path: string): string => readFileSync(join(vault, path), 'utf8')
+const note = (name: string) => page.locator('.tree-file').filter({ hasText: new RegExp(`^${name}$`) })
+const editor = () => page.locator('.cm-content')
+const dialog = () => page.getByRole('dialog')
+const choose = (name: string) => dialog().getByRole('button', { name, exact: true }).click()
+
+async function rename(item: ReturnType<typeof note>, to: string): Promise<void> {
+  await item.click({ button: 'right' })
+  await page.locator('.context-menu-item', { hasText: 'Rename' }).click()
+  await page.locator('.modal-input').fill(to)
+  await choose('Rename')
+}
+
+test('renaming a note updates links, including in the open note with unsaved edits', async () => {
+  await launch({
+    'Target.md': '# Target\n',
+    'Links.md': '# Links\n\n[[Target]] and [[Target#Part|alias]], not `[[Target]]`.\n',
+    'Plan.map.md': '# Plan\n\n- [[Target]]\n'
+  })
+  await note('Links').click()
+  await editor().click()
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End')
+  await page.keyboard.insertText('Unsaved [[Target]].\n')
+  await expect(page.locator('.tree-file.active .tree-dirty')).toBeVisible()
+
+  await rename(note('Target'), 'Цель')
+  await expect(dialog()).toContainText('Update 4 links in 2 notes?')
+  await choose('Update')
+
+  await expect(note('Цель')).toBeVisible()
+  await expect(editor()).toContainText('Unsaved Цель.')
+  await expect(page.locator('.cm-wikilink.is-ghost')).toHaveCount(0)
+  await expect(page.locator('.tree-file.active .tree-dirty')).toHaveCount(0)
+  expect(disk('Links.md')).toBe(
+    '# Links\n\n[[Цель]] and [[Цель#Part|alias]], not `[[Target]]`.\nUnsaved [[Цель]].\n')
+  expect(disk('Plan.map.md')).toBe('# Plan\n\n- [[Цель]]\n')
+
+  // The open note itself can be renamed, and its links still open.
+  await rename(note('Links'), 'Renamed links')
+  await expect(page.locator('.tree-file.active .tree-name')).toHaveText('Renamed links')
+  await expect(dialog()).toHaveCount(0)
+  await page.locator('.cm-wikilink', { hasText: 'alias' }).click()
+  await expect(page.locator('.tree-file.active .tree-name')).toHaveText('Цель')
+})
+
+test('an alias still opens its note after a rename, even when the new name is that alias', async () => {
+  await launch({
+    'Ada.md': '---\naliases: [Countess]\n---\n# Ada\n',
+    'Other.md': '# Other\n',
+    'Links.md': 'Met [[Countess]].\n'
+  })
+  await rename(note('Ada'), 'Lovelace')
+  await expect(note('Lovelace')).toBeVisible()
+  await expect(dialog()).toHaveCount(0)
+  expect(disk('Links.md')).toBe('Met [[Countess]].\n')
+
+  await rename(note('Other'), 'Countess')
+  await expect(dialog()).toContainText('Update 1 link in 1 note?')
+  await choose('Update')
+  await expect(note('Countess')).toBeVisible()
+  await expect.poll(() => disk('Links.md')).toBe('Met [[Lovelace]].\n')
+  await note('Links').click()
+  await page.locator('.cm-wikilink', { hasText: 'Lovelace' }).click()
+  await expect(page.locator('.tree-file.active .tree-name')).toHaveText('Lovelace')
+})
+
+test('Rename only leaves links alone, and Cancel changes nothing', async () => {
+  await launch({ 'Target.md': '# Target\n', 'Links.md': 'See [[Target]].\n' })
+  await rename(note('Target'), 'Moved')
+  await choose('Cancel')
+  await expect(note('Target')).toBeVisible()
+  expect(existsSync(join(vault, 'Moved.md'))).toBe(false)
+
+  await rename(note('Target'), 'Moved')
+  await choose('Rename only')
+  await expect(note('Moved')).toBeVisible()
+  expect(disk('Links.md')).toBe('See [[Target]].\n')
+})
+
+test('a note that changes while the question is open is skipped and named', async () => {
+  await launch({
+    'work/Target.md': '# Target\n',
+    'Changed.md': 'See [[work/Target]].\n',
+    'Steady.md': 'See [[work/Target]].\n'
+  })
+  await note('Changed').click()
+  await rename(page.locator('.tree-folder', { hasText: 'work' }), 'job')
+  await expect(dialog()).toContainText('Update 2 links in 2 notes?')
+  write('Changed.md', 'Newer text about [[work/Target]].\n')
+  await choose('Update')
+
+  await expect(page.getByText('links were not updated in Changed.md')).toBeVisible()
+  await expect(editor()).toContainText('Newer text about')
+  expect(disk('Changed.md')).toBe('Newer text about [[work/Target]].\n')
+  expect(disk('Steady.md')).toBe('See [[job/Target]].\n')
+})
+
+test('a citation still opens its passage after the source note is renamed', async () => {
+  await launch({ 'Book.md': BOOK, 'Claim.md': CLAIM })
+  await note('Claim').click()
+  await rename(note('Book'), 'Engine book')
+  await expect(dialog()).toContainText('Update 2 links in 1 note?')
+  await choose('Update')
+  await expect.poll(() => disk('Claim.md')).toBe(
+    CLAIM.replace('source: Book.md', 'source: Engine book.md').replace('[[Book]]', '[[Engine book]]'))
+
+  await page.locator('.sources button.source-cite').click()
+  await expect(page.locator('.tree-file.active .tree-name')).toHaveText('Engine book')
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(QUOTE)
+})
+
+test('following a missing link offers to create the note', async () => {
+  await launch({
+    'work/Links.md': '[[Beside|a new note]]\n\n[[people/Ada]]\n\nEnd\n',
+    'work/Plan.map.md': '# Plan\n\n- [[Outline]]\n'
+  })
+  await note('Links').click()
+
+  await page.locator('.cm-wikilink.is-ghost', { hasText: 'Ada' }).click()
+  await expect(dialog()).toContainText('Create “people/Ada”?')
+  await choose('Cancel')
+  expect(existsSync(join(vault, 'people'))).toBe(false)
+
+  await page.locator('.cm-wikilink.is-ghost', { hasText: 'Ada' }).click()
+  await choose('Create')
+  await expect(page.locator('.tree-file.active .tree-name')).toHaveText('Ada')
+  expect(disk('people/Ada.md')).toBe('# Ada\n\n')
+
+  // The same by keyboard, from a cursor inside the link.
+  await note('Links').click()
+  await expect(page.locator('.tree-file.active .tree-name')).toHaveText('Links')
+  await page.locator('.cm-line', { hasText: 'End' }).click()
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Alt+Enter')
+  await expect(dialog()).toContainText('Create “Beside”?')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.tree-file.active .tree-name')).toHaveText('Beside')
+  expect(existsSync(join(vault, 'work/Beside.md'))).toBe(true)
+
+  await note('Plan.map').click()
+  await page.getByRole('link', { name: 'Outline' }).press('Enter')
+  await expect(dialog()).toContainText('Create “Outline”?')
+})
+
+test('Reading view does not offer to create a note', async () => {
+  await launch({ 'Links.md': '[[Missing]]\n' })
+  await note('Links').click()
+  await page.getByRole('button', { name: /^View/ }).click()
+  await page.getByRole('menuitemradio', { name: 'Reading' }).click()
+  await expect(editor()).toHaveAttribute('contenteditable', 'false')
+  await page.locator('.cm-wikilink.is-ghost').click()
+  await expect(dialog()).toHaveCount(0)
+})

@@ -31,3 +31,8 @@ export const WikilinkExtension: MarkdownConfig = {
     }
   ]
 }
+
+/** The note a link names: `Target|Alias` and `Target#Heading` both give `Target`. */
+export function wikilinkTarget(inner: string): string {
+  return inner.split('|')[0].split('#')[0].trim()
+}

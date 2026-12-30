@@ -12,7 +12,9 @@ Under **Settings**, the `[editor]` option `autosaveDelayMs` sets how long to wai
 
 If another program changes the file while you edit, **Overwrite** replaces its version with yours. If it removes the file, **Restore** writes your version back. Choose **Cancel** to keep editing and decide later.
 
-Right-click a note or folder to rename or delete it. **Move to Trash** sends the saved files to your system Trash, where you can restore them. If the dialog mentions unsaved edits, choosing **Move to Trash** discards those edits.
+Right-click a note or folder to rename or delete it. If other notes link to it, Nodebook asks before it renames. **Update** also changes those links, so they still open the same note. **Rename only** leaves the links as they are, and some may stop working. **Cancel** changes nothing. If a linking note changes while the question is open, Nodebook leaves that note alone and names it. Quoted passages in distilled notes and text in code blocks never change.
+
+**Move to Trash** sends the saved files to your system Trash, where you can restore them. If the dialog mentions unsaved edits, choosing **Move to Trash** discards those edits.
 
 ## Write, read and print Markdown
 
@@ -39,7 +41,9 @@ For a paper copy, choose **File → Print…**. To save the formatted note as a 
 
 ## Link two notes
 
-Create and save a note called `Ada Lovelace`. In a second note, type `[[`, choose **Ada Lovelace** from the suggestions, and save. Click `[[Ada Lovelace]]` to follow the link. Use `[[people/Ada Lovelace]]` if different folders contain the same name. Match the spelling and case. In Code mode, hold Command on macOS or Ctrl on Windows and Linux as you click a link.
+Create and save a note called `Ada Lovelace`. In a second note, type `[[`, choose **Ada Lovelace** from the suggestions, and save. Click `[[Ada Lovelace]]` to follow the link. Use `[[people/Ada Lovelace]]` if different folders contain the same name. Match the spelling and case. In Code mode, hold Command on macOS or Ctrl on Windows and Linux as you click a link. To use the keyboard, put the cursor in the link and press Option+Enter on macOS or Alt+Enter on Windows and Linux.
+
+If the note does not exist yet, following the link asks whether to create it. The new note goes beside the open note. For a link such as `[[people/Grace Hopper]]`, it goes in the `people` folder of the vault. Reading view does not offer this.
 
 The right panel shows which notes link here. Give a link a name when the relationship matters. For example, this line in a book note puts its author on the knowledge map.
 
@@ -163,3 +167,5 @@ Use Command on macOS and Ctrl on Windows and Linux with each key below.
 - **1** shows Code. **2** shows Live preview. **3** shows Reading.
 - **E** switches to Reading or returns from Reading to Live preview.
 - **G** opens the current note's knowledge map. **Comma** opens Preferences.
+
+Option+Enter on macOS, or Alt+Enter on Windows and Linux, follows the link at the cursor.

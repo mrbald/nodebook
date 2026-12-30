@@ -11,7 +11,7 @@ import { autocompletion, completionKeymap } from '@codemirror/autocomplete'
 import { searchKeymap } from '@codemirror/search'
 import { useCodeMirror } from './useCodeMirror'
 import { livePreview } from './livePreview'
-import { sourceLinks } from './sourceLinks'
+import { followLink, sourceLinks } from './sourceLinks'
 import { codeBlockFont } from './codeBlocks'
 import { wikilinkComplete } from './wikilinkComplete'
 import type { NoteAlias } from '@shared/markdown/resolveTarget'
@@ -94,6 +94,10 @@ export function Editor({
       codeBlockFont,
       autocompletion({ override: [wikilinkComplete(() => namesRef.current, () => aliasesRef.current)] }),
       EditorView.lineWrapping,
+      keymap.of([{
+        key: 'Alt-Enter',
+        run: (view) => followLink(view, (target) => onOpenLinkRef.current?.(target), (url) => onOpenUrlRef.current?.(url))
+      }]),
       keymap.of([...defaultKeymap, ...historyKeymap, ...completionKeymap, ...searchKeymap])
     ],
     []

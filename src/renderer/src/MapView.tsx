@@ -7,6 +7,25 @@ interface TreeNodeProps {
   onOpen: (t: string) => void
 }
 
+function MapLink({ label, className = '', onOpen }: { label: string; className?: string; onOpen: () => void }) {
+  return (
+    <span
+      className={`${className} map-link`}
+      role="link"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter') return
+        // Or the same key press also answers the question this can open.
+        e.preventDefault()
+        onOpen()
+      }}
+    >
+      {label}
+    </span>
+  )
+}
+
 function TreeNode({ node, onOpen }: TreeNodeProps) {
   const [collapsed, setCollapsed] = useState(false)
   const hasChildren = node.children.length > 0
@@ -21,9 +40,7 @@ function TreeNode({ node, onOpen }: TreeNodeProps) {
         <span className="map-node-toggle map-node-toggle-empty" />
       )}
       {node.target ? (
-        <span className="map-node-label map-link" onClick={() => onOpen(node.target!)}>
-          {node.label}
-        </span>
+        <MapLink className="map-node-label" label={node.label} onOpen={() => onOpen(node.target!)} />
       ) : (
         <span className="map-node-label">{node.label}</span>
       )}
@@ -59,13 +76,9 @@ export function MapView({ content, onOpen }: MapViewProps) {
           <h2>Edges</h2>
           {parsed.edges.map((edge, i) => (
             <div key={i} className="map-edge">
-              <span className="map-link" onClick={() => onOpen(edge.source)}>
-                {edge.source}
-              </span>
+              <MapLink label={edge.source} onOpen={() => onOpen(edge.source)} />
               <span className="map-edge-rel">{edge.relation}</span>
-              <span className="map-link" onClick={() => onOpen(edge.target)}>
-                {edge.target}
-              </span>
+              <MapLink label={edge.target} onOpen={() => onOpen(edge.target)} />
             </div>
           ))}
         </div>

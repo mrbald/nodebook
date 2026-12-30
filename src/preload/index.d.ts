@@ -25,6 +25,8 @@ import type {
   GraphData,
   MenuState,
   Outbound,
+  RenamePlan,
+  RenameResult,
   SameAsTwin,
   SaveFileResult,
   SearchHit,
@@ -52,7 +54,8 @@ export interface NodebookApi {
   listVault: (root: string) => Promise<VaultListing>
   createFile: (dir: string, name: string) => Promise<string | null>
   createDir: (dir: string, name: string) => Promise<string | null>
-  rename: (path: string, newName: string) => Promise<string | null>
+  planRename: (path: string, newName: string) => Promise<RenamePlan | null>
+  rename: (path: string, newName: string, planId: string | null) => Promise<RenameResult | null>
   deletePath: (path: string) => Promise<boolean>
   readFile: (path: string) => Promise<string>
   saveFile: (path: string, content: string, expected: string | null) => Promise<SaveFileResult>

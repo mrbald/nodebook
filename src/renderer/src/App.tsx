@@ -47,6 +47,7 @@ import { renderMarkdown } from './markdownRender'
 import { useDirtyDoc } from './useDirtyDoc'
 import { describePdfExtraction } from '@shared/pdfExtraction'
 import { targetResolver, type NoteAlias } from '@shared/markdown/resolveTarget'
+import { wikilinkTarget } from '@shared/markdown/wikilink'
 import { useCommandRun } from './useCommandRun'
 import { useTalk } from './talk/useTalk'
 import { getEmbedder } from './talk/embedder'
@@ -59,6 +60,8 @@ import { readMapLayout, saveMapLayout, type MapLayout } from './graph/mapLayoutP
 import HELP_DOC from './help.md?raw'
 
 type ThemeMode = 'system' | 'dark' | 'light'
+const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`
+
 const MODE_OPTIONS = [
   { value: 'code', label: 'Code' },
   { value: 'live', label: 'Live preview' },
@@ -263,6 +266,7 @@ export default function App() {
   const [confirm, setConfirm] = useState<{
     message: string
     confirmLabel?: string
+    safe?: boolean
     discardRunId?: string
     onConfirm: () => void
   } | null>(null)
@@ -270,7 +274,7 @@ export default function App() {
     seq: number
     message: string
     saveLabel: string
-    canDiscard: boolean
+    discardLabel?: string
     resolve: (decision: 'save' | 'discard' | 'cancel') => void
   } | null>(null)
   const navigation = useRef(false)
@@ -389,14 +393,15 @@ export default function App() {
     })
   }, [])
 
+  // A question asked during a navigation, while the editor is paused.
   const askToSave = useCallback(
-    (message: string, saveLabel: string, canDiscard: boolean) =>
+    (message: string, saveLabel: string, discardLabel?: string) =>
       new Promise<'save' | 'discard' | 'cancel'>((resolve) => {
         setSavePrompt({
           seq: ++promptSeq.current,
           message,
           saveLabel,
-          canDiscard,
+          discardLabel,
           resolve: (decision) => {
             setSavePrompt(null)
             resolve(decision)
@@ -416,8 +421,7 @@ export default function App() {
             result.content === null
               ? `“${name}” was removed from disk while you were editing. Restore it with your version?`
               : `“${name}” changed on disk while you were editing. Overwrite it with your version?`,
-            result.content === null ? 'Restore' : 'Overwrite',
-            false
+            result.content === null ? 'Restore' : 'Overwrite'
           )
           if (decision !== 'save') return false
           // Only overwrite the version for which the user just gave approval.
@@ -470,14 +474,14 @@ export default function App() {
   // Keep the current editor mounted and pause edits until the save decision
   // and the navigation complete. Cancel or a write failure leaves it intact.
   const navigate = useCallback(
-    async <T,>(action: () => T | Promise<T>, reason?: 'close' | 'discard-note'): Promise<T | null> => {
+    async <T,>(action: () => T | Promise<T>, reason?: 'close' | 'discard-note' | 'rename'): Promise<T | null> => {
       if (navigation.current) return null
       navigation.current = true
       navigationVersion.current += 1
       setNavigating(true)
       let approved = false
       try {
-        const useConfig = settingsOpen && reason !== 'discard-note'
+        const useConfig = settingsOpen && reason !== 'discard-note' && reason !== 'rename'
         const saver = useConfig ? configSaver : noteSaver
         const pending = saver.pauseAutosave()
         let discard = false
@@ -490,7 +494,7 @@ export default function App() {
             decision = await askToSave(
               `Save your changes to “${useConfig ? 'Settings' : active?.name}”?`,
               'Save',
-              true
+              'Discard'
             )
           }
           if (decision === 'cancel' || (decision === 'save' && !(await saver.saveNow()))) return null
@@ -813,14 +817,53 @@ export default function App() {
     (target: string) => noteByPath.get(resolveTarget(target, active?.path ?? '').id),
     [noteByPath, resolveTarget, active?.path]
   )
+  const createNote = useCallback(
+    async (dir: string, name: string): Promise<void> => {
+      try {
+        const path = await window.nodebook.createFile(dir, name)
+        const file = path && (await relist()).find((f) => f.path === path)
+        if (file) void openFile(file)
+        else if (!path) setError(`Couldn't create “${name}”. The name may be taken or not allowed.`)
+      } catch (err) {
+        setError(`Couldn't create “${name}”: ${String(err)}`)
+      }
+    },
+    [relist, openFile]
+  )
+  // A link to a missing note offers to make it where the link will find it.
+  const offerNote = useCallback(
+    (target: string): void => {
+      if (!vault || !active) return
+      const folders = target.replace(/\\/g, '/').replace(/^\.?\//, '').replace(/\.md$/i, '').split('/')
+      if (folders.some((part) => !part.trim() || part.startsWith('.'))) {
+        setError(`“${target}” can't be used as a note name.`)
+        return
+      }
+      const name = folders.pop()!
+      const dir = folders.length ? [vault, ...folders].join('/') : active.path.replace(/[/\\][^/\\]*$/, '')
+      setConfirm({
+        message: `Create “${target}”?`,
+        confirmLabel: 'Create',
+        safe: true,
+        onConfirm: () => {
+          setConfirm(null)
+          void createNote(dir, name)
+        }
+      })
+    },
+    [vault, active, createNote]
+  )
   const openLink = useCallback(
-    (target: string) => {
+    (link: string) => {
+      const target = wikilinkTarget(link)
       const file = resolveFile(target)
       if (file) void openFile(file)
+      // Reading is a read-only view, so it only follows links.
+      else if (target && (editorMode !== 'reading' || active?.rel.endsWith('.map.md'))) offerNote(target)
     },
-    [resolveFile, openFile]
+    [resolveFile, openFile, offerNote, editorMode, active?.rel]
   )
-  const linkExists = useCallback((target: string) => !!resolveFile(target), [resolveFile])
+  const linkExists = useCallback((link: string) => !!resolveFile(wikilinkTarget(link)), [resolveFile])
 
   // Provenance: a distilled note carries `cite:` spans in its frontmatter.
   // Clicking one opens its source note scrolled to + selecting the cited range.
@@ -1092,16 +1135,11 @@ export default function App() {
         title: 'New note name',
         onConfirm: (name) => {
           setPrompt(null)
-          void window.nodebook.createFile(dir, name).then(async (p) => {
-            if (!p) return
-            const files = await relist()
-            const nf = files.find((f) => f.path === p)
-            if (nf) void openFile(nf)
-          })
+          void createNote(dir, name)
         }
       })
     },
-    [relist, openFile, openPrompt]
+    [createNote, openPrompt]
   )
 
   const newFolderIn = (dir: string): void => {
@@ -1116,42 +1154,93 @@ export default function App() {
     })
   }
 
-  const renameTarget = (target: ContextTarget): void => {
+  /** Show the open note as it is on disk, under the name it has now. */
+  const refreshNote = async (file: MarkdownFile): Promise<void> => {
+    const content = await window.nodebook.readFile(file.path)
+    if (file.path === activeRef.current?.path && content === getNoteContent()) return
+    setActive(file)
+    setDoc(content)
+    setPendingReveal(null)
+    setNoteEpoch((e) => e + 1)
+  }
+
+  // Runs inside `navigate`: unsaved text is on disk before links are counted,
+  // and the editor stays paused until it shows the updated note.
+  const renameWithLinks = async (target: ContextTarget, name: string): Promise<true | null> => {
     const oldPath = pathOf(target)
+    const label = labelOf(target)
+    let renamed = false
+    setError(null)
+    try {
+      const plan = await window.nodebook.planRename(oldPath, name)
+      if (!plan) {
+        if (name.trim() !== label) setError(`Couldn't rename “${label}” to “${name}”. The name may be taken or not allowed.`)
+        return null
+      }
+      const broken = plan.broken === 0 ? '' :
+        `${count(plan.broken, 'link')} can't point to the new name and will stop working.`
+      let decision: 'save' | 'discard' | 'cancel' = 'save'
+      if (plan.links) {
+        decision = await askToSave(
+          `Update ${count(plan.links, 'link')} in ${count(plan.notes, 'note')}?${broken && ` ${broken}`}`,
+          'Update', 'Rename only')
+      } else if (broken) {
+        decision = await askToSave(`Rename “${label}”? ${broken}`, 'Rename')
+      }
+      if (decision === 'cancel') {
+        // The file watcher is ignored while a question is open.
+        if (activeRef.current && !noteHasChanges()) await refreshNote(activeRef.current).catch(() => {})
+        return null
+      }
+      const result = await window.nodebook.rename(oldPath, name, decision === 'save' ? plan.id : null)
+      if (!result) {
+        setError(`Couldn't rename “${label}”. The name may be taken or the file may be gone.`)
+        return null
+      }
+      renamed = true
+      const listed = await relist()
+      const slashes = (path: string): string => path.replace(/\\/g, '/')
+      const wasInside = (path: string): boolean => `${slashes(path)}/`.startsWith(`${slashes(oldPath)}/`)
+      const renamedFile = ({ path }: MarkdownFile): MarkdownFile | undefined => {
+        const now = wasInside(path) ? result.path + path.slice(oldPath.length) : path
+        return listed.find((f) => f.path === now)
+      }
+      setMapAnchor((file) => file && (renamedFile(file) ?? null))
+      setCitationOrigin((origin) => {
+        const note = origin && renamedFile(origin.note)
+        return note ? { ...origin, note } : null
+      })
+      if (result.skipped.length) {
+        const more = result.skipped.length - 10
+        setError(`Renamed “${label}”, but links were not updated in ${result.skipped.slice(0, 10).join(', ')}` +
+          `${more > 0 ? ` and ${more} more` : ''}. These notes changed or could not be written.`)
+      }
+      if (activeRef.current) {
+        const file = renamedFile(activeRef.current)
+        if (file) await refreshNote(file)
+        else if (wasInside(activeRef.current.path)) throw new Error('it is no longer in the vault')
+      }
+      return true
+    } catch (err) {
+      if (renamed) {
+        setActive(null)
+        setDoc(null)
+        setError(`Renamed “${label}”, but couldn't reopen the note: ${String(err)}`)
+        return true
+      }
+      setError(`Couldn't rename “${label}”: ${String(err)}`)
+      return null
+    }
+  }
+
+  const renameTarget = (target: ContextTarget): void => {
     openPrompt({
       title: 'Rename',
       initialValue: labelOf(target),
       confirmLabel: 'Rename',
       onConfirm: (name) => {
         setPrompt(null)
-        const affected = activeWithin(target)
-        const rename = async (): Promise<true | null> => {
-          let movedActive = false
-          try {
-            const newPath = await window.nodebook.rename(oldPath, name)
-            if (!newPath || newPath === oldPath) return null
-            movedActive = affected !== null
-            const listed = await relist()
-            if (affected) {
-              const moved = `${newPath}${affected.path.slice(oldPath.length)}`
-              const file = listed.find((f) => f.path === moved)
-              if (!file || (await readAndOpen(file)) === null) {
-                setActive(null)
-                setDoc(null)
-              }
-            }
-            return true
-          } catch (err) {
-            if (movedActive) {
-              setActive(null)
-              setDoc(null)
-            }
-            setError(`Couldn't rename “${labelOf(target)}”: ${String(err)}`)
-            return null
-          }
-        }
-        if (affected) void navigateRef.current(rename)
-        else void rename()
+        void navigateRef.current(() => renameWithLinks(target, name), 'rename')
       }
     })
   }
@@ -2193,8 +2282,8 @@ export default function App() {
           key={savePrompt.seq}
           message={savePrompt.message}
           confirmLabel={savePrompt.saveLabel}
-          secondaryAction={savePrompt.canDiscard ? {
-            label: 'Discard',
+          secondaryAction={savePrompt.discardLabel ? {
+            label: savePrompt.discardLabel,
             onClick: () => savePrompt.resolve('discard')
           } : undefined}
           onConfirm={() => savePrompt.resolve('save')}
@@ -2204,6 +2293,7 @@ export default function App() {
         <Confirm
           message={confirm.message}
           confirmLabel={confirm.confirmLabel}
+          safe={confirm.safe}
           onConfirm={confirm.onConfirm}
           onCancel={() => {
             setConfirm(null)
