@@ -1,19 +1,17 @@
 import { describe, it, expect } from 'vitest'
-import { EditorState, EditorSelection } from '@codemirror/state'
-import { ensureSyntaxTree } from '@codemirror/language'
+import { EditorSelection } from '@codemirror/state'
 import { markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { computeSpans } from './livePreview'
+import { parsedState } from './parsedState'
 import { WikilinkExtension } from '@shared/markdown/wikilink'
 
 function spansFor(doc: string, cursor = 0, reveal = true) {
-  const state = EditorState.create({
+  const state = parsedState({
     doc,
     selection: EditorSelection.cursor(cursor),
     extensions: [markdown({ extensions: [GFM, WikilinkExtension] })]
   })
-  // Force a full parse so syntaxTree() is complete outside a live view.
-  ensureSyntaxTree(state, doc.length, 5000)
   return computeSpans(state, [{ from: 0, to: doc.length }], reveal)
 }
 

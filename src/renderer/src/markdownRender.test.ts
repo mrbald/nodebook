@@ -64,3 +64,21 @@ it('shows task boxes that cannot be changed', () => {
   expect(html).toContain('[y] neither')
   expect(html).toContain('<p>[ ] text</p>')
 })
+
+
+it('shows the same task boxes as the editor', () => {
+  // The box wins over a link of the same name.
+  const named = renderMarkdown('- [x] done\n\n[x]: https://example.org')
+  expect(named).toContain('checked=""')
+  expect(named).not.toContain('<a ')
+  for (const text of ['- # [x] literal', '-\n  [x] below', '- a\n\n  [x] below']) {
+    expect(renderMarkdown(text)).not.toContain('<input')
+  }
+})
+
+
+it('keeps the whole text of a link in a table', () => {
+  const html = renderMarkdown('| a |\n| - |\n| [[Book\\|red \\| blue]] |')
+  expect(html).toContain('data-target="Book" data-link="Book|red | blue">red | blue</a>')
+  expect(renderMarkdown('[[Book|]]')).toContain('>Book</a>')
+})

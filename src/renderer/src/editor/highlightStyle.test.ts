@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { EditorState } from '@codemirror/state'
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
+import { syntaxTree } from '@codemirror/language'
 import { markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { highlightTree } from '@lezer/highlight'
 import { WikilinkExtension } from '@shared/markdown/wikilink'
+import { parsedState } from './parsedState'
 import { getTheme } from './themes'
 
 // Resolve highlightTree's generated class names back to their colors by reading
@@ -21,11 +21,10 @@ function classColors(): Record<string, string> {
 
 /** [text, colors] for every highlighted range in `doc`. */
 function highlightsFor(doc: string): Array<[string, string[]]> {
-  const state = EditorState.create({
+  const state = parsedState({
     doc,
     extensions: [markdown({ extensions: [GFM, WikilinkExtension] })]
   })
-  ensureSyntaxTree(state, doc.length, 5000)
   const cc = classColors()
   const out: Array<[string, string[]]> = []
   highlightTree(syntaxTree(state), getTheme('dark').highlight, (from, to, classes) => {
