@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
+import { lineEndings } from './lineEndings'
 
 interface Options {
   /** Read ONCE at mount. Switch files by remounting (React `key`), not by prop. */
@@ -19,14 +20,6 @@ interface Options {
   mode?: Extension
   /** Called on every doc change with the editor's current text. Debounce upstream. */
   onDocChange?: (doc: string) => void
-}
-
-/** The line ending most of the text uses. CodeMirror itself reports only `\n`,
- *  so saving that would rewrite every line of a file made on Windows. */
-function lineEnding(text: string): '\r\n' | '\n' {
-  const all = text.match(/\n/g)?.length ?? 0
-  const windows = text.match(/\r\n/g)?.length ?? 0
-  return windows * 2 > all ? '\r\n' : '\n'
 }
 
 /**
@@ -53,16 +46,17 @@ export function useCodeMirror({ initialDoc, extensions, theme, mode, onDocChange
     const parent = containerRef.current
     if (!parent) return
 
-    const ending = lineEnding(initialDoc)
+    const endings = lineEndings(initialDoc)
     const view = new EditorView({
       state: EditorState.create({
         doc: initialDoc,
         extensions: [
           extensions,
+          endings.extension,
           themeCompartment.current.of(theme ?? []),
           modeCompartment.current.of(mode ?? []),
           EditorView.updateListener.of((u) => {
-            if (u.docChanged) onChangeRef.current?.(u.state.doc.sliceString(0, undefined, ending))
+            if (u.docChanged) onChangeRef.current?.(endings.read(u.state))
           })
         ]
       }),

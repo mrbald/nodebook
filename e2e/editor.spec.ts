@@ -541,6 +541,17 @@ test('Help menu opens the Markdown reference (read-only) and closes', async () =
   await expect(page.locator('.settings-title')).toHaveCount(0)
 })
 
+test('a note with two kinds of line endings keeps each of them', async () => {
+  const path = join(vaultDir, 'Mixed.md')
+  writeFileSync(path, '# Mixed\r\n\r\nFirst\nSecond\r\nThird\nLast')
+  await page.locator('.tree-file', { hasText: 'Mixed' }).click()
+  await page.locator('.cm-line', { hasText: 'Second' }).click()
+  await page.keyboard.press('End')
+  await page.keyboard.type('!')
+  await page.keyboard.press('ControlOrMeta+s')
+  await expect.poll(() => readFileSync(path, 'utf8')).toBe('# Mixed\r\n\r\nFirst\nSecond!\r\nThird\nLast')
+})
+
 test('editing a note made on Windows changes only the edited line', async () => {
   const path = join(vaultDir, 'Windows.md')
   const original = '---\r\nstatus: draft\r\n---\r\n# Windows\r\n\r\nFirst\r\nLast'
