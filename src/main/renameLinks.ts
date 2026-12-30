@@ -1,11 +1,13 @@
 import { linkable, segments, spellings } from '../shared/markdown/linkText'
 import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget'
+import { standsAlone } from '../shared/markdown/codeBlocks'
 import { listBlockText, readNoteList } from '../shared/noteList'
 import { mapBlock, readNoteMap } from '../shared/noteMap'
 import { headerLength } from '../shared/markdown/noteHeader'
 import { editorText, noteParser } from '../shared/markdown/noteParser'
 import { wikilinkHeading, wikilinkTarget } from '../shared/markdown/wikilink'
 import { frontmatterKind } from './harvest'
+import { headerHolds } from './headerCheck'
 
 /**
  * Which links a rename has to rewrite, and to what. Pure: the caller supplies
@@ -35,8 +37,8 @@ export interface Site {
    *  note's plain-text bullet. */
   kind: 'link' | 'source' | 'member'
   quote?: string
-  /** In a YAML header and outside quotes, where some text has a meaning of its own. */
-  bare?: boolean
+  /** In a YAML header, where some text has a meaning of its own. */
+  header?: true
   /** The words after `#` as written, which is how the editor looks them up. */
   heading?: { from: number; to: number; text: string }
 }
@@ -60,12 +62,15 @@ function openQuote(text: string): string {
 const unescapeYaml = (text: string, quote: string): string =>
   quote === '"' ? text.replace(/\\(["\\])/g, '$1') : quote === "'" ? text.replaceAll("''", "'") : text
 
-export const escapeYaml = (text: string, quote: string): string =>
+const escapeYaml = (text: string, quote: string): string =>
   quote === '"' ? text.replace(/["\\]/g, '\\$&') : quote === "'" ? text.replaceAll("'", "''") : text
 
-/** Whether this link can say `text`. In a bare YAML value `: ` starts a new value
- *  and ` #` a comment, so the whole property would be lost. */
-export const canHold = ({ bare }: Site, text: string): boolean => !bare || !/:(?:\s|$)|\s#/.test(text)
+/** The change that makes `words` stand at this place of a link, or null if the
+ *  note could then say something else. In a YAML header `: ` can start a value. */
+export function siteChange(content: string, site: Site, place: { from: number; to: number }, words: string): TextChange | null {
+  const text = escapeYaml(words, site.quote ?? '')
+  return !site.header || headerHolds(content, place, text, words) ? { from: place.from, to: place.to, text } : null
+}
 
 export const isMap = (path: string): boolean => /\.map\.md$/i.test(path)
 
@@ -110,7 +115,7 @@ export function headerSites(content: string): Site[] {
       const from = start + match.index
       const quote = openQuote(line.slice(0, match.index))
       const site = linkSite(content, from, from + match[0].length, quote)
-      if (site) sites.push({ ...site, bare: !quote })
+      if (site) sites.push({ ...site, header: true })
     }
   }
   return sites
@@ -154,6 +159,8 @@ function bodySites(content: string, map: boolean): Site[] {
       if (quoted && node.name === 'Blockquote') return false
       if (node.name === 'FencedCode' || node.name === 'CodeBlock') {
         code.push([start + place(node.from), start + place(node.to)])
+        // One that stays code on screen is somebody's example.
+        if (!standsAlone(text.slice(text.lastIndexOf('\n', node.from - 1) + 1, node.from))) return false
         const list = listBlockText(node.node, (from, to) => text.slice(from, to))
         if (list) for (const { from, to } of readNoteList(list.text).links) add(list.from + from, list.from + to)
         const kept = mapBlock(node.node, (from, to) => text.slice(from, to))
@@ -243,8 +250,10 @@ export function renamePlanner({ paths, moves, root, aliases = [] }: {
         const note = lost(site.target, file)
         if (note === null || (site.kind === 'member' && !moves.has(note))) continue
         const text = site.kind === 'member' ? segments(moved(note)).at(-1) : spell(site, moved(note), path)
-        if (text === undefined || (text !== site.target && !canHold(site, text))) broken++
-        else if (text !== site.target) changes.push({ from: site.from, to: site.to, text: escapeYaml(text, site.quote ?? '') })
+        if (text === site.target) continue
+        const change = text === undefined ? null : siteChange(content, site, site, text)
+        if (change) changes.push(change)
+        else broken++
       }
       const edit = { path, before: content, after: changeRanges(content, changes), links: changes.length }
       return { edit: changes.length ? edit : null, broken }

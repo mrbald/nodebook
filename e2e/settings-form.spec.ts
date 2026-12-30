@@ -154,7 +154,33 @@ test('another provider does not get the model, address or command of the one bef
   await who.selectOption('Nobody')
   await who.selectOption('Your own command')
   await expect(control('Command')).toHaveValue('/opt/mine')
-  await expect.poll(saved).toBe(chat)
+  // The key stays with the first provider that could use it.
+  await expect.poll(saved).toBe(chat.replace('[talk.chat]\n', '[talk.chat]\napiKeyFor = "ollama"\n'))
+})
+
+test('closing Settings does not hand one provider the settings or the key of another', async () => {
+  const chat = `[talk.chat]\nprovider = "openai-compat"\nmodel = "m"\nbaseUrl = "https://box.example/v1"\napiKey = "k"\n`
+  await launch(chat)
+  await control('Who answers questions').selectOption('Nobody')
+  await expect.poll(saved).toContain('apiKeyFor = "openai-compat"')
+  expect(saved()).toContain('baseUrl = "https://box.example/v1"')
+  await page.locator('.tree-file').first().click()
+  await expect(page.locator('.settings-form')).toHaveCount(0)
+  await openSettings()
+  await control('Who answers questions').selectOption('Ollama')
+  await expect(control('Address')).toHaveValue('')
+  await expect(page.getByText('an API key for another provider. Nodebook does not send it')).toBeVisible()
+  await expect.poll(saved).toBe(chat.replace('[talk.chat]\n', '[talk.chat]\napiKeyFor = "openai-compat"\n')
+    .replace('"openai-compat"\nmodel = "m"', '"ollama"\nmodel = ""').replace('"https://box.example/v1"', '""'))
+})
+
+test('a failed switch of search by meaning says why and changes nothing', async () => {
+  const raw = 'talk.enabled = false\ntheme.followSystem = false\n'
+  await launch(raw)
+  await page.locator('.talk-cta').click()
+  await page.getByRole('button', { name: 'Enable', exact: true }).click()
+  await expect(page.locator('.talk-status[role="alert"]')).toContainText('Settings → Edit the file')
+  expect(saved()).toBe(raw)
 })
 
 test('passing through the form saves nothing, and leaving the editor asks about an edit', async () => {

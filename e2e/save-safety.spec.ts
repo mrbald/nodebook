@@ -273,3 +273,16 @@ test('moving a dirty note to the Trash requires an explicit discard and preserve
   expect(readFileSync(trashed, 'utf8')).toBe(EXTERNAL)
   expect(existsSync(draft)).toBe(false)
 })
+
+test('a note that is not UTF-8 text keeps its bytes, and a save says why', async () => {
+  await launch()
+  const bytes = Buffer.from('# Menu\n\nCaf\xe9\n', 'latin1')
+  writeFileSync(join(vault, 'Menu.md'), bytes)
+  await note('Menu').click()
+  await expect(page.locator('.cm-content')).toContainText('Caf')
+  await page.locator('.cm-content').click()
+  await page.keyboard.insertText('More. ')
+  await page.keyboard.press(`${MOD}+s`)
+  await expect(page.getByRole('alert')).toContainText('not saved as UTF-8 text')
+  expect(readFileSync(join(vault, 'Menu.md')).equals(bytes)).toBe(true)
+})

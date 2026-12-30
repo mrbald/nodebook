@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULTS, DEFAULT_TOML, hasApiKey, parseSettings, setSetting, setTalkEnabled, setThemeMode } from './settings'
+import { DEFAULTS, DEFAULT_TOML, fileApiKey, parseSettings, setSetting, setTalkEnabled, setThemeMode } from './settings'
 
 const FORM: [table: string, key: string, value: string | number | boolean][] = [
   ['theme', 'followSystem', false],
@@ -105,10 +105,11 @@ describe('values of the wrong kind', () => {
     }
   })
 
-  it('says whether the file holds a key, without reading anything else into it', () => {
-    expect(hasApiKey('[talk.chat]\napiKey = "secret"\n')).toBe(true)
+  it('finds a key and its owner, without reading anything else into it', () => {
+    expect(fileApiKey('[talk.chat]\napiKey = "k"\n')).toEqual({ key: 'k', owner: '' })
+    expect(fileApiKey('[talk.chat]\napiKeyFor = "anthropic"\napiKey = "k"\n')).toEqual({ key: 'k', owner: 'anthropic' })
     for (const raw of ['', '[talk.chat]\napiKey = ""\n', 'talk = 3\n', '[talk', '[talk.chat]\napiKey = 5\n']) {
-      expect(hasApiKey(raw), raw).toBe(false)
+      expect(fileApiKey(raw), raw).toBeNull()
     }
   })
 })

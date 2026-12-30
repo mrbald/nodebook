@@ -10,6 +10,7 @@ import { ANTHROPIC_DEFAULT_MODEL, OLLAMA_DEFAULT_URL } from '../rag/chat'
 import { readLocalFile } from './figureFiles'
 import { orderedVaultPaths } from './vaultReadingOrder'
 import type { NoteAlias } from '../../shared/markdown/resolveTarget'
+import { findMapBlocks } from '../../shared/noteMap'
 import type { GraphRows } from '../graph'
 
 export const VAULT_SNAPSHOT_BYTES = 160 * 1024 * 1024
@@ -110,7 +111,7 @@ export async function captureVaultNotes(
     const frontmatter = headerOf(content)
     if (excluded(frontmatter)) continue
     const bodyStart = frontmatter.length
-    const body = content.slice(bodyStart)
+    const body = withoutMaps(content).slice(bodyStart)
     const chunks = chunkMarkdown(body)
     if (chunks.length === 0) continue
     bytes += Buffer.byteLength(body) + 2
@@ -134,6 +135,11 @@ export async function captureVaultNotes(
   }
   return { text: parts.join('\n\n'), reading: { notes, chunks, chunkHash: vaultChunkHash(chunks) } }
 }
+
+/** A map card holds an arrangement and the names of notes hidden in it, and none
+ *  of it is on screen. Blanks take its place, so every citation keeps its own. */
+const withoutMaps = (content: string): string => findMapBlocks(content).reduceRight((text, { from, to }) =>
+  text.slice(0, from) + text.slice(from, to).replace(/[^\r\n]/g, ' ') + text.slice(to), content)
 
 function headerOf(content: string): string {
   const header = FRONTMATTER.exec(content)

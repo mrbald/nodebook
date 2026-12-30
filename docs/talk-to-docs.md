@@ -30,7 +30,7 @@ provider = "ollama"
 model = "llama3.2"
 ```
 
-For HTTP providers, Nodebook reads the key from its environment first. If you set `apiKey` in the settings file, the file stores the key in plain text.
+For HTTP providers, Nodebook reads the key from its environment first. If you set `apiKey` in the settings file, the file stores the key in plain text. `apiKeyFor` names the only provider that gets it, such as `apiKeyFor = "anthropic"`. The Settings form writes it when you change to another provider.
 
 ### Check an answer
 

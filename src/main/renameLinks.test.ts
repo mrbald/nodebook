@@ -55,6 +55,8 @@ describe('renamePlanner', () => {
     ['a condition in another code block', '```text\nauthor:: [[Old]]\n```'],
     ['inline code in a condition of a list', '```list\nexample:: `[[Old]]`\n```'],
     ['a line a map cannot read', '```map\nzoom: [[Old]]\nhide notes: `x, [[Old]], y`\n```'],
+    ['a map beside a bullet, which stays code', '- ```map\n  note: [[Old]]\n  ```'],
+    ['a list beside a bullet, which stays code', '- ```list\n  author:: [[Old]]\n  ```'],
     ['a line a list cannot read', '```list\n[[Old]]\n```'],
     ['an indented block', 'Text\n\n    [[Old]]\n'],
     ['plain text', 'Old is a word, and author:: Old is a value'],

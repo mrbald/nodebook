@@ -160,12 +160,15 @@ export function readJudgement(raw: string, source: string, sheet: JudgeSheet): J
     const notShown = (why: string): JudgedItem => ({ text: item, outcome: 'not shown', quote, reason: why })
     if (!quote) return notShown('no quote given')
     if (weightOf(quote) < MIN_QUOTE_WEIGHT) return notShown('the quote is too short to show anything')
-    if (!locateQuote(source, quote)) return notShown('the quote is not in the source')
-    if (!needsNote) return { text: item, outcome: 'yes', quote, reason }
-    const at = /^N(\d+)$/i.exec(text(reply.note))
-    const note = at ? sheet.notes[Number(at[1]) - 1] : undefined
+    const at = locateQuote(source, quote)
+    if (!at) return notShown('the quote is not in the source')
+    // The search forgives spaces, so the report shows what the source really says.
+    const said = source.slice(at.start, at.end)
+    if (!needsNote) return { text: item, outcome: 'yes', quote: said, reason }
+    const named = /^N(\d+)$/i.exec(text(reply.note))
+    const note = named ? sheet.notes[Number(named[1]) - 1] : undefined
     if (!note) return notShown('it names no note of this run')
-    return { text: item, outcome: 'yes', note, quote, reason }
+    return { text: item, outcome: 'yes', note, quote: said, reason }
   }
 
   const ideas = repliesOf(parsed, 'ideas')

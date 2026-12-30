@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { textHeadings, type HeadingRef } from '../shared/markdown/headings'
 import type { NoteAlias } from '../shared/markdown/resolveTarget'
-import { hasTwin, headingPlanner, renameHeading } from './renameHeading'
+import { hasTwin, headingPlanner, renameHeading, type RenamedHeading } from './renameHeading'
 
 const NOTE = '/v/Plan.md'
 const ref = (content: string, index: number): HeadingRef =>
   ({ index, source: textHeadings(content.replace(/\r\n?/g, '\n'))[index].source })
 const rename = (content: string, index: number, words: string, path = NOTE) =>
   renameHeading(path, content, ref(content, index), words)
+
+const changedBy = ({ before, after, from, to }: RenamedHeading, path = NOTE) =>
+  new Map([[path, { before, after, words: { from, to } }]])
 
 /** Rename a heading of Plan.md, then plan one note that links to it. */
 function links(note: string, index: number, words: string, content: string, options: {
@@ -17,7 +20,7 @@ function links(note: string, index: number, words: string, content: string, opti
 } = {}) {
   const { file = '/v/Other.md', paths = [], aliases = [] } = options
   const renamed = rename(note, index, words)
-  const planner = headingPlanner({ path: NOTE, renamed, paths: [NOTE, file, ...paths], aliases })
+  const planner = headingPlanner({ changed: changedBy(renamed), paths: [NOTE, file, ...paths], aliases })
   const { edit, broken, wrong } = planner.edit(file, file === NOTE ? renamed.content : content)
   return { after: edit?.after ?? content, links: edit?.links ?? 0, broken, wrong }
 }
@@ -109,18 +112,24 @@ describe('headingPlanner', () => {
   it('finds a note whose name YAML has to escape', () => {
     const target = '/v/Say "hi".md'
     const renamed = renameHeading(target, '# Old', { index: 0, source: 'Old' }, 'New')
-    const planner = headingPlanner({ path: target, renamed, paths: [target, '/v/Other.md'], aliases: [] })
+    const planner = headingPlanner({ changed: changedBy(renamed, target), paths: [target, '/v/Other.md'], aliases: [] })
     expect(planner.edit('/v/Other.md', '---\nup: "[[Say \\"hi\\"#Old]]"\n---\n').edit?.after)
       .toBe('---\nup: "[[Say \\"hi\\"#New]]"\n---\n')
   })
 
   it('never writes words into a bare YAML value that would end it', () => {
     const header = (line: string, words: string) => links('# Old\n', 0, words, `---\n${line}\n---\n`)
-    for (const words of ['Decisions: 2026', 'Decisions #2', 'Decisions:']) {
+    for (const words of ['Decisions: 2026', 'Decisions #2']) {
       expect(header('summary: See [[Plan#Old]]', words), words)
         .toMatchObject({ after: '---\nsummary: See [[Plan#Old]]\n---\n', links: 0, broken: 1 })
     }
     expect(header('summary: See [[Plan#Old]]', 'Then:now').after).toContain('See [[Plan#Then:now]]')
+    // These quotes are part of the text. Those are not, and a list has its own rules.
+    expect(header('summary: See "the [[Plan#Old]]"', 'Decisions: 2026')).toMatchObject({ links: 0, broken: 1 })
+    expect(header('up: [[Plan#Old]]', 'Decisions: 2026').after).toContain('up: [[Plan#Decisions: 2026]]')
+    expect(header('up: [[Plan#Old]]', 'Decisions #2')).toMatchObject({ links: 0, broken: 1 })
+    expect(header('all:\n  - See [[Plan#Old]]\n  - "[[Plan#Old]]"', 'Decisions: 2026'))
+      .toMatchObject({ after: '---\nall:\n  - See [[Plan#Old]]\n  - "[[Plan#Decisions: 2026]]"\n---\n', broken: 1 })
     expect(header('summary: "See [[Plan#Old]]"', 'Decisions: 2026').after).toContain('"See [[Plan#Decisions: 2026]]"')
     expect(links('# Old\n', 0, 'Decisions: 2026', 'See [[Plan#Old]]').after).toBe('See [[Plan#Decisions: 2026]]')
   })

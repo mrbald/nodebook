@@ -2,7 +2,8 @@ import * as fs from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createFolder, createNote, moveUnlessTaken, planHeading, planLinks, readVault, writeNew } from './vaultFiles'
+import { createFolder, createNote, moveUnlessTaken, planHeading, planLinks, readVault } from './vaultFiles'
+import { writeNew } from './diskWrite'
 
 const hook = vi.hoisted(() => ({ afterMkdir: null as (() => void) | null, diskFull: false, onFull: null as (() => void) | null }))
 vi.mock('fs', async (original) => {
@@ -171,6 +172,18 @@ describe('planning a rename', () => {
       [at('Alias.md'), '[[Ada]]']
     ])
   })
+
+  it('follows a heading that names the renamed note', async () => {
+    write('Plan.md', '# Plan\n')
+    write('Outline.md', '# See [[Plan]]\n')
+    write('Index.md', '[[Outline#See Plan]] [[Plan]]\n')
+    const plan = await planLinks(vault, at('Plan.md'), at('New.md'))
+    expect(plan.edits.map(({ path, before, after }) => [path.slice(vault.length + 1), before, after]).sort()).toEqual([
+      ['Index.md', '[[Outline#See Plan]] [[Plan]]\n', '[[Outline#See New]] [[New]]\n'],
+      ['Outline.md', '# See [[Plan]]\n', '# See [[New]]\n']
+    ])
+    expect(plan.broken).toBe(0)
+  })
 })
 
 describe('planHeading', () => {
@@ -213,5 +226,25 @@ describe('planHeading', () => {
     expect(plan.note.after).toBe('# New\n\n## See [[#New]]\n\n### Then [[#See #New]]\n')
     expect(plan.edits.map(({ after }) => after)).toEqual(['[[Plan#See #New]]\n'])
     expect(plan.broken).toBe(0)
+  })
+
+  it('follows such headings into other notes, and one after another', async () => {
+    write('Plan.md', '# Old\n')
+    write('Outline.md', '# See [[Plan#Old]]\n')
+    write('Index.md', '[[Outline#See Plan#Old]]\n')
+    const chain = (word: string): string => {
+      let text = `Plan#${word}`
+      return Array.from({ length: 9 }, (_, i) => {
+        const line = `# ${i} [[${text}]]\n`
+        text = `#${i} ${text}`
+        return line
+      }).join('\n')
+    }
+    write('Chain.md', chain('Old'))
+    const plan = await planHeading(vault, at('Plan.md'), read('Plan.md'), { index: 0, source: 'Old' }, 'New')
+    expect(Object.fromEntries(plan.edits.map(({ path, after }) => [path.slice(vault.length + 1), after]))).toEqual({
+      'Outline.md': '# See [[Plan#New]]\n', 'Index.md': '[[Outline#See Plan#New]]\n', 'Chain.md': chain('New')
+    })
+    expect([plan.broken, plan.wrong]).toEqual([0, 0])
   })
 })

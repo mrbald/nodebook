@@ -150,6 +150,11 @@ describe('writing the answer', () => {
     expect(header('note: "one', 'revisit: two"')).toBeNull()
     expect(header("note: 'it''s one", "revisit: two'")).toBeNull()
     expect(header('tags: [one,', 'revisit: 2026-01-01, two]')).toBeNull()
+    expect(header('title: &anchor "discuss', 'revisit: draft"')).toBeNull()
+    expect(header('title: !!str "discuss', 'revisit: draft"')).toBeNull()
+    expect(header('title: |', '  one', '  revisit: two')).toContain('  revisit: two\nrevisited: 2026-12-30\nrevisit: 2027-02-28\n')
+    // Not YAML, so nobody can say what a line in it means.
+    expect(header('title: a: b')).toBeNull()
     // The names of these keys hold a colon, or the open quote is in a list.
     expect(header('dc:title: "discuss', 'revisit: draft"')).toBeNull()
     expect(header('"dc:title": "discuss', 'revisit: draft"')).toBeNull()

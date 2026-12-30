@@ -22,9 +22,12 @@ export function TalkPanel({
   if (!status.enabled) {
     if (!setupOpen) {
       return (
-        <button className="talk-cta" onClick={() => setSetupOpen(true)}>
-          ✨ Search by meaning — set up AI <span className="talk-cta-note">(local &amp; private)</span>
-        </button>
+        <>
+          <button className="talk-cta" onClick={() => setSetupOpen(true)}>
+            ✨ Search by meaning — set up AI <span className="talk-cta-note">(local &amp; private)</span>
+          </button>
+          {talk.problem && <div className="talk-status" role="alert">{talk.problem}</div>}
+        </>
       )
     }
     return (

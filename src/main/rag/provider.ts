@@ -144,6 +144,13 @@ export type ProviderKind =
   | 'cli'
   | 'mcp'
 
+/** The key in the environment for this provider. Each goes only to the one it is
+ *  named for: Ollama needs none, and its address can be another computer. */
+export function environmentKey(kind: string): string | undefined {
+  if (kind === 'anthropic') return process.env.ANTHROPIC_API_KEY
+  return kind === 'openai-compat' ? process.env.OPENAI_API_KEY : undefined
+}
+
 export interface ProviderConfig {
   /** Enforce the approved HTTP destination and keep subscription CLIs in
    * text-only, tool-free sessions when sending vault passages. */

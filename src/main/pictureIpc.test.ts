@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -40,4 +40,5 @@ it('leaves a file that came or changed after the reader chose', async () => {
   writeFileSync(electron.path, 'theirs, longer')
   expect(() => call('picture:write', token, '<svg />')).toThrow('changed after you chose it')
   expect(readFileSync(electron.path, 'utf8')).toBe('theirs, longer')
+  expect(readdirSync(dir)).toEqual(['Map.svg'])
 })
