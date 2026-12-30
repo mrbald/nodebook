@@ -8,40 +8,33 @@ This page tracks open product and engineering work, in order. For features you c
 | --- | --- | --- |
 | **Capture** | New notes, books and documents, the whole vault, web research. | You must name a note and pick a folder before you can write. There is no page for today. |
 | **Connect** | `[[links]]` to notes and headings that follow a rename of the note, named relationships, properties and aliases from a note's header, notes marked as the same. | Renaming a heading breaks the links to it. |
-| **Find** | Search by word and by meaning, Ask with citations. | You cannot list the notes with `status:: active`. |
+| **Find** | Search by word, by meaning and by property, Ask with citations. | A search by property cannot be kept in a note. |
 | **Move around** | Quick open, Back and Forward, a list of headings, local map, vault map, themes. | The file tree does not follow the arrow keys. |
-| **Understand** | Themes, distilled notes, comparison notes. | You cannot get a readable hierarchy without writing it by hand. |
+| **Understand** | Themes, distilled notes, comparison notes, a suggested outline of a vault or a book. | Figures and table headings from a book import can appear among its topics. |
 | **Remember** | Nothing yet. | A note you do not open again is forgotten. |
-| **Present** | Reading view, PDF, maps on screen. | Reading view shows lists, tables and task boxes as raw Markdown. A map cannot leave the app as a picture. |
+| **Present** | Reading view, PDF, maps on screen. | A map cannot leave the app as a picture. |
 
-## 1. Generate a mind map
+## 1. Lists from properties
 
-Generate a mind map from a vault or a distilled book. A reader can name a central topic or let Nodebook suggest one. Each branch has a readable name and links to the notes behind it. Start with existing links and theme groups, and use local semantic matches when available. Keep cross-links visible when an idea belongs under more than one branch.
+The search box finds notes with `status:: active` or a given relationship. Next, keep a useful query in a note as a `list` code block that shows the notes as a table, with chosen properties as columns, and stays current. A rename must update links inside that block.
 
-*Done when* the reader can expand a preview, follow it to a source note and save it as an editable `.map.md` outline, on a book with several themes and on a vault with sparse links. Generating again keeps the reader's edits. [Current map views](docs/mindmap-mode.md) · [How Nodebook groups notes](docs/auto-mindmap.md)
-
-## 2. Lists from properties
-
-Find notes with `status:: active` or a given relationship by typing it in the search box, and show them as a table with chosen properties as columns. Keep a useful query in a note as a `list` code block, so the list stays current. A rename must update links inside that block.
-
-## 3. Remember
+## 2. Remember
 
 - **Today.** One command opens a page for today, so a thought can be written before it is filed.
 - **Revisit.** Bring back up to five older notes at a time: notes that are due first, then ones the reader wrote that many notes link to. *Still useful* doubles the time to the next visit, starting at 30 days. *Not any more* stops it. The answer is stored in the note's own header as `revisited:` and `revisit:` dates, so deleting `.nodebook/` loses nothing. No badges, counts or streaks.
 
-## 4. Show the result
+## 3. Show the result
 
-- Reading view renders lists, tables and task boxes.
 - Save a map as a picture (PNG or SVG).
 - Save a map with its focus, filters and placements, in a format that can restore them after notes change. [Maps and saved outlines](docs/mindmap-mode.md)
 
-## 5. Evidence from several sources
+## 4. Evidence from several sources
 
 - **Combine books.** Decide how to consolidate citations from matched notes in one file, keep familiar groups stable after an update, and show what changed before a reader accepts it. Test on a vault with several sources and record its size. [Knowledge across sources](docs/body-of-knowledge.md)
 - **Paths.** Show what must come first, as a separate view over the evidence. Test prerequisite direction, all-required and any-one groups, conditional steps and cycle detection without a window. Keep personal progress separate from sourced requirements. The first case is getting a first car driving licence in Great Britain: find the next step, follow it to the passage from the responsible authority, and see which alternatives remain open.
 - **Commands for plugins.** Distill and web research are the two built-in commands. Use them to decide which operations a plugin needs. [Commands](src/main/distill/commands.ts)
 
-## 6. First use and upkeep
+## 5. First use and upkeep
 
 - Introduce links, properties, backlinks and maps in a new vault.
 - Give Settings a form for common changes while keeping the TOML editor.

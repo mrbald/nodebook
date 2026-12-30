@@ -13,7 +13,7 @@ The maps and distillation are in v0.3.0. The screenshots show the development bu
 - **Note map.** Follow links around one note or across the vault. The map above shows Option Delta in Sheldon Natenberg’s *Option Volatility and Pricing*. With semantic search enabled, **Related** suggests connections on a note’s local map.
 - **Themes.** Browse groups in a vault or distilled book. The book below has 16 themes and 632 notes. Open a theme to see its notes or subthemes. Select a connection to see which notes link two themes.
 - **Layouts.** Force shows a network. Routed (ELK) puts directed links in layers. Tree, Radial, Groups and Blocks arrange the same notes in other ways.
-- **Outline.** Write nested bullets in a `.map.md` file to keep your own reading order as a collapsible tree. [Map guide](docs/mindmap-mode.md)
+- **Outline.** Keep your own reading order as a collapsible tree in a `.map.md` file. Write it as nested bullets, or let Nodebook suggest one from the links in a vault or a book. [Map guide](docs/mindmap-mode.md)
 
 ![Greeks and Spread Risk selected in the theme map, with representative notes and links to other themes.](docs/screenshots/natenberg-themes.png)
 
