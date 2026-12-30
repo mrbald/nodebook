@@ -49,6 +49,14 @@ describe('parseMap', () => {
     ])
   })
 
+  it('takes a first `#` heading above every item for the title, even one that says Edges', () => {
+    const map = parseMap('# Edges\n\n- [[A]]\n\n## Edges\n- [[A]] likes [[B]]\n')
+    expect(map).toMatchObject({ title: 'Edges', nodes: [{ target: 'A' }], edges: [{ source: 'A', target: 'B' }] })
+    for (const above of ['# Mine\n\n', '- [[A]]\n\n']) {
+      expect(parseMap(`${above}# Edges\n- [[A]] likes [[B]]\n`).edges).toHaveLength(1)
+    }
+  })
+
   it('does not treat outline bullets as edges, and ignores non-edge bullets under Edges', () => {
     const { nodes, edges } = parseMap('- [[A]]\n- [[B]]\n\n## Edges\n- not an edge line\n')
     expect(nodes).toHaveLength(2)

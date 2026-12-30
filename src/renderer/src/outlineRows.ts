@@ -16,18 +16,20 @@ export type OutlineTicks = ReadonlyMap<string, boolean>
 /** Whether a note can go under this one. */
 const hasPlace = (parent: OutlineEntry | null): boolean => !parent || !!parent.note.known || parent.ticked
 
-/** Every note of the tree, from top to bottom. A note is ticked only when it has a place. */
+/** Every note of the tree, from top to bottom. A note is ticked only when it has
+ *  a place. One listed later under a cleared note starts cleared as well. */
 export function outlineEntries(notes: OutlineNote[], ticks: OutlineTicks): OutlineEntry[] {
   const entries: OutlineEntry[] = []
-  const walk = (siblings: OutlineNote[], parent: OutlineEntry | null, level: number): void => {
+  const walk = (siblings: OutlineNote[], parent: OutlineEntry | null, level: number, cleared: boolean): void => {
     for (const note of siblings) {
-      const ticked = !note.known && (ticks.get(note.path) ?? note.ticked) && hasPlace(parent)
+      const chosen = ticks.get(note.path)
+      const ticked = !note.known && (chosen ?? (note.ticked && !cleared)) && hasPlace(parent)
       const entry = { note, parent, level, ticked }
       entries.push(entry)
-      walk(note.children, entry, level + 1)
+      walk(note.children, entry, level + 1, chosen === undefined ? cleared : !chosen)
     }
   }
-  walk(notes, null, 1)
+  walk(notes, null, 1, false)
   return entries
 }
 
@@ -42,7 +44,10 @@ export function toggleTick(entries: OutlineEntry[], entry: OutlineEntry): Outlin
   // does not bring back the notes that were cleared with it.
   const ticks = new Map(entries.filter(({ note }) => !note.known).map(({ note, ticked }) => [note.path, ticked]))
   if (entry.ticked) {
-    ticks.set(entry.note.path, false)
+    // A note the outline has gives a place to notes under it, so clear each one.
+    for (const each of entries) {
+      if (each === entry || above(each).includes(entry)) ticks.set(each.note.path, false)
+    }
     return ticks
   }
   for (const each of [entry, ...above(entry)]) {

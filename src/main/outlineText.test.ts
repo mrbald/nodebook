@@ -71,6 +71,17 @@ describe('adding notes to an outline', () => {
     expect(withoutAdded(before, text)).toBe(before)
   })
 
+  it('takes a first `#` heading above every item for the title, even one that says Edges', () => {
+    const { text } = addToOutline('', {
+      title: 'Edges', notes: [{ path: 'A', parent: null }], links: [], note: (target) => target, link: (path) => path
+    })
+    expect(text).toBe('# Edges\n\n- [[A]]\n')
+    expect(outlineTargets(text)).toEqual(['A'])
+    expect(outlineTargets('# Mine\n\n# Edges\n- [[A]] likes [[B]]\n')).toEqual([])
+    expect(outlineTargets('- [[A]]\n\n# Edges\n- [[A]] likes [[B]]\n')).toEqual(['A'])
+    expect(outlineTargets('## Edges\n- [[A]] likes [[B]]\n')).toEqual([])
+  })
+
   it('writes at most 20 relationships, only between notes that are there', () => {
     const notes = Array.from({ length: 30 }, (_, i): [string, null] => [`N${i}`, null])
     const links = notes.slice(1).map(([to]) => ({ from: 'N0', relation: 'supports', to }))

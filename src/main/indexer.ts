@@ -41,6 +41,13 @@ export interface RetrievedPassage extends Chunk {
   file: string
 }
 
+/** Suggest an outline from rows already read, for a book that is not merged. */
+export function suggestFromRows(
+  root: string, rows: GraphRows, outline: SuggestOptions, signal: AbortSignal
+): Promise<OutlineSuggestion | null> {
+  return runVaultThemes({ root, rows, outline }, signal)
+}
+
 async function runVaultThemes<Data>(work: VaultThemesWork, signal: AbortSignal): Promise<Data | null> {
   const { default: makeVaultThemesWorker } = await import('./vaultThemes.worker?nodeWorker')
   if (signal.aborted) return null

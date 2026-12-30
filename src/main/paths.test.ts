@@ -27,6 +27,10 @@ describe('reallyWithinRoot', () => {
       for (const path of ['people', 'people/new', 'dangling', '../outside']) {
         expect(reallyWithinRoot(vault, join(vault, path))).toBe(false)
       }
+      // The disk goes up from where the link leads, not from the vault.
+      expect(reallyWithinRoot(vault, `${vault}/people/../real`)).toBe(false)
+      expect(reallyWithinRoot(vault, `${vault}/people\\..\\real`)).toBe(false)
+      expect(reallyWithinRoot(vault, `${vault}/real/a..b`)).toBe(true)
     } finally {
       rmSync(work, { recursive: true, force: true })
     }

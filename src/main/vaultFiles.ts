@@ -1,7 +1,8 @@
-import { lstatSync, mkdirSync, promises as fs, readdirSync, renameSync, writeFileSync } from 'fs'
+import {
+  closeSync, fsyncSync, lstatSync, mkdirSync, openSync, promises as fs, readdirSync, renameSync, rmSync, writeFileSync
+} from 'fs'
 import { basename, dirname, join, resolve } from 'path'
 import { setImmediate as yieldToLoop } from 'timers/promises'
-import type { NoteAlias } from '../shared/markdown/resolveTarget'
 import { headerAliases } from './harvest'
 import { occupied, reallyWithinRoot, validName } from './paths'
 import { renamePlanner, type LinkEdit } from './renameLinks'
@@ -25,9 +26,24 @@ function unlessTaken(make: () => void): boolean {
   }
 }
 
-/** Write a new file, unless something already has the name. */
+/** Write a new file, unless something already has the name. A write that fails
+ *  part-way, as on a full disk, leaves nothing behind. */
 export function writeNew(path: string, content: string): boolean {
-  return unlessTaken(() => writeFileSync(path, content, { flag: 'wx', flush: true }))
+  return unlessTaken(() => {
+    const fd = openSync(path, 'wx')
+    let written = false
+    try {
+      writeFileSync(fd, content)
+      fsyncSync(fd)
+      written = true
+    } finally {
+      try {
+        closeSync(fd)
+      } finally {
+        if (!written) rmSync(path, { force: true })
+      }
+    }
+  })
 }
 
 /** Create a note, with any folders it needs. Null for a bad name or place, or
@@ -80,6 +96,27 @@ export async function notesAt(path: string): Promise<string[]> {
   return (await fs.stat(path)).isDirectory() ? markdownUnder(path) : [path]
 }
 
+export interface VaultText {
+  /** Every markdown file, whether it could be read or not. */
+  paths: string[]
+  contents: Map<string, string>
+  unread: string[]
+}
+
+/** The text of every markdown file on disk now. */
+export async function readVault(root: string): Promise<VaultText> {
+  const vault: VaultText = { paths: await markdownUnder(root), contents: new Map(), unread: [] }
+  for (const path of vault.paths) {
+    try {
+      vault.contents.set(path, await fs.readFile(path, 'utf8'))
+    } catch (err) {
+      console.error('[vault] Could not read', path, err)
+      vault.unread.push(path)
+    }
+  }
+  return vault
+}
+
 export interface LinkPlan {
   edits: LinkEdit[]
   broken: number
@@ -89,20 +126,9 @@ export interface LinkPlan {
 
 export async function planLinks(root: string, oldPath: string, newPath: string): Promise<LinkPlan> {
   const moves = new Map((await notesAt(oldPath)).map((path) => [path, newPath + path.slice(oldPath.length)]))
-  const paths = await markdownUnder(root)
-  const contents = new Map<string, string>()
-  const aliases: NoteAlias[] = []
-  const plan: LinkPlan = { edits: [], broken: 0, unread: [] }
-  for (const path of paths) {
-    try {
-      const content = await fs.readFile(path, 'utf8')
-      contents.set(path, content)
-      for (const alias of headerAliases(content)) aliases.push({ alias, path })
-    } catch (err) {
-      console.error('[rename] Could not read', path, err)
-      plan.unread.push(moves.get(path) ?? path)
-    }
-  }
+  const { paths, contents, unread } = await readVault(root)
+  const aliases = [...contents].flatMap(([path, content]) => headerAliases(content).map((alias) => ({ alias, path })))
+  const plan: LinkPlan = { edits: [], broken: 0, unread: unread.map((path) => moves.get(path) ?? path) }
   const planner = renamePlanner({ paths, moves, root, aliases })
   let seen = 0
   for (const [path, content] of contents) {

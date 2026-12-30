@@ -133,7 +133,7 @@ export interface OutlineNote {
   known?: true
   /** Only similar meaning joins it to the note above it, not a link. */
   similar?: true
-  /** Whether to tick it at first. Similar notes and notes under them are not. */
+  /** Whether to tick it at first. Similar notes and all notes under them are not. */
   ticked: boolean
   children: OutlineNote[]
   /** Children not listed. To list more, ask again with this path in `more`. */
@@ -182,7 +182,8 @@ export interface SaveOutlineRequest {
   file: { path: string; base: string } | { name: string; beside?: string }
   /** The ticked notes in tree order, each with the note above it in the tree. */
   notes: { path: string; parent: string | null }[]
-  /** The suggestion's links. Only those between notes in the outline are used. */
+  /** The suggestion's links. Only those the notes still have, between notes in
+   *  the outline, are used. */
   links: OutlineLink[]
 }
 
@@ -190,7 +191,8 @@ export type SaveOutlineResult =
   /** `skipped` are notes no link can name, or that are gone. */
   | { status: 'saved'; path: string; added: number; skipped: string[] }
   | { status: 'taken' }
-  | { status: 'changed' }
+  /** With `notes`, it is notes that changed and not the outline. */
+  | { status: 'changed'; notes?: true }
   | { status: 'refused'; reason: string }
 
 /** A real staged note, identified by its path within the selected run. */

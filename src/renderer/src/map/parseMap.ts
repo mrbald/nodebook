@@ -14,6 +14,7 @@ import { wikilinkHeading } from '@shared/markdown/wikilink'
  *
  * Indentation = containment (any consistent width; tabs count as two spaces).
  * The `## Edges` section holds triples, one per bullet: `[[source]] rel [[target]]`.
+ * A first `#` heading above every item is the title, even when it says Edges.
  *
  * Pure and DOM-free — golden-file tested. Line-based on purpose: an outline's
  * structure *is* its indentation, so a stack over indent widths is the right
@@ -86,8 +87,9 @@ export function parseMap(content: string): ParsedMap {
     const heading = HEADING.exec(line)
     if (heading) {
       const text = heading[2].trim()
-      if (title === null && heading[1].length === 1) title = stripWikilinks(text)
-      inEdges = /^edges$/i.test(text)
+      const first = title === null && heading[1].length === 1
+      if (first) title = stripWikilinks(text)
+      inEdges = /^edges$/i.test(text) && !(first && !nodes.length)
       stack.length = 0 // a new section resets the outline scope
       continue
     }

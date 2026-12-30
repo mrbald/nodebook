@@ -29,8 +29,12 @@ export function occupied(p: string): boolean {
  * True if `p`, which need not exist yet, lies inside `root` without passing
  * through a symbolic link. Such a link can lead out of the vault, and the
  * sidebar shows nothing behind one. `root` must be canonical.
+ *
+ * A path with `..` is refused. After a symbolic link the disk goes up from
+ * where the link leads, so tidying the path first would check another place.
  */
 export function reallyWithinRoot(root: string, p: string): boolean {
+  if (p.split(/[/\\]/).includes('..')) return false
   let existing = resolve(p)
   while (withinRoot(root, existing) && !occupied(existing)) existing = dirname(existing)
   try {

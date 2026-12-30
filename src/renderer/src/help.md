@@ -157,7 +157,7 @@ Suggest an outline arranges linked notes as a tree; tick the ones you want and N
 
 Choose **View → Suggest an Outline…** with a note open to start from that note. The same command is a button on the whole-vault map and in a book's map. A vault or a book starts from its themes. In an open outline map, choose **Suggest additions…** to see what it is missing.
 
-- Every linked note is ticked at first. A note marked **similar** has no link to the note above it, so it starts without a tick. Clear a note to leave it out with everything under it. Tick a note and the notes above it are ticked too.
+- Every note starts ticked, except those marked **similar** and all notes under them. A similar note has no link to the note above it. Clear a note to leave it out with everything under it. Tick a note and the notes above it are ticked too.
 - Select a note to read its first lines. **Open** closes the suggestion and shows the note. **Back** returns to where you were.
 - Pick another note under **Start from** to see a different tree. Your ticks start again.
 - With the tree focused, Up and Down move between notes. Right and Left open and close a branch. Space ticks a note. Enter on **more** lists more notes.

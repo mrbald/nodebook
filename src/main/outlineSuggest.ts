@@ -1,7 +1,7 @@
 import type { OutlineNote, OutlineSuggestion } from '../shared/types'
 import { MAX_THEMES } from './distill/themes'
 import type { GraphRows } from './graph'
-import { outlineTargets } from './outlineText'
+import { outlineTargets, PLAIN_LINK } from './outlineText'
 import { relateNotes, themeGroups } from './vaultThemes'
 
 const CHILDREN = 7
@@ -37,8 +37,9 @@ export function suggestOutline(
   const related = relateNotes(root, rows, vectors)
   const { eligible, notes, positions, documents, resolve, canon, links, edges } = related
   const at = (path: string): number | undefined => positions.get(canon(path))
-  const ofKind = (wanted: string): Set<number | undefined> =>
-    new Set(eligible.filter(({ kind }) => kind === wanted).map(({ path }) => at(path)))
+  // `same_as` can fold a theme into a converted document, which is never offered.
+  const ofKind = (wanted: string): Set<number | undefined> => new Set(
+    eligible.filter(({ path, kind }) => kind === wanted && !documents.has(canon(path))).map(({ path }) => at(path)))
   const [isTheme, isOwn] = [ofKind('theme'), ofKind('note')]
   const known = new Set((outline ? outlineTargets(outline.text) : []).flatMap((target) => {
     const { id, sharedAlias } = resolve(target, outline!.path)
@@ -160,7 +161,7 @@ export function suggestOutline(
         const parent = parents.get(note)
         const isKnown = known.has(note)
         const similar = parent !== undefined && !joins[note].get(parent)!.linked
-        const tick = isKnown || (ticked && !similar)
+        const tick = ticked && !similar
         if (!isKnown) listed.add(note)
         const beneath = (children.get(note) ?? [])
           .sort((a, b) => stronger(joins[note].get(a)!, joins[note].get(b)!) || byConnections(a, b))
@@ -192,7 +193,7 @@ export function suggestOutline(
     more: top.more,
     links: crossing.map(({ link, a, b }) => ({
       from: notes[link.from].path,
-      relation: link.relation || 'links to',
+      relation: link.relation || PLAIN_LINK,
       to: notes[link.from === a ? b : a].path
     })),
     centres: notes.map((_, note) => note).filter((note) => links[note].size)

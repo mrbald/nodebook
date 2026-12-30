@@ -37,17 +37,16 @@ import type {
   SaveOutlineResult,
   VaultListing
 } from '../shared/types'
-import { VaultIndex } from './indexer'
+import { suggestFromRows, VaultIndex } from './indexer'
 import { overlayGraph, noteName } from './graph'
 import { noteGist } from '../shared/markdown/noteGist'
 import { MD_EXT, scanVault } from './vaultListing'
 import { linkText } from './renameLinks'
 import { NOT_MERGED, readOutlineFile, saveOutline } from './outlineFile'
-import { suggestOutline } from './outlineSuggest'
 import { nextAnswer, readAnswer, textStamp, writeAnswer } from './revisit'
 import { isResearchPage } from './research/publish'
 import {
-  createFolder, createNote, markdownUnder, moveUnlessTaken, notesAt, planLinks, taken, type LinkPlan
+  createFolder, createNote, markdownUnder, moveUnlessTaken, notesAt, planLinks, readVault, taken, type LinkPlan
 } from './vaultFiles'
 import { noteVector, sameAsCandidatesYielding, type NoteVec } from './distill/sameAs'
 import { chunkMarkdown, embedText } from './rag/chunk'
@@ -954,18 +953,19 @@ function registerIpc(): void {
     if (!target || !distillRuns || root !== vaultRoot) return null
     const key = `outline:${e.sender.id}:${id}`
     vaultThemesAbort.get(key)?.abort()
-    if (runId !== undefined) {
-      const rows = distillRuns.rows(runId)
-      const start = centre ?? rows.files.find(({ kind }) => kind === 'document')?.path
-      const blocked = readMergeManifest(root, runId)?.complete
-        ? 'These notes are merged. Start from one of them in the vault to save an outline.' : NOT_MERGED
-      return { ...suggestOutline(runDir(root, runId), rows, new Map(), { centre: start, more }), base: '', blocked }
-    }
-    const { text, blocked } = outline === undefined ? { text: '', blocked: undefined } : readOutlineFile(root, outline)
-    const options = { centre, more, ...(outline === undefined ? {} : { outline: { path: outline, text } }) }
     const controller = new AbortController()
     vaultThemesAbort.set(key, controller)
     try {
+      if (runId !== undefined) {
+        const rows = distillRuns.rows(runId)
+        const start = centre ?? rows.files.find(({ kind }) => kind === 'document')?.path
+        const blocked = readMergeManifest(root, runId)?.complete
+          ? 'These notes are merged. Start from one of them in the vault to save an outline.' : NOT_MERGED
+        const found = await suggestFromRows(runDir(root, runId), rows, { centre: start, more }, controller.signal)
+        return found && target === index ? { ...found, base: '', blocked } : null
+      }
+      const { text, blocked } = outline === undefined ? { text: '', blocked: undefined } : readOutlineFile(root, outline)
+      const options = { centre, more, ...(outline === undefined ? {} : { outline: { path: outline, text } }) }
       const found = await target.suggestOutline(root, vaultThemeModel(), options, controller.signal)
       return found && target === index ? { ...found, base: text, ...(blocked ? { blocked } : {}) } : null
     } finally {
@@ -979,10 +979,13 @@ function registerIpc(): void {
   // Add the ticked notes to an outline, or make a new one with them.
   ipcMain.handle('index:saveOutline', async (_e, root: string, request: SaveOutlineRequest): Promise<SaveOutlineResult> => {
     const target = index
-    if (!target || root !== vaultRoot) return { status: 'refused', reason: 'That vault is no longer open.' }
-    const result = saveOutline(
-      { root, rows: target.graphRows(), resolve: target.linkResolver(), replace: atomicWrite }, request
-    )
+    const vault = target && root === vaultRoot ? await readVault(root) : null
+    if (!vault || target !== index) return { status: 'refused', reason: 'That vault is no longer open.' }
+    const result = saveOutline({ root, contents: vault.contents, paths: vault.paths, replace: atomicWrite }, request)
+    if (result.status === 'changed' && result.notes) {
+      // The next suggestion comes from the index, which can be a moment behind.
+      for (const { path } of request.notes) if (vault.contents.has(path)) await tryIndex(() => indexPath(path))
+    }
     if (result.status === 'saved' && result.added) {
       await tryIndex(() => indexPath(result.path))
       if ('name' in request.file) notifyVaultChanged()

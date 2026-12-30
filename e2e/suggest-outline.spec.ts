@@ -137,6 +137,28 @@ test('makes an outline from the open note, after a look at one of its notes', as
   expect(read('topics/Old machines.map.md')).toContain('- [[Computing]]\n  - [[Engine]]\n    - [[Punched card]]\n')
 })
 
+test('suggests again when a note became another one, and never swaps it without asking', async () => {
+  await launch({ ...COMPUTING, 'topics/Difference engine.md': '# Difference engine\n' })
+  await open('Computing')
+  await suggest()
+  await tickBox('Ada').click()
+  await expect(save()).toHaveText('Save outline (3 notes)')
+
+  write('topics/Engine.md', `${COMPUTING['topics/Engine.md']}\nsame_as:: [[Difference engine]]\n`)
+  await save().click()
+  await expect(dialog().getByRole('alert')).toHaveText(
+    'Some notes changed since this was suggested. This is a new suggestion with your ticks. Check it, then save the outline.')
+  expect(existsSync(join(vault, 'topics/Computing outline.map.md'))).toBe(false)
+  await expect(row('Difference engine')).toHaveAttribute('aria-checked', 'true')
+  await expect(row('Engine')).toHaveCount(0)
+  await expect(row('Ada')).toHaveAttribute('aria-checked', 'false')
+  await expect(save()).toHaveAttribute('aria-disabled', 'false')
+  await save().click()
+  await expect(activeNote()).toHaveText('Computing outline.map')
+  expect(read('topics/Computing outline.map.md')).toBe(
+    '# Computing outline\n\n- [[Computing]]\n  - [[Difference engine]]\n    - [[Punched card]]\n')
+})
+
 test('asks about unsaved text first, then reads what was saved', async () => {
   await launch(COMPUTING, '[editor]\nautosaveOnSwitch = false\n')
   await open('Harbour')
