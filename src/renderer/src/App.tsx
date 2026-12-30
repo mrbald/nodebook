@@ -975,15 +975,17 @@ export default function App() {
   const goForward = (): void => goHistory(forwardStep)
   useEffect(() => {
     if (navigating || !placeToShow.current) return
-    // Wait for the note's editor, which mounts with this update.
-    const frame = requestAnimationFrame(() => {
-      const next = placeToShow.current
+    // The note's editor mounts just before this effect. Waiting for a frame would let
+    // the reader type first, at the wrong place.
+    const next = placeToShow.current
+    if (next.path === shownPath) {
       placeToShow.current = null
-      // Another note may have opened meanwhile.
-      if (next?.path !== shownPath) return
       showNotePlace(next.place, next.focus)
       next.then?.()
-    })
+      return
+    }
+    // The note may still be on its way. If another one opened instead, forget the place.
+    const frame = requestAnimationFrame(() => { placeToShow.current = null })
     return () => cancelAnimationFrame(frame)
   }, [navigating, noteEpoch, shownPath])
   useLayoutEffect(() => {
