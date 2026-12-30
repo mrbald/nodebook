@@ -1,6 +1,6 @@
 import { parseFigurePath } from '@shared/figures'
 import { figureUrl } from '@shared/figureUrl'
-import { RangeSetBuilder, type EditorState, type Extension } from '@codemirror/state'
+import type { EditorState, Extension, Range } from '@codemirror/state'
 import {
   Decoration,
   type DecorationSet,
@@ -11,6 +11,8 @@ import {
 } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
 import type { SyntaxNode } from '@lezer/common'
+import { listSpans, MarkerWidget } from './lists'
+import { tablePreview, touches } from './tables'
 
 /**
  * Obsidian-style live preview in source mode, driven by the markdown syntax
@@ -42,30 +44,31 @@ export type SpanKind =
   | 'code'
   | 'codeblock'
   | 'heading'
+  | 'listline'
+  | 'marker'
+  | 'markersource'
 
 export interface DecoSpan {
   from: number
   to: number
   kind: SpanKind
-  /** Wikilink target ('pill') or external URL ('link'). */
+  /** Wikilink target ('pill'), external URL ('link') or the text of a task ('marker'). */
   target?: string
-  /** Display text for a 'link'. */
+  /** Display text for a 'link', or the bullet or number of a 'marker'. */
   label?: string
   /** Heading level 1-6 ('heading'). */
   level?: number
+  /** How far the text of a list item is from the left ('listline'), or the width
+   *  of its marks ('marker', 'markersource'), in multiples of the font size. */
+  width?: number
+  /** The state of a task box ('marker'). */
+  checked?: boolean
 }
 
 const INNER_KIND: Record<string, SpanKind> = {
   StrongEmphasis: 'bold',
   Emphasis: 'italic',
   InlineCode: 'code'
-}
-
-function selectionTouches(state: EditorState, from: number, to: number): boolean {
-  for (const r of state.selection.ranges) {
-    if (r.from <= to && r.to >= from) return true
-  }
-  return false
 }
 
 /** Hide the leading/trailing marker children, style the content between them. */
@@ -75,7 +78,7 @@ function collectWrapped(
   out: DecoSpan[],
   reveal: boolean
 ): void {
-  if (reveal && selectionTouches(state, node.from, node.to)) return
+  if (reveal && touches(state, node.from, node.to)) return
   const marks: Array<[number, number]> = []
   for (let c = node.firstChild; c; c = c.nextSibling) {
     if (c.name.endsWith('Mark')) marks.push([c.from, c.to])
@@ -149,7 +152,7 @@ export function computeSpans(
         const name = ref.name
 
         if (name === 'Wikilink') {
-          if (reveal && selectionTouches(state, ref.from, ref.to)) return false
+          if (reveal && touches(state, ref.from, ref.to)) return false
           out.push({
             from: ref.from,
             to: ref.to,
@@ -159,9 +162,16 @@ export function computeSpans(
           return false
         }
 
+        // An open table shows its text as code, so that its columns line up.
+        if (name === 'Table' && reveal &&
+          touches(state, state.doc.lineAt(ref.from).from, state.doc.lineAt(ref.to).to)) {
+          out.push({ from: ref.from, to: ref.to, kind: 'codeblock' })
+          return false
+        }
+
         const image = name === 'Image' ? ref.node : name === 'Link' ? ref.node.getChild('Image') : null
         if (image) {
-          if (reveal && selectionTouches(state, ref.from, ref.to)) return false
+          if (reveal && touches(state, ref.from, ref.to)) return false
           const info = linkInfo(state, image)
           const figure = info && parseFigurePath(info.url)
           if (info && figure) {
@@ -171,7 +181,7 @@ export function computeSpans(
           if (name === 'Image') return false
         }
         if (name === 'Link' || name === 'Autolink' || name === 'URL') {
-          if (reveal && selectionTouches(state, ref.from, ref.to)) return false
+          if (reveal && touches(state, ref.from, ref.to)) return false
           const info = linkInfo(state, ref.node)
           if (info) out.push({ from: ref.from, to: ref.to, kind: 'link', target: info.url, label: info.label })
           return false
@@ -225,7 +235,9 @@ export function computeSpans(
     kept.push(s)
     lastTo = s.to
   }
-  return kept
+  // Marks at the start of a line can sit inside another span, such as code in a list.
+  return [...kept, ...listSpans(state, ranges, (from, to) => reveal && touches(state, from, to))]
+    .sort((a, b) => a.from - b.from || a.to - b.to)
 }
 
 // --- span -> decoration mapping (the only DOM-aware part) ------------------
@@ -294,6 +306,17 @@ export interface EditorFigures {
   open: (id: string, label: string, occurrence: number) => void
 }
 
+/** How many times a picture is placed in the note before `end`. */
+function figuresBefore(state: EditorState, id: string, end: number): number {
+  let count = 0
+  syntaxTree(state).iterate({ to: end, enter: (node) => {
+    if (node.from >= end || node.name !== 'Image') return
+    const info = linkInfo(state, node.node)
+    if (info && parseFigurePath(info.url)?.id === id) count++
+  } })
+  return count
+}
+
 class FigureWidget extends WidgetType {
   constructor(readonly id: string, readonly label: string, readonly scope: EditorFigures, readonly from: number) { super() }
   eq(other: FigureWidget): boolean {
@@ -311,13 +334,7 @@ class FigureWidget extends WidgetType {
     image.src = figureUrl(this.scope.path, this.id)
     button.append(image)
     button.addEventListener('click', () => {
-      let occurrence = 0
-      syntaxTree(view.state).iterate({ to: this.from, enter: (node) => {
-        if (node.from >= this.from || node.name !== 'Image') return
-        const info = linkInfo(view.state, node.node)
-        if (info && parseFigurePath(info.url)?.id === this.id) occurrence++
-      } })
-      this.scope.open(this.id, this.label, occurrence)
+      this.scope.open(this.id, this.label, figuresBefore(view.state, this.id, this.from))
     })
     return button
   }
@@ -336,6 +353,7 @@ function headingMark(level: number): Decoration {
 
 function spanToDecoration(
   s: DecoSpan,
+  reveal: boolean,
   onOpen?: OpenLink,
   onOpenUrl?: OpenUrl,
   linkExists?: (target: string) => boolean,
@@ -365,10 +383,18 @@ function spanToDecoration(
       return MARK_CODEBLOCK
     case 'heading':
       return headingMark(s.level ?? 1)
+    case 'listline':
+      return Decoration.line({ class: 'cm-list-line', attributes: { style: `--list-indent: ${s.width}` } })
+    case 'marker': {
+      const widget = new MarkerWidget(s.label ?? '', s.width ?? 0, s.checked, s.target ?? '', reveal)
+      return s.from < s.to ? Decoration.replace({ widget }) : Decoration.widget({ widget, side: -1 })
+    }
+    case 'markersource':
+      return Decoration.mark({ class: 'cm-list-source', attributes: { style: `--list-width: ${s.width}` } })
   }
 }
 
-const ATOMIC: ReadonlySet<SpanKind> = new Set<SpanKind>(['pill', 'link', 'figure', 'hide'])
+const ATOMIC: ReadonlySet<SpanKind> = new Set<SpanKind>(['pill', 'link', 'figure', 'hide', 'marker'])
 
 interface Built {
   decorations: DecorationSet
@@ -384,15 +410,16 @@ function build(
   figures?: EditorFigures
 ): Built {
   const spans = computeSpans(view.state, view.visibleRanges, reveal)
-  const decoBuilder = new RangeSetBuilder<Decoration>()
-  const atomicBuilder = new RangeSetBuilder<Decoration>()
+  const decorations: Range<Decoration>[] = []
+  const atomic: Range<Decoration>[] = []
   for (const s of spans) {
-    const deco = spanToDecoration(s, onOpen, onOpenUrl, linkExists, figures)
+    const deco = spanToDecoration(s, reveal, onOpen, onOpenUrl, linkExists, figures)
     if (!deco) continue
-    decoBuilder.add(s.from, s.to, deco)
-    if (ATOMIC.has(s.kind)) atomicBuilder.add(s.from, s.to, deco)
+    const range = deco.range(s.from, s.to)
+    decorations.push(range)
+    if (ATOMIC.has(s.kind) && s.from < s.to) atomic.push(range)
   }
-  return { decorations: decoBuilder.finish(), atomic: atomicBuilder.finish() }
+  return { decorations: Decoration.set(decorations, true), atomic: Decoration.set(atomic, true) }
 }
 
 /**
@@ -407,7 +434,7 @@ export function livePreview(
   linkExists?: (target: string) => boolean,
   figures?: EditorFigures
 ): Extension {
-  return ViewPlugin.fromClass(
+  const inline = ViewPlugin.fromClass(
     class {
       decorations: DecorationSet
       atomic: DecorationSet
@@ -438,4 +465,18 @@ export function livePreview(
         EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atomic ?? Decoration.none)
     }
   )
+
+  return [inline, tablePreview({
+    live: reveal,
+    openLink: onOpen,
+    openUrl: onOpenUrl,
+    linkExists,
+    figures: figures && {
+      path: figures.path,
+      open: (id, label, before, frame) => {
+        const view = EditorView.findFromDOM(frame)
+        if (view) figures.open(id, label, before + figuresBefore(view.state, id, view.posAtDOM(frame)))
+      }
+    }
+  })]
 }

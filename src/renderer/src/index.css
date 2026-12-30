@@ -801,6 +801,7 @@ body {
   padding: 16px 8px;
 }
 .cm-host .cm-content {
+  min-width: 0; /* a wide table must not widen the note */
   max-width: 760px;
 }
 
@@ -817,6 +818,64 @@ body {
 }
 
 /* --- Live-preview decorations ------------------------------------------- */
+
+/* A list line hangs from the end of its bullet or number. Widths use the
+   editor's own font size, because code in a list is set smaller. */
+.cm-host .cm-line.cm-list-line {
+  --list-hang: calc(var(--list-indent) * var(--editor-font-size, 15px));
+  padding-left: calc(6px + var(--list-hang));
+  text-indent: calc(-1 * var(--list-hang));
+}
+.cm-list-mark,
+.cm-list-source {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: calc(var(--list-width) * var(--editor-font-size, 15px));
+  text-indent: 0;
+  white-space: pre;
+}
+.cm-list-mark {
+  padding-right: 0.5em;
+  text-align: right;
+  color: var(--muted);
+}
+.cm-list-mark input,
+.task-item > input,
+.task-item > p > input {
+  margin: 0;
+  vertical-align: -0.1em;
+  accent-color: var(--accent);
+}
+.cm-list-mark .is-after-number {
+  margin-left: 0.6em;
+}
+.cm-list-line .cm-source-figure {
+  text-indent: 0;
+}
+
+/* A wide table scrolls inside its frame. CodeMirror measures the frame without
+   its vertical margins, so the space around it is padding. */
+.cm-table {
+  --list-hang: calc(var(--list-indent, 0) * var(--editor-font-size, 15px));
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: calc(100% - var(--list-hang));
+  margin-left: var(--list-hang);
+  padding: 8px 6px;
+  overflow-x: auto;
+  white-space: normal;
+  word-break: normal; /* the editor would break words to avoid scrolling */
+  overflow-wrap: break-word;
+}
+.cm-mode-live .cm-table :is(th, td) {
+  cursor: text;
+}
+.cm-table tr.is-selected > * {
+  background: var(--accent-bg);
+}
+.cm-table a.cm-md-link {
+  text-decoration: underline dotted;
+}
 
 .cm-wikilink {
   color: var(--accent);
@@ -2208,6 +2267,19 @@ body {
 
 .md-rendered li {
   margin: 2px 0;
+}
+
+.md-rendered ul > .task-item {
+  list-style: none;
+}
+
+.md-rendered .task-item > input,
+.md-rendered .task-item > p > input {
+  margin-right: 0.5em;
+}
+.md-rendered ul > .task-item > input,
+.md-rendered ul > .task-item > p > input {
+  margin-left: -1.35em;
 }
 
 .md-rendered a {
