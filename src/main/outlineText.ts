@@ -5,7 +5,8 @@ import type { OutlineLink } from '../shared/types'
 /**
  * Reading a `.map.md` outline by line, and adding notes to one. Pure. The rules
  * are those of the map view's `parseMap`: indentation is containment, a tab is
- * two spaces, a heading starts again, and `## Edges` holds relationships.
+ * two spaces, a heading starts again, and `## Edges` holds relationships. A first
+ * `#` heading above every item is the title, whatever it says.
  *
  * Adding only ever inserts lines, so everything the reader wrote stays exactly
  * as it is.
@@ -13,7 +14,9 @@ import type { OutlineLink } from '../shared/types'
 
 const MAX_LINKS = 20
 const MORE = 'More'
-const HEADING = /^#{1,6}\s+(.*)$/
+/** How a relationship without a name of its own reads. */
+export const PLAIN_LINK = 'links to'
+const HEADING = /^(#{1,6})\s+(.*)$/
 const BULLET = /^(\s*)([-*+])\s+(.*)$/
 
 interface Bullet {
@@ -48,6 +51,7 @@ function readOutline(content: string): Outline {
   }
   const header = headerLength(content)
   let open: Bullet[] = []
+  let titled = false
   let inEdges = false
   let attached = false // whether text here still belongs to the last bullet
   for (let start = 0, line = 0; start < content.length; line++) {
@@ -63,7 +67,9 @@ function readOutline(content: string): Outline {
     if (heading) {
       open = []
       attached = false
-      inEdges = /^edges$/i.test(heading[1].trim())
+      const first: boolean = heading[1].length === 1 && !titled
+      titled ||= first
+      inEdges = /^edges$/i.test(heading[2].trim()) && !(first && !outline.bullets.length)
       if (inEdges && outline.edgesHeading === null) {
         outline.edgesHeading = line
         outline.lastEdge = line

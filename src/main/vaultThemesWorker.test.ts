@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import type { VaultThemesData } from '../shared/types'
-import { VaultIndex } from './indexer'
+import { suggestFromRows, VaultIndex } from './indexer'
 
 const makeWorker = vi.hoisted(() => vi.fn())
 vi.mock('./vaultThemes.worker?nodeWorker', () => ({ default: makeWorker }))
@@ -82,4 +82,17 @@ it('stops an outline suggestion that is no longer wanted', async () => {
     index.close()
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+it('suggests from the rows of a book off the main thread, and stops when asked', async () => {
+  const worker = new HeldWorker()
+  makeWorker.mockReset().mockReturnValue(worker)
+  const controller = new AbortController()
+  const rows = { files: [], triples: [] }
+  const pending = suggestFromRows('/run', rows, { more: ['a'] }, controller.signal)
+  await vi.waitFor(() => expect(makeWorker).toHaveBeenCalledOnce())
+  expect(makeWorker.mock.calls[0][0].workerData).toEqual({ root: '/run', rows, outline: { more: ['a'] } })
+  controller.abort()
+  await expect(pending).resolves.toBeNull()
+  expect(worker.terminate).toHaveBeenCalledOnce()
 })

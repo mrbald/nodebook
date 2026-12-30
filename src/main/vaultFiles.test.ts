@@ -2,9 +2,9 @@ import * as fs from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createFolder, createNote, moveUnlessTaken, planLinks } from './vaultFiles'
+import { createFolder, createNote, moveUnlessTaken, planLinks, writeNew } from './vaultFiles'
 
-const hook = vi.hoisted(() => ({ afterMkdir: null as (() => void) | null }))
+const hook = vi.hoisted(() => ({ afterMkdir: null as (() => void) | null, diskFull: false }))
 vi.mock('fs', async (original) => {
   const real = await original<typeof import('fs')>()
   return {
@@ -13,6 +13,11 @@ vi.mock('fs', async (original) => {
       const made = real.mkdirSync(...args)
       hook.afterMkdir?.()
       return made
+    },
+    writeFileSync: (...[file, content, options]: Parameters<typeof real.writeFileSync>) => {
+      if (!hook.diskFull) return real.writeFileSync(file, content, options)
+      real.writeFileSync(file, String(content).slice(0, 3), options)
+      throw Object.assign(new Error('No space left.'), { code: 'ENOSPC' })
     }
   }
 })
@@ -26,6 +31,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   hook.afterMkdir = null
+  hook.diskFull = false
   fs.rmSync(work, { recursive: true, force: true })
 })
 
@@ -47,6 +53,17 @@ describe('creating', () => {
     hook.afterMkdir = () => fs.writeFileSync(at('people/Ada.md'), 'theirs')
     expect(createNote(vault, at('people'), 'Ada')).toBeNull()
     expect(read('people/Ada.md')).toBe('theirs')
+  })
+
+  it('leaves nothing behind when a write fails part-way', () => {
+    write('Theirs.md', 'theirs')
+    hook.diskFull = true
+    expect(() => writeNew(at('Plan.map.md'), 'a long outline')).toThrow('No space left.')
+    expect(writeNew(at('Theirs.md'), 'mine')).toBe(false)
+    hook.diskFull = false
+    expect(read('Theirs.md')).toBe('theirs')
+    expect(writeNew(at('Plan.map.md'), 'a long outline')).toBe(true)
+    expect(read('Plan.map.md')).toBe('a long outline')
   })
 
   it('makes nothing behind a symbolic link', () => {

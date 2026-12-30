@@ -176,7 +176,7 @@ export function OutlineDialog({ vault, start, files, aliases, onOpen, onSaved, o
       if (!onScreen.current) return
       if (result.status === 'saved') onSaved(result)
       else if (result.status === 'changed') {
-        setProblem('The outline changed since this was suggested. This is a new suggestion with your ticks. Check it, then add the notes.')
+        setProblem(`${result.notes ? 'Some notes' : 'The outline'} changed since this was suggested. This is a new suggestion with your ticks. Check it, then ${outline ? 'add the notes' : 'save the outline'}.`)
         setQuestion((asked) => ({ ...asked }))
       } else {
         setProblem(result.status === 'taken' ? 'There is already an outline with this name.' : result.reason)

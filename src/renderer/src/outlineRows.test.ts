@@ -49,6 +49,21 @@ describe('outline ticks', () => {
     expect(after(known, 'x', 'y')).toEqual(['x', 'y'])
   })
 
+  it('clears notes under one the outline has too, and ticks one of them by itself', () => {
+    const tree = [note('a', [note('k', [note('y', [note('z')])], { known: true, ticked: false }), note('b')])]
+    expect(after(tree, 'a')).toEqual([])
+    expect(after(tree, 'a', 'y')).toEqual(['y'])
+    expect(after(tree, 'a', 'z')).toEqual(['y', 'z'])
+  })
+
+  it('starts a note cleared when it is listed later under a cleared one', () => {
+    const outline = (...below: OutlineNote[]): OutlineNote[] => [note('a', [note('known', below, { known: true })])]
+    const entries = outlineEntries(outline(note('x')), none)
+    const ticks = toggleTick(entries, entries[0])
+    expect(tickedNotes(outlineEntries(outline(note('x'), note('later')), ticks))).toEqual([])
+    expect(tickedNotes(outlineEntries(outline(note('x'), note('later')), none)).map(({ path }) => path)).toEqual(['a', 'x', 'later'])
+  })
+
   it('keeps the ticks that still apply when the tree changes', () => {
     const entries = outlineEntries(tree, none)
     const ticks = toggleTick(entries, entries.find(({ note }) => note.path === 'e')!)

@@ -115,6 +115,28 @@ describe('suggesting an outline', () => {
     expect(draw(notes)).toContain('Theme 8(Idea 8)')
   })
 
+  it('never offers a converted document, even one that a theme is the same as', () => {
+    const content = {
+      Book: '---\nkind: document\n---\n',
+      Trade: '---\nkind: document\n---\n',
+      'Trade theme': '---\nkind: theme\n---\nsource:: [[Book]]\nsame_as:: [[Trade]]',
+      Dues: 'source:: [[Book]]\npart_of:: [[Trade theme]]\n\n[[Harbour]]',
+      Harbour: 'x'
+    }
+    expect(draw(suggest(content).notes)).toBe('Dues(Harbour)')
+    expect(draw(suggest(content, { centre: at('Book') }).notes)).toBe('Dues(Harbour)')
+  })
+
+  it('leaves notes under a similar note unticked, also below one the outline has', () => {
+    const { notes: [centre] } = suggest(
+      { Centre: '[[Linked]]', Linked: 'x', Alike: '[[Known]]', Known: '[[New]]', New: 'y', Other: 'z' },
+      { centre: at('Centre'), outline: outline('- [[Known]]'), more: [at('Known')] },
+      [['Centre', [1, 0, 0]], ['Alike', [1, 0, 0]], ['Linked', [0, 1, 0]], ['Other', [0, 0, 1]], ['New', [0, -1, 0]]]
+    )
+    expect(draw([centre])).toBe('Centre(Linked ~Alike(=Known(New)))')
+    expect(centre.children[1].children[0].children[0].ticked).toBe(false)
+  })
+
   it('offers a start for each linked cluster when a vault has few links', () => {
     expect(draw(suggest({ A: '[[B]]', B: 'x', C: '[[D]]', D: 'y', Alone: 'z' }).notes)).toBe('A(B) C(D)')
   })
