@@ -19,9 +19,12 @@ The whole-vault map starts with a limited set ranked by the number of connection
 | Choose a layout | Nodebook remembers the choice across note maps and restarts. **Force** is the initial layout. **Routed (ELK)** shows directed connections in layers. The standalone theme overview has its own arrangement. |
 | Choose **+ name** on an outgoing plain link in an editable vault note | Writes a typed field such as `cites:: [[Field notes]]` into the source note. Reindexing updates the map. Staged notes are read-only. |
 | Choose **Suggest an outline…** | Shows linked notes as a tree. The notes you tick go into a new `.map.md` file, or into the outline you have open. Nothing you wrote in it changes. |
+| Choose **Save picture…** | Saves the whole map as you arranged it, in an SVG or PNG file. This works on note maps, book maps and theme overviews. The notes do not change. |
 | Write a file ending in `.map.md` | Keeps your own outline and any explicitly listed edges in a Markdown file. Open it in Nodebook to browse the collapsible outline, or switch to Code to edit it. |
 
-There is no **Save view** command for capturing filters, placements and focus. To keep a particular reading order, start from a suggested outline, or write one in a note and rename it to end in `.map.md`, for example `Fieldwork.map.md`. Choose **View → Code** below it to edit it.
+An SVG file stays sharp at any size, and its titles stay text. A PNG file is drawn at twice the size of the map. A very large map gets a smaller PNG, and Nodebook tells you when that happens. The picture uses the theme you have on, keeps hidden notes out, and leaves out some titles where they would cover each other. Its description says how many. In an SVG opened in a browser, point to a dot to read its title. A large **Routed (ELK)** map is drawn as dots, unless you have zoomed in far enough to see its cards. [How a map becomes a picture](../src/renderer/src/graph/noteMapPicture.ts)
+
+A picture is a copy to share. It does not open as a map again, and there is no **Save view** command for capturing filters, placements and focus. To keep a particular reading order, start from a suggested outline, or write one in a note and rename it to end in `.map.md`, for example `Fieldwork.map.md`. Choose **View → Code** below it to edit it.
 
 ```markdown
 # Fieldwork

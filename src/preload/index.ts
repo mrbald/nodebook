@@ -29,6 +29,7 @@ import type {
   Outbound,
   OutlinePreview,
   OutlineRequest,
+  PictureTarget,
   RenamePlan,
   RenameResult,
   RevisitNote,
@@ -194,6 +195,10 @@ const api = {
   defaultSettings: (): Promise<string> => ipcRenderer.invoke('settings:defaults'),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('shell:openExternal', url),
   exportPdf: (name: string): Promise<boolean> => ipcRenderer.invoke('pdf:export', name),
+  /** Ask where to save a map's picture. The path stays in the main process. */
+  choosePicture: (name: string): Promise<PictureTarget | null> => ipcRenderer.invoke('picture:choose', name),
+  writePicture: (token: string, data: string | Uint8Array): Promise<void> =>
+    ipcRenderer.invoke('picture:write', token, data),
   /** Subscribe to vault file/dir changes; returns an unsubscribe function. */
   onVaultChanged: (cb: () => void): (() => void) => {
     const listener = (): void => cb()

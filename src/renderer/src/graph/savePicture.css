@@ -1,0 +1,33 @@
+.save-picture {
+  position: relative;
+}
+
+.save-picture > div {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 8px);
+  right: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: min(320px, 60vw);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.save-picture > div > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.graph-scope-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-left: auto;
+}

@@ -18,6 +18,10 @@ import { radialLayout } from './radialLayout'
 import { groupsLayout } from './groupsLayout'
 import { blocksLayout } from './blocksLayout'
 import { VaultThemes } from './VaultThemes'
+import { SavePicture } from './SavePicture'
+import { drawNoteMap } from './noteMapPicture'
+import { colorReader, mapColors } from './pictureDom'
+import type { Picture } from './picture'
 import { StatusSelect } from '../StatusSelect'
 import { pageRank, community } from './structure'
 import './edgeNavigation.css'
@@ -1049,6 +1053,46 @@ export function GraphView({
     }
   }
 
+  const mapName = runId ? scopeLabel || 'Book' : global ? 'Whole vault' : focusName || 'Note'
+  /** The whole map as it is arranged now. Selecting a note is part of it; pointing at one is not. */
+  const drawMap = (): Picture => {
+    const read = colorReader()
+    const placed = new Map(positioned.map(({ node, point }) => [node.id, { node, point }]))
+    return drawNoteMap({
+      title: `${mapName} map`,
+      nodes: (titleMetrics?.titles ?? []).flatMap(({ id }) => {
+        const entry = placed.get(id)
+        return entry ? [{
+          name: entry.node.label,
+          point: entry.point,
+          radius: glyphRadius(entry.node),
+          fill: read(nodeFill(entry.node) ?? 'var(--accent-bg)'),
+          theme: entry.node.kind === 'theme',
+          ghost: entry.node.ghost,
+          focus: entry.node.focus,
+          pinned: pinned.has(id),
+          card: routed ? labels.get(id) : undefined
+        }] : []
+      }),
+      links: drawnEdges.map(({ edge, geometry }) => {
+        const overlay = edge.relation === RELATED || edge.relation === SAME_NAME
+        const lit = !!selectedId && (edge.source === selectedId || edge.target === selectedId)
+        return {
+          geometry,
+          color: read((lit && colors.get(edge.relation)) || 'var(--muted)'),
+          emphasis: lit ? 'lit' : selectedId ? 'faded' : undefined,
+          arrow: !overlay && (lit || !selectedId),
+          dash: edge.relation === RELATED ? '4 3' : edge.relation === SAME_NAME ? '2 4' : undefined
+        }
+      }),
+      cardScale: routingScale,
+      cardsInView: !!routed && labelVisible,
+      colors: mapColors(read),
+      measure: titleMetrics?.measure ?? (() => 0),
+      hiddenCount: cappedTotal === null ? 0 : cappedTotal - nodeCount
+    })
+  }
+
   const footer = (
     <span className="graph-toolbar-right">
       {statusSlot}
@@ -1060,17 +1104,18 @@ export function GraphView({
     <>
     <div className="graph-view" hidden={showVaultThemes} onKeyDown={onMapKeyDown}>
       <div className="graph-main">
-        {(!runId || cappedTotal !== null) && (
-          <div className="graph-scope" aria-label={scopeLabel}>
-            {!runId && <strong>{global ? 'Whole vault' : focusName || 'Note map'}</strong>}
-            {cappedTotal !== null && (
-              <span>Showing {nodeCount.toLocaleString()} of {cappedTotal.toLocaleString()} nodes</span>
-            )}
-            {/* Not in the toolbar, which is full: one more control there moves the map when a note is selected. */}
+        <div className="graph-scope" aria-label={scopeLabel}>
+          {!runId && <strong>{global ? 'Whole vault' : focusName || 'Note map'}</strong>}
+          {cappedTotal !== null && (
+            <span>Showing {nodeCount.toLocaleString()} of {cappedTotal.toLocaleString()} nodes</span>
+          )}
+          {/* Not in the toolbar, which is full: one more control there moves the map when a note is selected. */}
+          <span className="graph-scope-actions">
             {onSuggestOutline && <button className="graph-ctl suggest-outline" type="button"
               onClick={() => onSuggestOutline(global ? undefined : focusPath ?? undefined)}>Suggest an outline…</button>}
-          </div>
-        )}
+            <SavePicture name={`${mapName} map`} draw={drawMap} disabled={!hasCanvas} />
+          </span>
+        </div>
         {visible && layout && visible.nodes.length > 0 ? (
           <div className="graph-canvas-host" ref={canvasRef}
             onPointerLeave={() => { if (!choosingEdge) setEdgePreview(null) }}>
