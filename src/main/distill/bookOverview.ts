@@ -12,6 +12,7 @@ import {
   DEFAULT_GRAPH_CAP,
   SAME_AS,
   graphSlice,
+  noteAliases,
   noteName,
   resolveGraph,
   type GraphRows,
@@ -231,7 +232,7 @@ export function projectBook({ files, triples }: GraphRows, readText?: ReadIndexe
   // An uncertain alias must not move a note (or its links) into another theme.
   let bookTriples = triples
   if (triples.some((t) => t.relation === SAME_AS)) {
-    const target = targetResolver(files.map((f) => f.path))
+    const target = targetResolver(files.map((f) => f.path), noteAliases(files))
     bookTriples = triples.filter((t) => t.relation !== SAME_AS || !target(t.object, t.source_file).ambiguous)
   }
   const graph = resolveGraph(files, bookTriples)

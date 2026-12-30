@@ -77,6 +77,7 @@ describe('vault distillation commands in Node', () => {
       makeChat,
       makeEmbedder,
       vaultTriples: () => [],
+      vaultAliases: () => [],
       publishRun: (_root, ...args) => store.create(...args),
       onProgress: (runId, event) => progress(runId, event)
     })

@@ -1,0 +1,123 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import Database from 'better-sqlite3'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { VaultIndex } from './indexer'
+
+let root: string
+let dbPath: string
+let index: VaultIndex | undefined
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'nodebook-indexer-'))
+  dbPath = join(root, '.nodebook', 'index.db')
+})
+afterEach(() => {
+  index?.close()
+  index = undefined
+  rmSync(root, { recursive: true, force: true })
+})
+
+const ADA = '/v/Ada Lovelace.md'
+const BABBAGE = '/v/Charles Babbage.md'
+const LOG = '/v/Log.md'
+
+describe('aliases in the index', () => {
+  it('gives the side panel, the map and the link resolver one answer', () => {
+    index = new VaultIndex(dbPath)
+    index.indexFile(ADA, '---\naliases: [Countess, Log]\n---\n# Ada')
+    index.indexFile(LOG, 'Met [[Countess]]. See [[Log]].')
+
+    expect(index.noteAliases()).toEqual([{ alias: 'Countess', path: ADA }, { alias: 'Log', path: ADA }])
+    expect(index.linkResolver()('Countess', LOG)).toMatchObject({ id: ADA, ambiguous: false })
+    expect(index.linkResolver()('Log', ADA).id).toBe(LOG)
+    expect(index.backlinksToFile(ADA)).toEqual([{ source_file: LOG, relation: 'links_to' }])
+    expect(index.graph(LOG).edges).toEqual([{ source: LOG, target: ADA, relation: 'links_to' }])
+    expect(index.graph(LOG).nodes.some((n) => n.ghost)).toBe(false)
+  })
+
+  it('reports an alias two notes claim as ambiguous on the map', () => {
+    index = new VaultIndex(dbPath)
+    index.indexFile(ADA, '---\naliases: [Pioneer]\n---\n')
+    index.indexFile(BABBAGE, '---\naliases: [Pioneer]\n---\n')
+    index.indexFile(LOG, '[[Pioneer]]')
+    expect(index.graph(LOG).ambiguousTargets).toBe(1)
+    expect(index.backlinksToFile(ADA)).toHaveLength(1)
+    expect(index.backlinksToFile(BABBAGE)).toEqual([])
+  })
+
+  it('folds a same_as link that uses an alias, on the map and in the panel', () => {
+    index = new VaultIndex(dbPath)
+    index.indexFile(ADA, '---\naliases: [Countess]\n---\n')
+    index.indexFile(BABBAGE, '[[Log]]')
+    index.indexFile(LOG, 'same_as:: [[Countess]]')
+    expect(index.sameAs(ADA)).toEqual([{ path: LOG, name: 'Log' }])
+    expect(index.graph(BABBAGE).edges).toEqual([{ source: BABBAGE, target: ADA, relation: 'links_to' }])
+  })
+
+  it('forgets an alias when the header drops it or the note goes', () => {
+    index = new VaultIndex(dbPath)
+    index.indexFile(LOG, '[[Countess]]')
+    index.indexFile(ADA, '---\naliases: [Countess]\n---\n')
+    expect(index.backlinksToFile(ADA)).toHaveLength(1)
+    index.indexFile(ADA, '# Ada')
+    expect(index.backlinksToFile(ADA)).toEqual([])
+    index.indexFile(ADA, '---\naliases: [Countess]\n---\n')
+    index.removeFile(ADA)
+    expect(index.noteAliases()).toEqual([])
+  })
+})
+
+describe('opening an index an older build wrote', () => {
+  // The notes exist only in the index, so reading or writing one would fail.
+  const NOTES: [path: string, kind: string, body: string, links: string[]][] = [
+    [ADA, 'note', '---\r\naliases: [Countess]\r\nborn: 1815\r\nfriend: "[[Charles Babbage]]"\r\n---\r\n# Ada', ['Charles Babbage']],
+    ['/v/Claim.md', 'claim', '---\nkind: claim\nsource: Book\nmine: yes\n---\nsource:: [[Book]]', ['Book']],
+    [LOG, 'note', 'Met [[Countess]].\n\n---\nstatus: open\n---\n', ['Countess']]
+  ]
+
+  function writeOldIndex(version: 0 | 1): void {
+    new VaultIndex(dbPath).close() // makes the folder
+    rmSync(dbPath, { force: true })
+    const db = new Database(dbPath)
+    db.exec(`
+      CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, title TEXT, mtime INTEGER
+        ${version ? ", kind TEXT NOT NULL DEFAULT 'note'" : ''});
+      CREATE VIRTUAL TABLE notes_fts USING fts5(title, body);
+      CREATE TABLE triples (subject TEXT NOT NULL, relation TEXT NOT NULL, object TEXT NOT NULL, source_file TEXT NOT NULL);
+    `)
+    for (const [i, [path, kind, body, links]] of NOTES.entries()) {
+      db.prepare('INSERT INTO files (id, path, title, mtime) VALUES (?, ?, ?, ?)').run(i + 1, path, 'T', 1000 + i)
+      if (version) db.prepare('UPDATE files SET kind = ? WHERE id = ?').run(kind, i + 1)
+      db.prepare('INSERT INTO notes_fts (rowid, title, body) VALUES (?, ?, ?)').run(i + 1, 'T', body)
+      for (const object of links) db.prepare('INSERT INTO triples VALUES (?, ?, ?, ?)').run('s', 'links_to', object, path)
+    }
+    db.pragma(`user_version = ${version}`)
+    db.close()
+  }
+
+  it.each([0, 1] as const)('reads headers once from the indexed text (version %i)', (version) => {
+    writeOldIndex(version)
+    index = new VaultIndex(dbPath)
+
+    expect(index.outbound(ADA)).toEqual([
+      { relation: 'born', object: '1815' },
+      { relation: 'friend', object: 'Charles Babbage' },
+      { relation: 'links_to', object: 'Charles Babbage' }
+    ])
+    expect(index.backlinksToFile(ADA)).toEqual([{ source_file: LOG, relation: 'links_to' }])
+    expect(index.outbound('/v/Claim.md')).toEqual([{ relation: 'links_to', object: 'Book' }])
+    expect(index.graphRows().files.map(({ path, kind }) => [path, kind])).toEqual(NOTES.map(([path, kind]) => [path, kind]))
+    // Unchanged mtimes, so the vault-open scan still skips every file.
+    expect([...index.knownFiles().values()]).toEqual([1000, 1001, 1002])
+
+    index.close()
+    const db = new Database(dbPath)
+    expect(db.pragma('user_version', { simple: true })).toBe(2)
+    db.prepare('DELETE FROM triples').run()
+    db.close()
+    index = new VaultIndex(dbPath)
+    expect(index.stats().triples).toBe(0) // not read a second time
+  })
+})

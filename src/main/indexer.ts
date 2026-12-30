@@ -4,8 +4,8 @@ import { mkdirSync } from 'fs'
 import { basename, dirname } from 'path'
 import { randomUUID } from 'crypto'
 import { getLoadablePath } from 'sqlite-vec'
-import { targetResolver } from '../shared/markdown/resolveTarget'
-import { harvest, frontmatterKind } from './harvest'
+import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget'
+import { harvest, frontmatterKind, type Triple } from './harvest'
 import { VectorStore, dropTalkTables, ftsMatch, sqliteExtensionPath, type PendingChunk } from './rag/store'
 import { chunkMarkdown, type Chunk } from './rag/chunk'
 import { rrfRank } from './rag/rrf'
@@ -21,9 +21,15 @@ import type { Backlink, GraphData, Outbound, SameAsTwin, SearchHit, VaultThemesD
 import { readGraphRows } from './graphRows'
 import type { VaultThemesWork } from './vaultThemes.worker'
 
-/** Schema revision the one-time `files.kind` backfill is recorded under
- *  (`PRAGMA user_version`). Bump only if a future backfill needs to rerun. */
-const KIND_BACKFILL_VERSION = 1
+/** What the one-time header backfill is recorded under (`PRAGMA user_version`):
+ *  1 read `kind`, 2 added properties and aliases. Bump it when indexed notes
+ *  need their headers read again. */
+const HEADER_BACKFILL_VERSION = 2
+
+/** Aliases as `files.aliases` stores them: null for the many notes with none. */
+function aliasColumn(aliases: string[]): string | null {
+  return aliases.length ? JSON.stringify(aliases) : null
+}
 
 export interface RetrievedPassage extends Chunk {
   file: string
@@ -83,7 +89,8 @@ export class VaultIndex {
         path TEXT UNIQUE NOT NULL,
         title TEXT,
         mtime INTEGER,
-        kind TEXT NOT NULL DEFAULT 'note'
+        kind TEXT NOT NULL DEFAULT 'note',
+        aliases TEXT
       );
       CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(title, body);
       CREATE TABLE IF NOT EXISTS triples (
@@ -96,64 +103,79 @@ export class VaultIndex {
       CREATE INDEX IF NOT EXISTS idx_triples_source ON triples(source_file);
       CREATE INDEX IF NOT EXISTS idx_triples_relation ON triples(relation);
     `)
-    this.addKindColumn()
-    this.backfillKinds()
+    this.addFileColumns()
+    this.backfillHeaders()
     // Earlier builds dropped chunks but left a copy of the text in chunk FTS.
     if (!this.db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'chunks'").get())
       this.db.exec('DROP TABLE IF EXISTS chunks_fts')
   }
 
   /**
-   * `files.kind` — what a note IS (`note` by default; `document` for a whole
-   * converted book, `theme`, `concept`, …). Additive, so an index written by an
-   * older build opens unchanged: the column is added once, guarded by a pragma
-   * check rather than a try/catch, and every existing row starts as `note`.
+   * `files.kind` is what a note IS (`note` by default; `document` for a whole
+   * converted book, `theme`, `concept`, …). `files.aliases` is a JSON list of
+   * its other names, or null. Both are additive, so an index written by an older
+   * build opens unchanged: each column is added once, guarded by a pragma check
+   * rather than a try/catch.
    */
-  private addKindColumn(): void {
-    const cols = this.db.pragma('table_info(files)') as { name: string }[]
-    if (cols.some((c) => c.name === 'kind')) return
-    this.db.exec(`ALTER TABLE files ADD COLUMN kind TEXT NOT NULL DEFAULT 'note'`)
+  private addFileColumns(): void {
+    const cols = (this.db.pragma('table_info(files)') as { name: string }[]).map((c) => c.name)
+    if (!cols.includes('kind')) this.db.exec(`ALTER TABLE files ADD COLUMN kind TEXT NOT NULL DEFAULT 'note'`)
+    if (!cols.includes('aliases')) this.db.exec('ALTER TABLE files ADD COLUMN aliases TEXT')
   }
 
   /**
-   * One-time: give existing rows their `kind`.
+   * One-time: read the headers of notes an older build indexed.
    *
-   * The vault-open scan is mtime-gated, so a file that hasn't changed since the
-   * column was added is never re-parsed and would keep `kind = 'note'` forever.
-   * The index already holds every note's text (FTS body), so the kinds can be
-   * read back from there — cheaply, because only rows that open a frontmatter
-   * block and mention `kind:` are fetched. The `%` between the two covers a
-   * file saved with CRLF line endings (`---\r\nkind:`), which a literal
-   * `'---\nkind: %'` prefilter would silently skip; `frontmatterKind` below is
-   * what actually decides. `user_version` marks it done, so this costs one scan
-   * per vault, ever.
+   * The vault-open scan is mtime-gated, so an unchanged file is never re-parsed
+   * and would keep the rows the older build gave it. The index already holds
+   * every note's text (FTS body), so this reads from there and touches no file.
+   * Only a note that opens with `---` can have a header. `user_version` is set in
+   * the same transaction, so this runs once per vault, or again if interrupted.
    */
-  private backfillKinds(): void {
-    if ((this.db.pragma('user_version', { simple: true }) as number) >= KIND_BACKFILL_VERSION) return
-    const rows = this.db
-      .prepare(`SELECT rowid AS id, body FROM notes_fts WHERE body LIKE ?`)
-      .all('---%kind: %') as { id: number; body: string }[]
-    const set = this.db.prepare('UPDATE files SET kind = ? WHERE id = ?')
+  private backfillHeaders(): void {
+    if ((this.db.pragma('user_version', { simple: true }) as number) >= HEADER_BACKFILL_VERSION) return
     this.db.transaction(() => {
-      for (const r of rows) {
-        const kind = frontmatterKind(r.body)
-        if (kind !== 'note') set.run(kind, r.id)
+      const ids = this.db.prepare(`SELECT rowid FROM notes_fts WHERE body LIKE '---%'`).pluck().all() as number[]
+      const read = this.db.prepare(
+        'SELECT path, body FROM files JOIN notes_fts ON notes_fts.rowid = files.id WHERE files.id = ?'
+      )
+      const setKind = this.db.prepare('UPDATE files SET kind = ? WHERE id = ?')
+      const setAliases = this.db.prepare('UPDATE files SET aliases = ? WHERE id = ?')
+      for (const id of ids) {
+        const row = read.get(id) as { path: string; body: string } | undefined
+        if (!row) continue
+        const kind = frontmatterKind(row.body)
+        if (kind !== 'note') {
+          setKind.run(kind, id)
+          continue // a generated note's header holds no properties
+        }
+        const { triples, aliases } = harvest(row.path, row.body)
+        setAliases.run(aliasColumn(aliases), id)
+        this.replaceTriples(row.path, triples)
       }
-      this.db.pragma(`user_version = ${KIND_BACKFILL_VERSION}`)
+      this.db.pragma(`user_version = ${HEADER_BACKFILL_VERSION}`)
     })()
+  }
+
+  private replaceTriples(path: string, triples: Triple[]): void {
+    this.db.prepare('DELETE FROM triples WHERE source_file = ?').run(path)
+    const insert = this.db.prepare(
+      'INSERT INTO triples (subject, relation, object, source_file) VALUES (?, ?, ?, ?)'
+    )
+    for (const t of triples) insert.run(t.subject, t.relation, t.object, path)
   }
 
   /** Re-parse one file and replace all of its rows (FTS + triples). */
   indexFile(path: string, content: string, mtime = 0): void {
-    const { title, text, triples, kind } = harvest(path, content)
+    const { title, text, triples, aliases, kind } = harvest(path, content)
     this.db.transaction(() => {
       this.db
         .prepare(
-          `INSERT INTO files (path, title, mtime, kind) VALUES (?, ?, ?, ?)
+          `INSERT INTO files (path, title, mtime, kind, aliases) VALUES (?, ?, ?, ?, ?)
            ON CONFLICT(path) DO UPDATE SET title = excluded.title, mtime = excluded.mtime,
-             kind = excluded.kind`
+             kind = excluded.kind, aliases = excluded.aliases`
         )
-        .run(path, title, mtime, kind)
+        .run(path, title, mtime, kind, aliasColumn(aliases))
       const id = (this.db.prepare('SELECT id FROM files WHERE path = ?').get(path) as { id: number })
         .id
 
@@ -164,11 +186,7 @@ export class VaultIndex {
         text
       )
 
-      this.db.prepare('DELETE FROM triples WHERE source_file = ?').run(path)
-      const insert = this.db.prepare(
-        'INSERT INTO triples (subject, relation, object, source_file) VALUES (?, ?, ?, ?)'
-      )
-      for (const t of triples) insert.run(t.subject, t.relation, t.object, path)
+      this.replaceTriples(path, triples)
       this.vec?.chunkFile(path, content)
     })()
     this.incoming = null
@@ -201,11 +219,28 @@ export class VaultIndex {
       .all(target) as Backlink[]
   }
 
+  /** Where a link leads, as the editor, side panel and map see it: file names
+   *  first, then aliases. Main-process code that follows links uses this. It is a
+   *  snapshot, so take a new one after the index changes. */
+  linkResolver(): ReturnType<typeof targetResolver> {
+    const paths = this.db.prepare('SELECT path FROM files').pluck().all() as string[]
+    return targetResolver(paths, this.noteAliases())
+  }
+
+  /** Every alias in the vault with the note that declares it. */
+  noteAliases(): NoteAlias[] {
+    const rows = this.db
+      .prepare('SELECT path, aliases FROM files WHERE aliases IS NOT NULL ORDER BY path')
+      .all() as { path: string; aliases: string }[]
+    return rows.flatMap(({ path, aliases }) =>
+      (JSON.parse(aliases) as string[]).map((alias) => ({ alias, path }))
+    )
+  }
+
   /** Resolve incoming links by their source folder, exactly as the editor does. */
   backlinksToFile(path: string): Backlink[] {
     if (!this.incoming) {
-      const files = this.db.prepare('SELECT path FROM files').all() as { path: string }[]
-      const resolve = targetResolver(files.map((file) => file.path))
+      const resolve = this.linkResolver()
       const links = this.db.prepare(
         'SELECT source_file, relation, object FROM triples ORDER BY source_file, relation'
       ).iterate() as Iterable<Pick<TripleRow, 'source_file' | 'relation' | 'object'>>
@@ -309,7 +344,7 @@ export class VaultIndex {
          WHERE relation = ? AND source_file NOT LIKE '%.map.md'`
       )
       .all(SAME_AS) as TripleRow[]
-    return sameAsTwins(triples, paths, path).map((p) => ({ path: p, name: noteName(p) }))
+    return sameAsTwins(triples, paths, path, this.noteAliases()).map((p) => ({ path: p, name: noteName(p) }))
   }
 
   /** A slice of the knowledge graph: local depth-`d` around a focus note (by

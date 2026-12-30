@@ -14,6 +14,7 @@ import { livePreview } from './livePreview'
 import { sourceLinks } from './sourceLinks'
 import { codeBlockFont } from './codeBlocks'
 import { wikilinkComplete } from './wikilinkComplete'
+import type { NoteAlias } from '@shared/markdown/resolveTarget'
 import { WikilinkExtension } from '@shared/markdown/wikilink'
 import { getEditorTheme } from './themes'
 
@@ -29,6 +30,8 @@ interface Props {
   initialDoc: string
   notePath?: string
   noteNames: string[]
+  /** Other names notes answer to, offered beside `noteNames`. */
+  noteAliases?: NoteAlias[]
   /** Receives the editor's current text on every change; debounced internally. */
   onChange: (doc: string) => void
   /** Called when a wikilink pill is clicked, with the link target. */
@@ -49,6 +52,7 @@ export function Editor({
   initialDoc,
   notePath,
   noteNames,
+  noteAliases = [],
   onChange,
   onOpenLink,
   onOpenUrl,
@@ -61,6 +65,8 @@ export function Editor({
   // Live note list for autocomplete without rebuilding the editor.
   const namesRef = useRef(noteNames)
   namesRef.current = noteNames
+  const aliasesRef = useRef(noteAliases)
+  aliasesRef.current = noteAliases
 
   // Report every change; the save policy (delay / ⌘S / switch) lives upstream.
   const onChangeRef = useRef(onChange)
@@ -86,7 +92,7 @@ export function Editor({
       // ```js / ```python / … get real language highlighting.
       markdown({ extensions: [GFM, WikilinkExtension], codeLanguages: languages }),
       codeBlockFont,
-      autocompletion({ override: [wikilinkComplete(() => namesRef.current)] }),
+      autocompletion({ override: [wikilinkComplete(() => namesRef.current, () => aliasesRef.current)] }),
       EditorView.lineWrapping,
       keymap.of([...defaultKeymap, ...historyKeymap, ...completionKeymap, ...searchKeymap])
     ],

@@ -436,6 +436,7 @@ async function openVault(root: string): Promise<VaultListing> {
     makeEmbedder: (model, onRuntime) => rendererEmbedder(undefined, model, onRuntime),
     onProgress: (runId, progress) => mainWindow?.webContents.send('distill:progress', runId, progress),
     vaultTriples: () => target.graphRows().triples,
+    vaultAliases: () => target.noteAliases(),
     publishRun: (_root, ...args) => runs.create(...args)
   })
   // If talk-to-docs is on, turn the vector layer on *before* the scan so each
@@ -823,6 +824,7 @@ function registerIpc(): void {
   ipcMain.handle('index:search', (_e, query: string) => index?.search(query) ?? [])
 
   ipcMain.handle('index:noteNames', () => index?.noteNames() ?? [])
+  ipcMain.handle('index:noteAliases', () => index?.noteAliases() ?? [])
   ipcMain.handle('index:notePreview', (_e, path: string, runId?: string) => {
     if (runId === undefined) return index?.notePreview(path) ?? ''
     if (!vaultRoot || !distillRuns) return ''

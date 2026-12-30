@@ -1,3 +1,4 @@
+import type { NoteAlias } from '../shared/markdown/resolveTarget'
 import type { ResearchPreview, ResearchProgress, ResearchRequest } from '../shared/research'
 import type { BookEmbedBatch, BookExportOptions, BookExportPreview, BookProvenance } from '../shared/bookExchange'
 import type { FigureSearchHit } from '../shared/figureSearch'
@@ -89,6 +90,8 @@ const api = {
   searchFigures: (query: string): Promise<FigureSearchHit[]> => ipcRenderer.invoke('index:searchFigures', query),
   search: (query: string): Promise<SearchHit[]> => ipcRenderer.invoke('index:search', query),
   noteNames: (): Promise<string[]> => ipcRenderer.invoke('index:noteNames'),
+  /** Other names notes answer to, from `aliases` in their YAML header. */
+  noteAliases: (): Promise<NoteAlias[]> => ipcRenderer.invoke('index:noteAliases'),
   notePreview: (path: string, runId?: string): Promise<string> =>
     ipcRenderer.invoke('index:notePreview', path, runId),
   graph: (

@@ -56,6 +56,15 @@ describe('buildGraph', () => {
     expect(g.ambiguousTargets).toBe(0)
   })
 
+  it('keeps plain values off the whole-vault map and never travels through one', () => {
+    const rows = [t(A, 'status', 'draft'), t(A, 'links_to', 'B'), t(A, 'by', 'Ghost'), t(A, 'links_to', 'Ghost'), t(C, 'status', 'draft')]
+    const all = buildGraph(files, rows, null)
+    expect(ids(all)).toEqual(new Set([A, B, 'ghost:Ghost'])) // a missing note is still a note
+    expect(all.total).toBe(3)
+    // Its own map shows the value; C shares it but is not connected to A.
+    expect(ids(buildGraph(files, rows, A, { depth: 3 }))).toEqual(new Set([A, B, 'ghost:Ghost', 'ghost:draft']))
+  })
+
   it('local depth-1: focus + immediate neighbours only', () => {
     const g = buildGraph(files, triples, A, { depth: 1 })
     // A links to B and Ghost; C is two hops away and excluded.
@@ -430,7 +439,7 @@ describe('confirmed same_as collapses two notes into one', () => {
   })
 
   it('an alias naming a note that does not exist stays an ordinary edge to a ghost', () => {
-    const g = buildGraph(files, [t(A, 'same_as', 'Nowhere')], null)
+    const g = buildGraph(files, [t(A, 'links_to', 'Nowhere'), t(A, 'same_as', 'Nowhere')], null)
     expect(g.edges).toEqual([{ source: A, target: 'ghost:Nowhere', relation: 'same_as' }])
     expect(g.nodes.find((n) => n.id === A)!.aliases).toBeUndefined()
   })

@@ -9,6 +9,7 @@ import type { ProviderConfig } from '../rag/provider'
 import { ANTHROPIC_DEFAULT_MODEL, OLLAMA_DEFAULT_URL } from '../rag/chat'
 import { readLocalFile } from './figureFiles'
 import { orderedVaultPaths } from './vaultReadingOrder'
+import type { NoteAlias } from '../../shared/markdown/resolveTarget'
 import type { GraphRows } from '../graph'
 
 export const VAULT_SNAPSHOT_BYTES = 160 * 1024 * 1024
@@ -82,7 +83,7 @@ export function vaultProviderDestination(config: ProviderConfig | null): string 
  * the local ceiling or disappears before it can be captured. */
 export async function captureVaultNotes(
   root: string, files: MarkdownFile[], signal: AbortSignal, priorOutputs: ReadonlySet<string>,
-  triples: GraphRows['triples']
+  triples: GraphRows['triples'], aliases?: readonly NoteAlias[]
 ): Promise<{ text: string; reading: VaultReadingInput }> {
   const identity = checkVaultRoot(root)
   const captured = new Map<string, { text: string; hash: string; bodyStart: number; chunks: Chunk[] }>()
@@ -123,7 +124,7 @@ export async function captureVaultNotes(
   const notes: VaultNoteLocator[] = []
   const chunks: Chunk[] = []
   let start = 0
-  for (const path of orderedVaultPaths([...captured.keys()], triples)) {
+  for (const path of orderedVaultPaths([...captured.keys()], triples, aliases)) {
     const { text, hash, bodyStart, chunks: localChunks } = captured.get(path)!
     const end = start + text.length
     for (const chunk of namedChunks(localChunks, notes.length, start)) chunks.push(chunk)

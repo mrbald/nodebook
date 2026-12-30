@@ -2,6 +2,7 @@ import { basename } from 'path'
 import { parser as markdownParser } from '@lezer/markdown'
 import { WikilinkExtension } from '../../shared/markdown/wikilink'
 import type { NoteKind } from '../../shared/types'
+import { headerProperties } from './yamlHeader'
 
 export type { NoteKind }
 
@@ -28,6 +29,8 @@ export interface Harvested {
   /** Full-text payload for FTS (raw content for now — FTS5 tokenizes it). */
   text: string
   triples: Triple[]
+  /** Other names this note answers to: `aliases` in its YAML header. */
+  aliases: string[]
   /** What this file IS, from its frontmatter `kind:` — see `frontmatterKind`. */
   kind: NoteKind
 }
@@ -57,6 +60,12 @@ function fastTitle(content: string, fallback: string): string {
   return /^#[ \t]+(.+?)[ \t]*$/m.exec(content)?.[1] || fallback
 }
 
+/**
+ * Header keys Nodebook writes for its own bookkeeping. They never become
+ * properties, in any note, so provenance stays out of the graph.
+ */
+const RESERVED_KEY = /^(?:kind|source|cite|hash|document|where|quote|span|chunk|vault-.*)$/
+
 /** A line-level Dataview-style typed field: `key:: value` (also under `>` quotes). */
 const FIELD_RE = /^[ \t>]*([A-Za-z][\w -]*?)\s*::\s*(\S.*?)\s*$/
 const WIKILINK_ONLY = /^\[\[(.+)\]\]$/
@@ -81,7 +90,7 @@ export function harvest(
   // and the full text for search — and contributes no triples.
   const kind = frontmatterKind(content)
   if (kind === 'document') {
-    return { title: fastTitle(content, noteName), text: content, triples: [], kind }
+    return { title: fastTitle(content, noteName), text: content, triples: [], aliases: [], kind }
   }
 
   const distilled = kind !== 'note' || ignoreQuoteBlocks
@@ -130,5 +139,29 @@ export function harvest(
     if (object && (asLink || !linkedFieldsOnly)) triples.push({ subject: noteName, relation, object })
   }
 
-  return { title: title || noteName, text: content, triples, kind }
+  // The YAML header of a note someone wrote. Generated notes keep bookkeeping
+  // there, and a saved `.map.md` is a view rather than a note.
+  const aliases = new Set<string>()
+  if (!distilled && !/\.map\.md$/i.test(path)) {
+    const linked = new Set(triples.filter((t) => t.relation === 'links_to').map((t) => t.object))
+    for (const [relation, value] of headerProperties(FRONTMATTER.exec(content)?.[1] ?? '')) {
+      if (RESERVED_KEY.test(relation)) continue
+      if (relation === 'aliases') {
+        // `[[C#]]` means the note `C`, so a name with link syntax in it can never be linked to.
+        if (!/[[\]|#]/.test(value)) aliases.add(value)
+        continue
+      }
+      const asLink = /^\[\[([^[\]]+)\]\]$/.exec(value)
+      const object = asLink ? cleanTarget(asLink[1]) : relation === 'tags' ? value.replace(/^#/, '') : value
+      if (!object || (linkedFieldsOnly && !asLink)) continue
+      triples.push({ subject: noteName, relation, object })
+      // The markdown pass above already saw most of these links in the header.
+      if (asLink && !linked.has(object)) {
+        linked.add(object)
+        triples.push({ subject: noteName, relation: 'links_to', object })
+      }
+    }
+  }
+
+  return { title: title || noteName, text: content, triples, aliases: [...aliases], kind }
 }

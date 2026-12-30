@@ -1,10 +1,12 @@
 import type Database from 'better-sqlite3'
-import type { GraphRows } from './graph'
+import type { FileRow, GraphRows } from './graph'
 
 /** Saved `.map.md` views describe a projection, not its knowledge rows. */
 export function readGraphRows(db: Database.Database): GraphRows {
-  const files = db.prepare("SELECT path, title, kind FROM files WHERE path NOT LIKE '%.map.md'")
-    .all() as GraphRows['files']
+  const rows = db.prepare("SELECT path, title, kind, aliases FROM files WHERE path NOT LIKE '%.map.md'")
+    .all() as (Omit<FileRow, 'aliases'> & { aliases: string | null })[]
+  const files = rows.map(({ aliases, ...row }): FileRow =>
+    aliases ? { ...row, aliases: JSON.parse(aliases) as string[] } : row)
   const triples = db.prepare(
     "SELECT subject, relation, object, source_file FROM triples WHERE source_file NOT LIKE '%.map.md'"
   ).all() as GraphRows['triples']

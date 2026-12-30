@@ -1,7 +1,7 @@
 import { relative } from 'path'
 import { targetResolver } from '../shared/markdown/resolveTarget'
 import type { VaultThemeNote, VaultThemesData } from '../shared/types'
-import { noteName, sameAsGroups, SAME_AS, type GraphRows } from './graph'
+import { noteAliases, noteName, sameAsGroups, SAME_AS, type GraphRows } from './graph'
 import { ignoredInVault, withinRoot } from './paths'
 
 const MIN_THEME_SIZE = 3
@@ -214,11 +214,12 @@ export function projectVaultThemes(
     withinRoot(root, path) && !ignored(path) && !/\.map\.md$/i.test(path)
   )
   const paths = eligible.map(({ path }) => path).sort()
-  const resolve = targetResolver(paths)
+  const names = noteAliases(eligible)
+  const resolve = targetResolver(paths, names)
   const aliases = triples.filter(({ relation, object, source_file }) =>
     relation === SAME_AS && !resolve(object, source_file).ambiguous
   )
-  const { canon, groups: aliasGroups } = sameAsGroups(aliases, paths)
+  const { canon, groups: aliasGroups } = sameAsGroups(aliases, paths, names)
   const notes: VaultThemeNote[] = eligible
     .filter(({ path }) => canon(path) === path)
     .map(({ path, title }) => ({ path, title: title || noteName(path), relativePath: relative(root, path) }))
