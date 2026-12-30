@@ -111,7 +111,7 @@ async function open(name: string): Promise<void> {
 test('quick open lists the last notes, moves with the keyboard and gives the focus back', async () => {
   await launch({ 'One.md': '# One\n', 'Two.md': '# Two\n', 'Long.md': LONG })
   await find()
-  await expect(box()).toContainText('Type a note’s title')
+  await expect(box()).toContainText('Type a note’s file name')
   await expect(rows()).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(box()).toHaveCount(0)
@@ -452,11 +452,14 @@ test('Back returns to a place left after a heading link, and in an outline map',
   const at = await topLine()
   expect(at.text).toMatch(/^Line \d+$/)
 
-  // Closing Settings does not repeat the jump.
+  // Closing Settings or the map shows the same place, and does not repeat the jump.
   await page.getByRole('button', { name: '⚙ Settings' }).click()
-  await back().click()
-  await expect(activeNote()).toHaveText('Long')
+  await page.locator('.settings-close').click()
   await expectTopLine(at)
+  await page.locator('.graph-open-btn').click()
+  await page.locator('.graph-close').click()
+  await expectTopLine(at)
+  await expect(page.locator('.graph-open-btn')).toBeFocused()
 
   await note('Plan.map').click()
   const map = page.locator('.map-view')
@@ -465,7 +468,7 @@ test('Back returns to a place left after a heading link, and in an outline map',
   await expect(activeNote()).toHaveText('Start')
   await back().click()
   await expect.poll(() => map.evaluate((el) => el.scrollTop)).toBe(1200)
-  await expect(map.locator(':focus')).toHaveCount(1)
+  await expect(map.getByRole('button', { name: 'Item 60', exact: true })).toBeFocused()
   await back().click()
   await expect(activeNote()).toHaveText('Long')
   await expectTopLine(at)

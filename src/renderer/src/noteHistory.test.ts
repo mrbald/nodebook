@@ -57,13 +57,16 @@ describe('note history', () => {
   it('forgets a deleted note when another one takes its name', () => {
     const history = renameInHistory(visits('/v/a.md', '/v/b.md', '/v/c.md', '/v/d.md'), '/v/d.md', '/v/b.md')
     expect(history).toEqual({
-      entries: [{ path: '/v/a.md' }, { path: '/v/c.md' }, { path: '/v/b.md' }], index: 2, recent: ['/v/b.md', '/v/c.md', '/v/a.md']
+      entries: [{ path: '/v/a.md' }, { path: '' }, { path: '/v/c.md' }, { path: '/v/b.md' }], index: 3,
+      recent: ['/v/b.md', '/v/c.md', '/v/a.md']
     })
+    expect(findStep({ ...history, index: 2 }, -1, '/v/c.md', (path) => path !== '')).toBe(0)
   })
 
   it('keeps the notes between when a closing map uncovers a later one', () => {
     const history = { ...visits('/a', '/b', '/c'), index: 0 }
     expect(visitNote(uncoverNote(history, '/c'), '/c')).toMatchObject({ entries: history.entries, index: 2 })
+    expect(uncoverNote({ ...visits('/a', '/b', '/c', '/b'), index: 0 }, '/b').index).toBe(3)
     expect(uncoverNote(history, '/a')).toBe(history)
     expect(uncoverNote(history, '/new')).toBe(history)
   })

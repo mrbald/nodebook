@@ -9,7 +9,7 @@ interface Props {
 /** The headings of the open note, with the one at the cursor marked. */
 export function HeadingList({ outline: { headings, current }, onOpen }: Props) {
   const list = useRef<HTMLUListElement>(null)
-  const top = Math.min(...headings.map((heading) => heading.level))
+  const top = headings.reduce((least, { level }) => Math.min(least, level), 6)
 
   // Keep the marked heading in view. `scrollIntoView` would move the whole panel.
   useLayoutEffect(() => {

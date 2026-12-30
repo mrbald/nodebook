@@ -58,6 +58,12 @@ describe('findHeading', () => {
     expect(place('c#')).toBe(3)
   })
 
+  it('prefers the same spelling to one that only looks alike', () => {
+    const list = headings('# foo_bar\n\n# foobar\n')
+    expect(findHeading(list, 'Foobar')).toBe(list[1])
+    expect(findHeading(list, '**foo_bar**')).toBe(list[0])
+  })
+
   it('takes the first match, a place in the list, or nothing', () => {
     expect(place('method')).toBe(0)
     expect(place(4)).toBe(4)

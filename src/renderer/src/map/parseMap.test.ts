@@ -54,6 +54,10 @@ describe('parseMap', () => {
     expect(nodes[1].target).toBe('Other')
   })
 
+  it('shows a link to a heading of the map itself', () => {
+    expect(parseMap('- [[#Later]]').nodes).toEqual([{ label: '#Later', target: '', heading: 'Later', children: [] }])
+  })
+
   it('keeps the heading a link names', () => {
     const { nodes, edges } = parseMap('- [[Other#Section|Shown]]\n- [[Plain]]\n\n## Edges\n- [[A#One]] cites [[B]]\n')
     expect(nodes.map((n) => n.heading)).toEqual(['Section', undefined])

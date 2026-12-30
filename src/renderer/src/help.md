@@ -47,7 +47,7 @@ Create and save a note called `Ada Lovelace`. In a second note, type `[[`, choos
 
 If the note does not exist yet, following the link asks whether to create it. The new note goes beside the open note. For a link such as `[[people/Grace Hopper]]`, it goes in the `people` folder of the vault. Reading view does not offer this.
 
-To open a note at one of its headings, add `#` and the heading, as in `[[Ada Lovelace#Early life]]`. Use `[[#Early life]]` for a heading in the same note. Capital letters and Markdown marks such as `**` do not matter. If two headings match, the link goes to the first. If none does, the note opens at the top and Nodebook says so.
+To open a note at one of its headings, add `#` and the heading, as in `[[Ada Lovelace#Early life]]`. Use `[[#Early life]]` for a heading in the same note. Capital letters and Markdown marks such as `**` do not matter. If two headings match, the link goes to the first. If none does, Nodebook says so.
 
 The right panel shows which notes link here. Give a link a name when the relationship matters. For example, this line in a book note puts its author on the knowledge map.
 

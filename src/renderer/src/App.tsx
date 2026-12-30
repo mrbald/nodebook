@@ -302,7 +302,7 @@ export default function App() {
   // The notes shown in this window, for Back, Forward and the ⌘K box.
   const [history, setHistory] = useState(NO_HISTORY)
   // The place to show once the note being opened is on screen.
-  const placeToShow = useRef<NotePlace | null>(null)
+  const placeToShow = useRef<{ place: NotePlace; focus: boolean } | null>(null)
   const navigation = useRef(false)
   const navigationVersion = useRef(0)
   const [navigating, setNavigating] = useState(false)
@@ -724,6 +724,7 @@ export default function App() {
         setActive(f)
         setDoc(content)
         setPendingReveal(null)
+        setCodeMap(null)
         setCitationOrigin(null)
         setNoteEpoch((e) => e + 1)
         setSettingsOpen(false)
@@ -842,8 +843,22 @@ export default function App() {
   }
 
   // Every way of opening a note, and of leaving a map, ends with a note on screen.
+  // One that was only covered, by a map or Settings, shows the place it was left at.
+  const covered = useRef<number | null>(null)
   useEffect(() => {
-    if (shownPath) setHistory((h) => visitNote(h, shownPath))
+    if (!shownPath) {
+      covered.current = noteEpoch
+      return
+    }
+    const entry = history.entries[history.index]
+    if (covered.current === noteEpoch && entry?.path === shownPath && entry.place) {
+      // Whatever covered it decides where the focus goes.
+      placeToShow.current ??= { place: entry.place, focus: false }
+    }
+    covered.current = null
+    setHistory((h) => visitNote(h, shownPath))
+    // Only a change of what is on screen counts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownPath])
   const backShowsMap = readerOrigin !== null && !askOpen && !helpOpen && !settingsOpen && !graphOpen && !distillRun
   const backStep = findStep(history, -1, shownPath, (path) => noteByPath.has(path))
@@ -856,7 +871,9 @@ export default function App() {
     if (step === null || !file) return
     void navigate(async () => {
       if (await readAndOpen(file) === null) return null
-      placeToShow.current = entry.place ?? NOTE_START
+      placeToShow.current = { place: entry.place ?? NOTE_START, focus: true }
+      // An outline map left as Code comes back as Code.
+      if (entry.place && !entry.place.map) setCodeMap(entry.path)
       if (step > history.index && (graphOpen || distillRun)) {
         setReaderOrigin({ book: distillRun, trigger: visibleMapControl(), historyIndex: history.index })
       }
@@ -875,12 +892,12 @@ export default function App() {
     if (navigating || !placeToShow.current) return
     // Wait for the note's editor, which mounts with this update.
     const frame = requestAnimationFrame(() => {
-      const place = placeToShow.current
+      const next = placeToShow.current
       placeToShow.current = null
-      if (place) showNotePlace(place)
+      if (next) showNotePlace(next.place, next.focus)
     })
     return () => cancelAnimationFrame(frame)
-  }, [navigating, noteEpoch])
+  }, [navigating, noteEpoch, shownPath])
   useLayoutEffect(() => {
     if (!returnFocus.current || navigating) return
     const { trigger } = returnFocus.current
@@ -1082,7 +1099,6 @@ export default function App() {
 
   // A jump happens once. Without this, closing Settings would repeat it.
   useEffect(() => { if (!noteVisible) setPendingReveal(null) }, [noteVisible])
-  useEffect(() => () => setCodeMap(null), [active?.path])
   // A place in the text can only be shown in the text.
   useEffect(() => { if (pendingReveal) setCodeMap(pendingReveal.path) }, [pendingReveal])
   const mapOutline = isMap && codeMap !== active?.path
@@ -1856,7 +1872,7 @@ export default function App() {
       }
       searchRef.current?.focus()
     } else if (row.file.path !== shownPath) {
-      placeToShow.current = NOTE_START
+      placeToShow.current = { place: NOTE_START, focus: true }
       void openFile(row.file).then((content) => {
         if (content === null) placeToShow.current = null
       })

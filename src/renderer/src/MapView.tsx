@@ -20,7 +20,7 @@ function TreeNode({ node, onOpen }: TreeNodeProps) {
 
   return (
     <li className="map-node">
-      {hasChildren && !target ? (
+      {hasChildren && target === undefined ? (
         <button type="button" className="map-node-main" aria-expanded={open} onClick={toggle}>
           <span className="map-node-toggle" aria-hidden="true">{triangle}</span>
           <span className="map-node-label">{label}</span>
@@ -31,7 +31,7 @@ function TreeNode({ node, onOpen }: TreeNodeProps) {
             <button type="button" className="map-node-toggle" aria-expanded={open}
               aria-label={`Items under ${label}`} onClick={toggle}>{triangle}</button>
           ) : <span className="map-node-toggle" />}
-          {target ? (
+          {target !== undefined ? (
             <button type="button" className="map-node-main map-node-label map-link"
               onClick={() => onOpen(linkTo(target, heading))}>{label}</button>
           ) : <span className="map-node-label">{label}</span>}
