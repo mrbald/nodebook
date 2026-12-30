@@ -1,8 +1,13 @@
 import { promises as fs } from 'fs'
-import { join, relative } from 'path'
+import nodePath, { join } from 'path'
 import type { MarkdownFile, VaultListing } from '../shared/types'
 
 export const MD_EXT = /\.md$/i
+
+/** A path inside the vault, with `/` on every system: the sidebar splits on it. */
+export function vaultRelative(root: string, full: string, path: Pick<typeof nodePath, 'relative' | 'sep'> = nodePath): string {
+  return path.relative(root, full).split(path.sep).join('/')
+}
 
 /** Walk the vault for markdown files AND directories (so empty folders show). */
 export async function scanVault(root: string, signal?: AbortSignal): Promise<VaultListing> {
@@ -17,10 +22,10 @@ export async function scanVault(root: string, signal?: AbortSignal): Promise<Vau
       if (entry.name.startsWith('.')) continue
       const full = join(dir, entry.name)
       if (entry.isDirectory()) {
-        dirs.push(relative(root, full))
+        dirs.push(vaultRelative(root, full))
         await walk(full)
       } else if (entry.isFile() && MD_EXT.test(entry.name)) {
-        files.push({ path: full, name: entry.name.replace(MD_EXT, ''), rel: relative(root, full) })
+        files.push({ path: full, name: entry.name.replace(MD_EXT, ''), rel: vaultRelative(root, full) })
       }
     }
   }

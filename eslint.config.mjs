@@ -5,7 +5,7 @@ import globals from 'globals'
 
 export default tseslint.config(
   {
-    ignores: ['out/**', 'dist/**', 'node_modules/**', 'build/**', '**/*.tsbuildinfo']
+    ignores: ['.claude/**', 'out/**', 'dist/**', 'node_modules/**', 'build/**', '**/*.tsbuildinfo']
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

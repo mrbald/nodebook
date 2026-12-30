@@ -720,9 +720,12 @@ export default function App() {
   const saveResearch = async (id: string): Promise<boolean> => {
     const owner = researchVault
     if (!owner || currentVault.current !== owner || switchingVault.current) return false
-    const outcome = await navigate(async () => {
+    let saved = false
+    // Without a new note on screen, null keeps the reader's draft in the editor.
+    await navigate(async () => {
       if (currentVault.current !== owner || switchingVault.current) return null
       const path = await window.nodebook.researchSave(id)
+      saved = true
       try {
         const overview = (await relist()).find((file) => file.path === path)
         if (overview && await readAndOpen(overview) !== null) {
@@ -730,15 +733,15 @@ export default function App() {
           setGraphOpen(false)
           setDistillRun(null)
           setDistillDoneNote((notice) => notice?.staged ? null : notice)
-        } else {
-          setError('Research notes were saved, but the overview could not be opened.')
+          return true
         }
+        setError('Research notes were saved, but the overview could not be opened.')
       } catch (reason) {
         setError(`Research notes were saved, but the overview could not be opened. ${String(reason)}`)
       }
-      return true
+      return null
     })
-    return outcome === true
+    return saved
   }
 
   const { ready: talkReady, searchSemantic } = talk

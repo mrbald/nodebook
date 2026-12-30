@@ -25,6 +25,8 @@ test('reviews research scope and evidence, then saves through the normal reader 
       quote: 'Construction finished on 20 April 1901.', claim: 'Construction finished in April 1901.' }
   ]
   const [source, construction] = records
+  const uncited = { title: 'Timetable scan', url: 'https://rail.example/records/timetable', quote: 'No dates are legible.' }
+  const pages = [...records, uncited]
   const { quote } = source
   const aspect = 'Milestone dates'
   const extraQuote = 'The city paid for the platform.'
@@ -33,7 +35,7 @@ test('reviews research scope and evidence, then saves through the normal reader 
   const scope = 'Municipal records'
   const archive = Array.from({ length: 40 }, (_, i) => `Archive ${i + 1}`)
   const coverage: ResearchCoverage = { covered: records.map(record => record.branch), uncovered: [uncovered], deferred: [] }
-  const sources = records.map(({ title, url, quote }, index) => {
+  const sources = pages.map(({ title, url, quote }, index) => {
     const passage = index === 1 ? `${quote}\r\n${extraQuote}` : quote
     const raw = Buffer.from(`${title}\r\n\r\n${passage}\r\n`)
     return { title, url, requestedUrl: url, raw, text: raw.toString().replaceAll('\r\n', '\n').trim(),
@@ -106,7 +108,7 @@ test('reviews research scope and evidence, then saves through the normal reader 
     }, {
       vault, cancelled: RESEARCH_CANCELLED,
       preview: {
-        sources: records.map(({ title, url }) => ({ title, url })), findings: verifiedFindings,
+        sources: pages.map(({ title, url }) => ({ title, url })), findings: verifiedFindings,
         gaps: [gap], coverage
       }
     })
@@ -151,10 +153,12 @@ test('reviews research scope and evidence, then saves through the normal reader 
     await request.getByLabel('Scope (optional)').fill(scope)
     await request.getByRole('button', { name: 'Start research' }).click()
     const findings = page.getByRole('dialog', { name: topic })
-    await expect(findings).toContainText('3 findings from 2 captured sources.')
+    await expect(findings).toContainText('3 findings from 3 captured sources.')
     await expect(findings).toContainText('Evidence for 2 of 3 planned branches.')
     await expect(findings.getByText(quote)).toBeVisible()
     await expect(findings.getByText(gap)).toBeVisible()
+    await expect(findings.getByRole('heading', { name: 'Saved without a cited passage' })).toBeVisible()
+    await expect(findings.getByRole('link', { name: uncited.title })).toHaveAttribute('href', uncited.url)
     await expect(findings.getByRole('region', { name: 'Partial research' })).toContainText(uncovered)
     const branchFilter = findings.getByLabel('Filter by branch')
     await branchFilter.selectOption({ label: construction.branch })
@@ -258,6 +262,61 @@ test('reviews research scope and evidence, then saves through the normal reader 
     await expect(findings).toHaveCount(0)
     await expect.poll(async () => (await state()).cancelled).toBe(2)
     expect(await readdir(secondVault)).not.toContain('Research')
+  } finally {
+    try {
+      await closeElectron(app)
+    } finally {
+      await rm(sandbox, { recursive: true, force: true })
+    }
+  }
+})
+
+test('keeps the draft on screen when the saved overview cannot be opened', async () => {
+  test.setTimeout(20_000)
+  const sandbox = await realpath(await mkdtemp(join(tmpdir(), 'nodebook-research-draft-')))
+  const vault = join(sandbox, 'vault')
+  const profile = join(sandbox, 'profile')
+  const draft = 'Keep this local draft.'
+  let app: ElectronApplication | undefined
+  try {
+    await Promise.all([mkdir(vault), mkdir(profile)])
+    await writeFile(join(vault, 'Draft.md'), '# Draft\n')
+    await writeFile(join(profile, 'settings.toml'), '[editor]\nautosaveOnSwitch = false\n')
+    app = await launchElectron({
+      args: [resolve(__dirname, '..')],
+      env: { ...process.env, NODEBOOK_USER_DATA: profile, NODEBOOK_E2E: '1' }
+    })
+    const page = await app.firstWindow({ timeout: 5_000 })
+    await app.evaluate(({ dialog, ipcMain }, dir) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
+      ipcMain.removeHandler('research:run')
+      ipcMain.handle('research:run', (_event, id: string, request: ResearchRequest) => ({
+        id, topic: request.topic, gaps: [], sources: [{ title: 'Records', url: 'https://rail.example/records' }],
+        findings: [{ branch: 'Opening', aspect: 'Date', claim: 'It opened.', quote: 'It opened.', sourceIndex: 0, start: 0, end: 10 }]
+      }))
+      ipcMain.removeHandler('research:save')
+      ipcMain.handle('research:save', () => `${dir}/Research/Missing/Overview.md`)
+    }, vault)
+    await page.getByRole('button', { name: 'Open vault' }).click()
+    await page.locator('.tree-file').getByText('Draft', { exact: true }).click()
+    const editor = page.locator('.cm-content')
+    await editor.click()
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End')
+    await page.keyboard.insertText(draft)
+    await page.getByRole('button', { name: 'Research a topic…' }).click()
+    await page.getByRole('dialog').getByLabel('Topic', { exact: true }).fill('Station')
+    await page.getByRole('button', { name: 'Start research' }).click()
+    await page.getByRole('dialog', { name: 'Station' }).getByRole('button', { name: 'Save notes' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).click()
+
+    await expect(page.locator('.error-banner')).toContainText('the overview could not be opened')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(editor).toContainText(draft)
+    await expect(page.locator('.tree-file.active .tree-dirty')).toBeVisible()
+    expect(await readFile(join(vault, 'Draft.md'), 'utf8')).toBe('# Draft\n')
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+s' : 'Control+s')
+    await expect(page.locator('.tree-file.active .tree-dirty')).toHaveCount(0)
+    expect(await readFile(join(vault, 'Draft.md'), 'utf8')).toContain(draft)
   } finally {
     try {
       await closeElectron(app)
