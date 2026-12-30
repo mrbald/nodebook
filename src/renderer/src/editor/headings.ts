@@ -2,6 +2,7 @@ import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import type { EditorState } from '@codemirror/state'
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import type { SyntaxNode, Tree } from '@lezer/common'
+import { startsHeader } from '@shared/markdown/noteHeader'
 
 /**
  * The note's headings, read from the editor's own syntax tree. React gets the
@@ -55,13 +56,19 @@ function headingText(state: EditorState, heading: SyntaxNode): string {
 }
 
 /** Where the block of properties at the top ends. Its closing `---` would
- *  otherwise turn the last property into a heading. */
+ *  otherwise turn the last property into a heading. This runs on every key, so a
+ *  note that only starts with a rule is not read to its end. */
 export function propertiesEnd(state: EditorState): number {
   const fence = /^---[ \t]*$/
+  const lines = state.doc.iterLines()
+  let end = lines.next().value.length
   if (!fence.test(state.doc.line(1).text)) return 0
-  for (let n = 2; n <= state.doc.lines; n++) {
-    const line = state.doc.line(n)
-    if (fence.test(line.text)) return line.to
+  let real: boolean | undefined
+  for (const line of lines) {
+    end += line.length + 1
+    if (fence.test(line)) return real ? end : 0
+    real ??= startsHeader(line)
+    if (real === false) return 0
   }
   return 0
 }

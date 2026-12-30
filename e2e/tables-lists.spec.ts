@@ -176,6 +176,41 @@ test('in Live a table shows its text while the cursor is in it', async () => {
   expect(disk('Note.md')).toBe(`Above\n\n${TABLE.replace('1906', 'c. 1906')}\n\nBelow\n`)
 })
 
+test('in Live a click on a cell never puts the cursor in the text of another cell', async () => {
+  const text = `Above\n\n| Name | Year |\n| --- | --- |\n| a\\\\|b | c |\n| Grace |\nAlice\n\nBelow\n`
+  await launch({ 'Note.md': text })
+  await open('Note')
+  const row = (name: string) => table().locator('tr', { hasText: name })
+  await cell('c').click()
+  await page.keyboard.insertText('1')
+  await line('Below').click()
+  await expect(row('a|b').locator('td').last()).toHaveText('1c')
+
+  // The row ends with a bar, so there is a place for its second cell.
+  await row('Grace').locator('td').last().click()
+  await page.keyboard.insertText(' 1906')
+  await line('Below').click()
+  await expect(row('Grace').locator('td').last()).toHaveText('1906')
+
+  // This one has no place for a second cell, so the cursor stays where it was.
+  await row('Alice').locator('td').last().click()
+  await expect(table()).toHaveCount(1)
+  await page.keyboard.press('End')
+  await page.keyboard.insertText('!')
+  await save()
+  expect(disk('Note.md')).toBe(text.replace('| c |', '| 1c |').replace('| Grace |', '| Grace | 1906').replace('Below', 'Below!'))
+})
+
+test('a code line under a table stays on the screen', async () => {
+  await launch({ 'Note.md': `Above\n\n${TABLE}\n\nMiddle\n\n${TABLE}\n    KEEP | LITERAL | GONE\n\nBelow\n` })
+  await open('Note')
+  for (const mode of ['Live preview', 'Reading']) {
+    await view(mode)
+    await expect(table()).toHaveCount(1)
+    await expect(line('KEEP')).toHaveText('    KEEP | LITERAL | GONE')
+  }
+})
+
 test('in Live the arrow keys go into a table, through it and past it', async () => {
   await launch({ 'Note.md': `Above\n\n${TABLE.replace('Ada', '[[Ada]]')}\n\nBelow\n` })
   await open('Note')
@@ -341,6 +376,17 @@ test('in Live a task box changes one character, marks the note unsaved and can b
   expect(Math.abs(await scroller().evaluate((el) => el.scrollTop) - top)).toBeLessThan(5)
 })
 
+test('in Live only a real task has a box, and a click changes that task', async () => {
+  const text = 'Top\n\n- [x](https://example.org) read\n\n  [ ] check\n- [ ] [x](https://example.org) both\n'
+  await launch({ 'Tasks.md': text })
+  await open('Tasks')
+  await expect(boxes()).toHaveCount(1)
+  await boxes().click()
+  await expect(boxes()).toBeChecked()
+  await save()
+  expect(disk('Tasks.md')).toBe(text.replace('- [ ] [x]', '- [x] [x]'))
+})
+
 test('in Reading task boxes show their state and do not react', async () => {
   const text = 'Top\n\n- [ ] first\n- [x] second\n'
   await launch({ 'Tasks.md': text })
@@ -355,6 +401,24 @@ test('in Reading task boxes show their state and do not react', async () => {
   await expect(boxes().first()).not.toBeChecked()
   await expect(page).not.toHaveTitle(/●/)
   expect(disk('Tasks.md')).toBe(text)
+})
+
+test('copying a part of a table gives its text, and a table in a quote keeps its marks', async () => {
+  const quoted = '> | Red fox |\n> | --- |'
+  await launch({ 'Note.md': `Above\n\n${quoted}\n\nBelow\n` })
+  await open('Note')
+  await view('Reading')
+  /** Select from one letter of the only cell to another. */
+  const select = (from: number, to: number) => cell('Red fox').evaluate((el, [from, to]) => {
+    getSelection()!.setBaseAndExtent(el.firstChild!, from, el.firstChild!, to)
+  }, [from, to])
+  // An empty answer leaves the copy to the browser, which takes what is selected.
+  for (const [from, to] of [[0, 3], [4, 7], [1, 7], [0, 6]]) {
+    await select(from, to)
+    expect(await copied()).toBe('')
+  }
+  await select(0, 7)
+  expect(await copied()).toBe(quoted)
 })
 
 test('copying from Reading gives the Markdown, and some cells of a table give their text', async () => {

@@ -1,8 +1,16 @@
 const HEADER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/
 
+/**
+ * Whether a line tells if a header is real: true or false for the first line with
+ * text, undefined for a blank line or a comment, which leave it open.
+ */
+export function startsHeader(line: string): boolean | undefined {
+  return /^\s*(?:#|$)/.test(line) ? undefined : /^[^\s:-][^:]*:(?:\s|$)/.test(line)
+}
+
 /** Length of a real YAML header. A note can also open with a `---` rule. */
 export function headerLength(content: string): number {
   const match = HEADER.exec(content)
-  const first = match?.[1].split('\n').find((line) => line.trim() && !/^\s*#/.test(line))
-  return match && first && /^[^\s:-][^:]*:(?:\s|$)/.test(first) ? match[0].length : 0
+  const first = match?.[1].split('\n').find((line) => startsHeader(line) !== undefined)
+  return match && first && startsHeader(first) ? match[0].length : 0
 }

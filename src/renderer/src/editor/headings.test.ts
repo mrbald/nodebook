@@ -45,6 +45,12 @@ describe('noteHeadings', () => {
 
   it('reads a rule at the top as a rule when nothing closes it', () => {
     expect(texts('---\n\n# Real\n')).toEqual(['Real'])
+    expect(texts('---\ntitle: x\n\n# Real\n')).toEqual(['Real'])
+    expect(texts('---')).toEqual([])
+  })
+
+  it('reads text between two rules as text', () => {
+    expect(texts('---\n\nSome words.\n\n# Real\n\n---\n')).toEqual(['Real'])
   })
 })
 

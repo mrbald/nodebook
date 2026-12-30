@@ -1,17 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { EditorSelection, EditorState } from '@codemirror/state'
-import { ensureSyntaxTree } from '@codemirror/language'
-import { markdown } from '@codemirror/lang-markdown'
+import { EditorSelection } from '@codemirror/state'
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { computeSpans, type DecoSpan } from './livePreview'
+import { parsedState } from './parsedState'
 
 function spans(doc: string, cursor?: number): DecoSpan[] {
-  const state = EditorState.create({
+  const state = parsedState({
     doc,
     selection: EditorSelection.cursor(cursor ?? 0),
-    extensions: [markdown({ extensions: [GFM] })]
+    extensions: [markdown({ extensions: [GFM], codeLanguages: () => markdownLanguage })]
   })
-  ensureSyntaxTree(state, doc.length, 5000)
   return computeSpans(state, [{ from: 0, to: doc.length }], cursor !== undefined)
 }
 /** The marks of a note as `what it replaces -> what it shows`. */
@@ -64,6 +63,11 @@ describe('list marks', () => {
     expect(marks('- - -\n')).toEqual([])
     expect(marks('```\n- a\n```\n')).toEqual([])
   })
+
+  it('leaves lists in a Markdown example as written, also when the example is in a list', () => {
+    expect(marks('```markdown\n1. a\n1. b\n- [x] c\n```\n')).toEqual([])
+    expect(marks('- a\n\n  ```markdown\n  1. a\n  1. b\n  ```\n')).toEqual(['"- " -> •', ...Array(4).fill('"  " -> ')])
+  })
 })
 
 describe('task boxes', () => {
@@ -76,6 +80,14 @@ describe('task boxes', () => {
   it('needs the box to be a task in Markdown', () => {
     expect(marks('- [y] a\n- [x]b\n')).toEqual(['"- " -> •', '"- " -> •'])
     expect(marks('[ ] a\n')).toEqual([])
+  })
+
+  it('needs the task to start on the line of the bullet', () => {
+    const link = '- [x](https://example.org) read\n\n  [ ] check\n'
+    expect(marks(link)).toEqual(['"- " -> •', '"  " -> '])
+    // The number has no box, so its column has no room for one.
+    expect(indents(link.replace('-', '1.').replace('  [', '   ['))[0]).toBe(indents('1. a')[0])
+    expect(marks('-\n  [ ] a\n')).toEqual(['"-" -> •', '"  " -> '])
   })
 })
 

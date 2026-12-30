@@ -3,7 +3,8 @@ import {
   EditorSelection, Prec, StateField, type ChangeDesc, type EditorState, type Extension, type Range, type Transaction
 } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, keymap, type Rect, WidgetType } from '@codemirror/view'
-import { renderMarkdown } from '../markdownRender'
+import type { SyntaxNode } from '@lezer/common'
+import { renderMarkdown, tableLines } from '../markdownRender'
 import { propertiesEnd } from './headings'
 import { listDepth } from './lists'
 
@@ -80,13 +81,19 @@ export function tableFrame(content: DocumentFragment, actions: TableActions, onR
   return frame
 }
 
-/** Where the text of a cell starts in its line. A `|` after a backslash is text. */
-export function cellStart(line: string, column: number): number {
+/**
+ * Where the text of a cell starts in its line. As in print, a `|` right after a
+ * backslash is text, whatever comes before the backslash. A row can have fewer
+ * cells than its table: the place for a new one is after a closing `|`. Without
+ * that `|` there is no place, because typing would add to the cell before.
+ */
+export function cellStart(line: string, column: number): number | null {
   let at = /^[ \t>]*\|?/.exec(line)![0].length
   for (let i = 0; i < column; i++) {
-    const cell = /^(?:\\.|[^\\|])*\|/.exec(line.slice(at))
-    if (!cell) return line.length
-    at += cell[0].length
+    let bar = line.indexOf('|', at)
+    while (bar > at && line[bar - 1] === '\\') bar = line.indexOf('|', bar + 1)
+    if (bar < 0) return line.slice(at).trim() ? null : line.length
+    at = bar + 1
   }
   return at + /^[ \t]*/.exec(line.slice(at))![0].length
 }
@@ -96,6 +103,8 @@ interface MarkdownTable {
   to: number
   /** The exact text of its lines. */
   text: string
+  /** The same lines without the marks of the quotes and lists around them. */
+  source: string
   /** How many lists it is inside, as a width. */
   indent: number
 }
@@ -122,7 +131,7 @@ class TableWidget extends WidgetType {
     // Live and Reading have actions of their own, so neither takes over a table
     // that the other one drew.
     return other.actions === this.actions && other.definitions === this.definitions &&
-      other.table.text === this.table.text && other.table.indent === this.table.indent
+      other.table.text === this.table.text && other.table.source === this.table.source && other.table.indent === this.table.indent
   }
   eq(other: TableWidget): boolean {
     return this.sameTable(other) && String(other.selected) === String(this.selected)
@@ -141,9 +150,8 @@ class TableWidget extends WidgetType {
   }
   toDOM(view: EditorView): HTMLElement {
     const { actions, table } = this
-    const source = table.text.replace(/^[ \t>]+/gm, '')
     const template = document.createElement('template')
-    template.innerHTML = renderMarkdown(`${source}\n\n${this.definitions}`, actions.figures && { path: actions.figures.path })
+    template.innerHTML = renderMarkdown(`${table.source}\n\n${this.definitions}`, actions.figures && { path: actions.figures.path })
     const frame = tableFrame(template.content, actions, () => view.requestMeasure())
     if (table.indent) frame.style.setProperty('--list-indent', String(table.indent))
     this.showSelected(frame)
@@ -157,18 +165,19 @@ class TableWidget extends WidgetType {
         if (target.closest('a, [data-figure-id]')) return
         const line = lineOfRow([...frame.querySelectorAll('tr')].indexOf(cell.parentElement as HTMLTableRowElement))
         const start = lineStart(table.text, line)
-        const head = view.posAtDOM(frame) + start + cellStart(table.text.slice(start).split('\n')[0], cell.cellIndex)
-        view.dispatch({ selection: { anchor: e.shiftKey ? view.state.selection.main.anchor : head, head } })
+        const column = cellStart(table.text.slice(start).split('\n')[0], cell.cellIndex)
+        if (column !== null) {
+          const head = view.posAtDOM(frame) + start + column
+          view.dispatch({ selection: { anchor: e.shiftKey ? view.state.selection.main.anchor : head, head } })
+        }
         view.focus()
       })
     }
-    // Copying some cells gives their text. Copying all of them gives the Markdown.
+    // Copying some of the table gives its text. Copying all of it gives the
+    // Markdown, without the spaces that put it in a list.
     frame.addEventListener('copy', (e) => {
-      const cells = frame.querySelectorAll('th, td')
-      const selection = getSelection()
-      if (!cells.length || !e.clipboardData || !selection?.containsNode(cells[0], true) ||
-        !selection.containsNode(cells[cells.length - 1], true)) return
-      e.clipboardData.setData('text/plain', source)
+      if (!e.clipboardData || !coversTable(frame, getSelection())) return
+      e.clipboardData.setData('text/plain', table.text.replace(/^[ \t]+/gm, ''))
       e.preventDefault()
     })
     return frame
@@ -182,17 +191,99 @@ class TableWidget extends WidgetType {
   }
 }
 
+/** Whether a selection leaves out nothing of a table, and nothing but the table. */
+function coversTable(frame: HTMLElement, selection: Selection | null): boolean {
+  const cells = frame.querySelectorAll('th, td')
+  if (!cells.length || !selection?.rangeCount) return false
+  if (!selection.containsNode(cells[0], true) || !selection.containsNode(cells[cells.length - 1], true)) return false
+  const range = selection.getRangeAt(0)
+  if (!frame.contains(range.startContainer) || !frame.contains(range.endContainer)) return false
+  const before = document.createRange()
+  before.selectNodeContents(frame)
+  before.setEnd(range.startContainer, range.startOffset)
+  const after = document.createRange()
+  after.selectNodeContents(frame)
+  after.setStart(range.endContainer, range.endOffset)
+  return [before, after].every((rest) => {
+    const left = rest.cloneContents()
+    return !left.textContent!.trim() && !left.querySelector('img')
+  })
+}
+
 interface Tables {
   tables: MarkdownTable[]
   definitions: string
   decorations: DecorationSet
+  /** Whether print agrees about a table, so that it is asked once for each text. */
+  agreed: Map<string, boolean>
 }
 
 const CONTAINERS = new Set(['Document', 'Blockquote', 'BulletList', 'OrderedList', 'ListItem'])
 
-function findTables(state: EditorState): Omit<Tables, 'decorations'> {
+/** The start of a line with its tabs as spaces, as Markdown measures them. */
+function untab(start: string): string {
+  let out = ''
+  for (const char of start) out += char === '\t' ? ' '.repeat(4 - out.length % 4) : char
+  return out
+}
+
+/**
+ * Lines of a table as they would be outside the quotes and lists around it. Other
+ * indentation stays, because it can end the table. Null for a line that is not
+ * inside them all.
+ */
+function outsideContainers(state: EditorState, table: SyntaxNode): (line: string) => string | null {
+  let quotes = 0
+  let item: SyntaxNode | null = null
+  for (let n = table.parent; n; n = n.parent) {
+    if (n.name === 'Blockquote') quotes++
+    else if (n.name === 'ListItem' && !quotes) item ??= n
+  }
+  let indent = 0
+  if (item) {
+    const line = state.doc.lineAt(item.from)
+    const end = item.firstChild!.to - line.from
+    const [, space, rest] = /^([ \t]*)(.?)/.exec(line.text.slice(end))!
+    const mark = untab(line.text.slice(0, end))
+    const gap = untab(line.text.slice(0, end) + space).length - mark.length
+    // Only the marks of lists and quotes stand before the item.
+    const quote = / *> ?(?=[^>]*$)/.exec(mark)
+    indent = mark.length + (rest && gap <= 4 ? gap : 1) - (quote ? quote.index + quote[0].length : 0)
+  }
+  const container = new RegExp(`^(?: *> ?){${quotes}} {${indent}}`)
+  return (line) => {
+    const start = /^[ \t>]*/.exec(line)![0]
+    const plain = untab(start) + line.slice(start.length)
+    const marks = container.exec(plain)
+    return marks && plain.slice(marks[0].length)
+  }
+}
+
+/** Print reads a table right under the text of a list item or a quote as more of
+ *  that text. It needs a blank line first. */
+function continuesText(state: EditorState, table: SyntaxNode): boolean {
+  let last = table.prevSibling
+  let inside = false
+  while (last && (last.name === 'QuoteMark' || CONTAINERS.has(last.name))) {
+    inside ||= last.name !== 'QuoteMark'
+    last = last.name === 'QuoteMark' ? last.prevSibling : last.lastChild
+  }
+  return !!last && inside && /^(?:Paragraph|Task)$/.test(last.name) &&
+    state.doc.lineAt(last.to).to + 1 === state.doc.lineAt(table.from).from
+}
+
+function findTables(state: EditorState, known?: Tables['agreed']): Omit<Tables, 'decorations'> {
   const tables: MarkdownTable[] = []
   const definitions: string[] = []
+  const agreed: Tables['agreed'] = new Map()
+  /** The editor and print can end a table in different places, and what only one
+   *  of them shows would be missing from the other. Such a table stays text. */
+  const agrees = (lines: string[], next: string | null): boolean => {
+    const key = [...lines, next ?? ''].join('\n')
+    const same = agreed.get(key) ?? known?.get(key) ?? tableLines(key) === lines.length
+    agreed.set(key, same)
+    return same
+  }
   const start = propertiesEnd(state)
   syntaxTree(state).iterate({
     enter: (node) => {
@@ -202,13 +293,19 @@ function findTables(state: EditorState): Omit<Tables, 'decorations'> {
         const to = state.doc.lineAt(node.to).to
         // One that starts beside a bullet shares its line, so it stays text.
         if (/^[ \t>]*$/.test(state.sliceDoc(first.from, node.from))) {
-          tables.push({ from: first.from, to, text: state.sliceDoc(first.from, to), indent: listDepth(node.node) })
+          const text = state.sliceDoc(first.from, to)
+          const plain = outsideContainers(state, node.node)
+          const lines = text.split('\n').map(plain)
+          const next = to < state.doc.length ? plain(state.doc.lineAt(to + 1).text) : null
+          if (!continuesText(state, node.node) && lines.every((line) => line !== null) && agrees(lines, next)) {
+            tables.push({ from: first.from, to, text, source: lines.join('\n'), indent: listDepth(node.node) })
+          }
         }
       }
       return CONTAINERS.has(node.name)
     }
   })
-  return { tables, definitions: definitions.join('\n') }
+  return { tables, definitions: definitions.join('\n'), agreed }
 }
 
 /**
@@ -228,7 +325,7 @@ function keepUnparsed(
     const to = changes.mapPos(table.to, -1)
     if (to >= parsed && from > last) tables.push({ ...table, from, to })
   }
-  return { tables, definitions: before.definitions || found.definitions }
+  return { tables, definitions: before.definitions || found.definitions, agreed: new Map([...before.agreed, ...found.agreed]) }
 }
 
 export const touches = (state: EditorState, from: number, to: number): boolean =>
@@ -251,13 +348,13 @@ function decorate(state: EditorState, tables: MarkdownTable[], definitions: stri
 }
 
 export function tablePreview(actions: TableActions): Extension {
-  const make = (state: EditorState, { tables, definitions }: Omit<Tables, 'decorations'>): Tables =>
-    ({ tables, definitions, decorations: decorate(state, tables, definitions, actions) })
+  const make = (state: EditorState, found: Omit<Tables, 'decorations'>): Tables =>
+    ({ ...found, decorations: decorate(state, found.tables, found.definitions, actions) })
   const field = StateField.define<Tables>({
     create: (state) => make(state, findTables(state)),
     update(value: Tables, tr: Transaction): Tables {
       if (tr.docChanged || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
-        return make(tr.state, keepUnparsed(tr.state, findTables(tr.state), value, tr.changes))
+        return make(tr.state, keepUnparsed(tr.state, findTables(tr.state, value.agreed), value, tr.changes))
       }
       return tr.selection ? make(tr.state, value) : value
     },

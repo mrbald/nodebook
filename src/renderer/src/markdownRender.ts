@@ -1,9 +1,10 @@
 import { parseFigurePath } from '@shared/figures'
 import { figureUrl } from '@shared/figureUrl'
+import { wikilinkAlias, wikilinkHeading, wikilinkTarget } from '@shared/markdown/wikilink'
 import MarkdownIt from 'markdown-it'
 // markdown-it 15 exports the instance as a TYPE named like the default export
 // (a callable), so the type is imported under its own name.
-import type { MarkdownIt as MarkdownItInstance, StateInline } from 'markdown-it'
+import type { MarkdownIt as MarkdownItInstance, StateInline, Token } from 'markdown-it'
 import type { Citation } from '@shared/types'
 
 interface AnswerContext {
@@ -22,8 +23,8 @@ function wikilink(md: MarkdownItInstance): void {
     if (!inner || inner.includes('[')) return false
     if (!silent) {
       const answer = (state.env as { answer?: AnswerContext } | undefined)?.answer
-      const target = answer ? inner.trim() : inner.split('|')[0].split('#')[0].trim()
-      const display = inner.includes('|') ? inner.split('|')[1].trim() : (inner.split('#')[0] || inner.slice(1)).trim()
+      const target = answer ? inner.trim() : wikilinkTarget(inner)
+      const display = wikilinkAlias(inner) ?? (wikilinkTarget(inner) || wikilinkHeading(inner) || inner)
       const citation = answer?.passages.get(target)
       if (!answer || citation) {
         const open = state.push('link_open', 'a', 1)
@@ -52,21 +53,23 @@ function wikilink(md: MarkdownItInstance): void {
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false })
 md.use(wikilink)
 
-// `- [ ] text` gets a box that shows its state and cannot be changed.
-md.core.ruler.after('inline', 'task-boxes', (state) => {
+// `- [ ] text` gets a box that shows its state and cannot be changed. This runs
+// before links are read, because `[x]` is a box even where the note defines a
+// link named x. The editor's parser has the same rule.
+md.core.ruler.before('inline', 'task-boxes', (state) => {
   const { tokens } = state
   for (let i = 2; i < tokens.length; i++) {
-    if (tokens[i].type !== 'inline' || tokens[i - 2].type !== 'list_item_open') continue
-    const text = tokens[i].children?.[0]
-    const mark = text?.type === 'text' && /^\[([ xX])\][ \t]+/.exec(text.content)
-    if (!mark) continue
-    text.content = text.content.slice(mark[0].length)
+    if (tokens[i].type !== 'inline' || tokens[i - 1].type !== 'paragraph_open' || tokens[i - 2].type !== 'list_item_open') continue
+    const mark = /^\[([ xX])\][ \t]+/.exec(tokens[i].content)
+    // The text can also start on the line below the bullet.
+    if (!mark || tokens[i - 1].map![0] !== tokens[i - 2].map![0]) continue
+    tokens[i].content = tokens[i].content.slice(mark[0].length)
     tokens[i - 2].attrJoin('class', 'task-item')
     const box = new state.Token('task_box', 'input', 0)
     box.attrSet('type', 'checkbox')
     box.attrSet('disabled', '')
     if (mark[1] !== ' ') box.attrSet('checked', '')
-    tokens[i].children!.unshift(box)
+    tokens[i].children = [box]
   }
 })
 
@@ -127,6 +130,13 @@ export function renderMarkdown(content: string, figureScope?: { path: string; ru
     staged: !!figureScope?.runId && !figureScope.print,
     figureCounts: new Map<string, number>()
   })
+}
+
+/** How many lines the table at the start of a text covers, or 0 without one. */
+export function tableLines(content: string): number {
+  const tokens: Token[] = []
+  md.block.parse(content, md, {}, tokens)
+  return tokens[0]?.type === 'table_open' ? tokens[0].map![1] : 0
 }
 
 export function renderAskMarkdown(content: string, citations: Citation[]): {

@@ -1,20 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { EditorSelection, EditorState } from '@codemirror/state'
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
+import { EditorSelection, type EditorState } from '@codemirror/state'
+import { syntaxTree } from '@codemirror/language'
 import { markdown } from '@codemirror/lang-markdown'
 import { EditorView } from '@codemirror/view'
 import { GFM } from '@lezer/markdown'
+import { renderMarkdown } from '../markdownRender'
+import { parsedState } from './parsedState'
 import { cellStart, tablePreview } from './tables'
 
 function open(doc: string, live = true, cursor = 0): EditorState {
-  const state = EditorState.create({
+  return parsedState({
     doc,
     selection: EditorSelection.cursor(cursor),
     extensions: [markdown({ extensions: [GFM] }), tablePreview({ live })]
   })
-  ensureSyntaxTree(state, doc.length, 5000)
-  // The field reads the finished tree on the next change of the state.
-  return state.update({ changes: { from: doc.length, insert: '\n' } }).state
 }
 /** The text each table covers. */
 function covered(state: EditorState): string[] {
@@ -39,9 +38,38 @@ describe('tables', () => {
   })
 
   it('leaves properties, code and a table beside a bullet as text', () => {
-    expect(covered(open(`---\n${TABLE}\n---\n\nx\n`))).toEqual([])
+    expect(covered(open(`---\nnote: >\n\n${TABLE}\n---\n\nx\n`))).toEqual([])
+    // Two rules are not a block of properties, so a table between them is one.
+    expect(covered(open(`---\n\n${TABLE}\n\n---\n\nx\n`))).toEqual([TABLE])
     expect(covered(open(`x\n\n\`\`\`\n${TABLE}\n\`\`\`\n`))).toEqual([])
     expect(covered(open('x\n\n- | a |\n  | - |\n  | 1 |\n'))).toEqual([])
+  })
+
+  it('leaves a table as text where print ends it at another line', () => {
+    // Print shows the last line as code, and the table would hide a part of it.
+    expect(covered(open(`x\n\n${TABLE}\n    KEEP | LITERAL | GONE\n`))).toEqual([])
+    expect(covered(open(`x\n\n- a\n\n  ${TABLE.replace(/\n/g, '\n  ')}\n      KEEP | LITERAL | GONE\n`))).toEqual([])
+    // A line outside the quote does not belong to the table in it.
+    expect(covered(open(`x\n\n${TABLE.replace(/^/gm, '> ')}\n| 3 | 4 |\n`))).toEqual([])
+    // Up to three spaces change nothing.
+    const uneven = `${TABLE}\n   | 3 | 4 |`
+    expect(covered(open(`x\n\n${uneven}\n`))).toEqual([uneven])
+  })
+
+  it('leaves a table as text where print adds it to the text of a list or a quote', () => {
+    expect(covered(open(`- item\n${TABLE}\n`))).toEqual([])
+    expect(covered(open(`> - item\n${TABLE.replace(/^/gm, '> ')}\n`))).toEqual([])
+    expect(covered(open(`- item\n\n${TABLE}\n`))).toEqual([TABLE])
+    expect(covered(open(`text\n${TABLE}\n`))).toEqual([TABLE])
+  })
+
+  it('finds tables in deep lists, with tabs, and in lists in quotes', () => {
+    for (const [before, prefix] of [
+      ['1. a\n   - b\n\n', '     '], ['- a\n\n', '\t'], ['> - a\n>\n', '>   '], ['- > - a\n  >\n', '  >   '], ['-\n', '  ']
+    ]) {
+      const table = TABLE.replace(/^/gm, prefix)
+      expect(covered(open(`x\n\n${before}${table}\n`)), before).toEqual([table])
+    }
   })
 
   it('shows the text while the selection touches it, in Live only', () => {
@@ -76,7 +104,18 @@ describe('cellStart', () => {
   it('does not count a pipe after a backslash', () => {
     expect(cellStart('| a \\| b | c |', 1)).toBe(11)
   })
+  it('counts the cells that print shows, also after two backslashes', () => {
+    const row = '| a\\\\|b | c |'
+    expect(renderMarkdown(`| x | y |\n| - | - |\n${row}`)).toContain('<td>c</td>')
+    expect(cellStart(row, 1)).toBe(row.indexOf('c'))
+  })
   it('goes to the end of a line that has fewer cells', () => {
     expect(cellStart('| a |', 3)).toBe(5)
+    expect(cellStart('| a |  ', 1)).toBe(7)
+  })
+  it('has no place for a missing cell when that would be in the text of another', () => {
+    expect(cellStart('Alice', 1)).toBeNull()
+    expect(cellStart('| a | b', 2)).toBeNull()
+    expect(cellStart('| a \\|', 1)).toBeNull()
   })
 })

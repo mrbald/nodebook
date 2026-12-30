@@ -1,4 +1,4 @@
-import { syntaxTree } from '@codemirror/language'
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import type { EditorState } from '@codemirror/state'
 import { type EditorView, WidgetType } from '@codemirror/view'
 import type { SyntaxNode } from '@lezer/common'
@@ -62,7 +62,11 @@ export function listSpans(
     lists.set(list.from, made)
     return made
   }
-  const isTask = (item: SyntaxNode): boolean => !!item.getChild('Task')
+  /** Whether the text beside the mark is a task. One further down is not. */
+  const isTask = (item: SyntaxNode): boolean => {
+    const text = item.firstChild?.nextSibling
+    return text?.name === 'Task' && text.from <= state.doc.lineAt(item.from).to
+  }
   const width = (item: SyntaxNode): number =>
     item.parent?.name === 'OrderedList' ? numbered(item.parent).column + (isTask(item) ? TASK_BOX : 0) : COLUMN
 
@@ -103,7 +107,8 @@ export function listSpans(
       const skip = (at: number): number => at + /^[ \t>]*/.exec(line.text.slice(at))![0].length
       let at = skip(0)
       if (at >= line.length) continue
-      let node = tree.resolveInner(line.from + at, 1)
+      // Code can have a tree of its own, with lists of its own. `resolve` stays out.
+      let node = tree.resolve(line.from + at, 1)
       let place = placeOf(node)
       if (!place) continue
 
@@ -139,7 +144,7 @@ export function listSpans(
             ? `${numbered(list).numbers.get(item.from)}${line.text[node.to - line.from - 1]}`
             : BULLETS[Math.min(place.depth, BULLETS.length) - 1]
         }
-        if (isTask(item) && /^\[[ xX]\]/.test(line.text.slice(to))) {
+        if (isTask(item)) {
           mark.checked = line.text[to + 1] !== ' '
           if (list.name === 'BulletList') mark.label = ''
           to += 3 + spaces(line.text, to + 3)
@@ -153,7 +158,7 @@ export function listSpans(
         hang = used + place.quotes * QUOTE_MARK
         at = skip(to)
         if (at >= line.length) break
-        node = tree.resolveInner(line.from + at, 1)
+        node = tree.resolve(line.from + at, 1)
         place = placeOf(node)
       }
       out.push({ from: line.from, to: line.from, kind: 'listline', width: hang }, ...marks)
@@ -174,9 +179,13 @@ function toggleTask(view: EditorView, dom: HTMLElement): boolean {
   const { state } = view
   const from = view.posAtDOM(dom)
   const line = state.doc.lineAt(from)
-  const box = line.from + line.text.indexOf('[', from - line.from)
+  // The screen can be older than the text, so ask the parser again.
+  let box = -1
+  ensureSyntaxTree(state, line.to, 50)?.iterate({
+    from, to: line.to, enter: (node) => { if (node.name === 'TaskMarker' && node.from >= from) box = node.from }
+  })
+  if (state.readOnly || box < 0) return false
   const now = state.sliceDoc(box, box + 3)
-  if (state.readOnly || !/^\[[ xX]\]$/.test(now)) return false
   // Undo returns to the cursor, so bring it here, as a click in the text would.
   view.dispatch({ selection: { anchor: line.to } })
   view.dispatch({
