@@ -99,25 +99,25 @@ model = "${DEFAULT_EMBED_MODEL}"
 threads = 0
 
 [talk.chat]
-# "Ask" chat over your notes. Only the retrieved note passages are sent to the
-# model, never your whole vault. Providers:
+# Ask and text distillation use this provider. Ask sends matching passages.
+# Distill vault shows the reading scope and destination before it starts.
 # "none" = search-only (no LLM, fully local).
 # "ollama" = a local model via Ollama (free, private, no key — install Ollama,
 # run e.g. "ollama pull llama3.2", then set model below).
 # "anthropic" = Claude (cloud, needs an API key).
 # "openai-compat" = any OpenAI-style endpoint (set baseUrl), e.g. LM Studio or
 # a remote/gateway.
-# "codex-cli" = your ChatGPT plan via the Codex CLI — install it, run
-# "codex login", no API key needed; uses your plan's own usage limits.
-# "claude-cli" = your Claude plan via the Claude Code CLI — install it, run
-# "claude auth login", no API key needed; uses your plan's own usage limits.
+# "codex-cli" = run Codex CLI. Use "codex login" to sign in with ChatGPT.
+# "claude-cli" = run Claude Code. Use "claude auth login" for your Claude account.
+# Both use the CLI's credentials. Subscription sign-in needs no API key here.
 # "cli" (advanced) = any command that reads the question on stdin and prints
 # the answer on stdout.
 provider = "none"
-# Chat model id. Empty = the provider's own default (Claude Sonnet for
-# "anthropic"; your own CLI default for "codex-cli" and "claude-cli" — the
-# latter also takes an alias like "opus" or "sonnet"). "ollama" and
-# "openai-compat" need one set explicitly, e.g. llama3.2.
+# Leave model empty to let Codex or Claude Code choose for that run, or set
+# a model your account can use. Claude Code also accepts aliases like "sonnet".
+# Clear an old model and command when switching CLIs.
+# For ollama or openai-compat, enter the model ID used by your server.
+# The anthropic API has a default model if you leave this empty.
 model = ""
 # Base URL for "openai-compat". Optional for "ollama" (defaults to the local
 # server, http://localhost:11434/v1) — set it only for a non-default host/port.
@@ -146,10 +146,10 @@ contextTokens = 0
 windowSize = 0
 # Read the whole document up to this many planned reading steps. For a longer
 # document, choose full reading or an evenly spaced sample. You can change the
-# sample size for one book. Retries and theme naming can add model calls.
+# sample size for one reading. Retries and theme naming can add model calls.
 maxCalls = 120
-# For books with usable themes, open Themes above this many content notes.
-# Use 0 to start on Themes for every eligible book. Switch views in Standalone.
+# For distilled notes with usable themes, open Themes above this many content notes.
+# Use 0 to start on Themes for every eligible set of distilled notes. Switch views in Standalone.
 themeOverviewThreshold = ${DEFAULT_THEME_OVERVIEW_THRESHOLD}
 
 [telemetry]

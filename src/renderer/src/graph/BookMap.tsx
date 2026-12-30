@@ -28,8 +28,8 @@ const NOTE_MAP = { kind: 'book', view: 'note-map' } as const
 const THEMES = { kind: 'book', view: 'themes' } as const
 const ALL: BookPage = { kind: 'all' }
 const BOOK_SCOPE_OPTIONS = [
-  { value: 'standalone', label: 'Standalone', description: 'This book’s staged notes' },
-  { value: 'overlay', label: 'Overlay', description: 'This book and your vault notes' }
+  { value: 'standalone', label: 'Standalone', description: 'Distilled notes' },
+  { value: 'overlay', label: 'Overlay', description: 'Distilled notes and vault notes' }
 ]
 const BOOK_VIEW_OPTIONS = [
   { value: NOTE_MAP.view, label: 'Note map' },
@@ -82,7 +82,7 @@ function backLabel(parent: Visit): string {
   if (parent.page.kind === 'note') return 'Back to note'
   if (parent.scope === 'overlay') return 'Back to overlay'
   switch (parent.page.kind) {
-    case 'book': return parent.page.view === THEMES.view ? 'Back to themes' : 'Back to book'
+    case 'book': return parent.page.view === THEMES.view ? 'Back to themes' : 'Back to map'
     case 'all': return 'Back to all notes'
     case 'theme': return 'Back to theme'
     case 'members': return 'Back to notes'
@@ -200,16 +200,15 @@ export function BookMap({
     setNotesOpened(true)
     goTo(ALL, trigger)
   }
-  const openBook = (trigger: HTMLButtonElement): void => {
-    const visit = history.slice().reverse().find(({ page }) => bookView(page) !== undefined)
-    goTo(visit && bookView(visit.page) === THEMES.view ? THEMES : NOTE_MAP, trigger)
-  }
+  const visit = history.slice().reverse().find(({ page }) => bookView(page) !== undefined)
+  const bookDestination = visit && bookView(visit.page) === THEMES.view ? THEMES : NOTE_MAP
+  const openBook = (trigger: HTMLButtonElement): void => goTo(bookDestination, trigger)
 
   const navigation = (page: BookPage, inOverlay = false): React.JSX.Element => {
     const trail = scopeTrail(page, title, inOverlay)
     const parentKeys = history.slice(0, -1).map(visitKey)
     return (
-      <nav className="book-map-navigation" aria-label="Book path">
+      <nav className="book-map-navigation" aria-label="Note map path">
         {previous && page.kind !== 'note' && (
           <button className="graph-ctl book-back-to-themes" onClick={goBack} data-book-entry>
             ← {backLabel(previous)}
@@ -235,7 +234,7 @@ export function BookMap({
   const scopeSelect = (
     <StatusSelect
       kind="book-scope"
-      title="Book map scope"
+      title="Note map scope"
       prefix="Scope: "
       value={current.scope}
       options={BOOK_SCOPE_OPTIONS}
@@ -251,7 +250,7 @@ export function BookMap({
   const viewSelect = !showingOverlay && overview && currentBookView && (
     <StatusSelect
       kind="book-view"
-      title="Book view"
+      title="Distilled notes view"
       prefix="View: "
       value={currentBookView}
       options={BOOK_VIEW_OPTIONS}
@@ -291,7 +290,7 @@ export function BookMap({
     scopeLabel: title,
     onOpenInEditor: openGraphNote,
     onClose,
-    emptyMessage: 'This run staged no notes with matching source quotes.'
+    emptyMessage: 'No notes were staged with matching source quotes.'
   }
   // The overview and visited note/overlay maps are reusable. The remaining
   // views stay mounted only while in the Back path, including across deep jumps.
@@ -311,8 +310,8 @@ export function BookMap({
           {vaultDistill && <span>Model-drafted notes and relations from a vault snapshot</span>}
           {gallery && !(current.page.kind === 'note' && current.page.path === gallery) && (
             <button type="button" className="status-btn"
-              onClick={(event) => openStagedNote(gallery, title, 'Back to book', event.currentTarget)}>
-              Open book details
+              onClick={(event) => openStagedNote(gallery, title, backLabel(current), event.currentTarget)}>
+              Open details
             </button>
           )}
           {exportAction}
@@ -333,7 +332,7 @@ export function BookMap({
             {showNavigation && navigation(page)}
             {key === NOTE_MAP.view && (overview === undefined ? (
               <div className="book-details">
-                <div className="graph-empty" role="status">Loading book map…</div>
+                <div className="graph-empty" role="status">Loading note map…</div>
                 <div className="graph-toolbar"><div className="graph-toolbar-right">
                   {paneActive && statusSlot}
                   <button className="graph-close" onClick={onClose}>✕ Close</button>
@@ -387,6 +386,7 @@ export function BookMap({
                   backLabel={page.backLabel}
                   onBack={goBack}
                   onOpenBook={openBook}
+                  openBookLabel={bookDestination === THEMES ? 'Go to overview' : 'Go to map'}
                   onOpenTheme={openTheme}
                 />
                 {paneActive && <BookFooter onClose={onClose}>{statusSlot}</BookFooter>}

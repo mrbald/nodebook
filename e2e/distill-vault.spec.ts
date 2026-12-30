@@ -86,6 +86,7 @@ test('reviews a vault run before sending, checks a cited relation, and explicitl
     const prepare = async (): Promise<void> => {
       await distill.click()
       await page.getByRole('button', { name: 'Review reading plan' }).click()
+      await expect(confirmation).toHaveAccessibleDescription(/Send passages from 2 of 2 vault notes/)
       await expect(confirmation).toContainText(destination)
       await expect(confirmation).toContainText('staged until you merge')
     }
@@ -104,7 +105,7 @@ test('reviews a vault run before sending, checks a cited relation, and explicitl
     await page.getByRole('button', { name: 'Pause', exact: true }).click()
     const paused = page.locator('.run-item').filter({ hasText: 'Vault · paused' })
     await paused.getByRole('button', { name: 'Resume', exact: true }).click()
-    await expect(page.getByText('Staged 2 notes.', { exact: false })).toBeVisible({ timeout: 12_000 })
+    await expect(page.getByText('Staged 2 notes from “Vault snapshot”.', { exact: false })).toBeVisible({ timeout: 12_000 })
     expect(reads()).toHaveLength(2)
     expect(reads()[1]).toContain(THRESHOLD)
     server.closeAllConnections()
@@ -123,9 +124,9 @@ test('reviews a vault run before sending, checks a cited relation, and explicitl
     }))
 
     await page.locator('.graph-close:visible').click()
-    await row.getByRole('button', { name: /^Open run/ }).click()
-    await page.getByRole('button', { name: 'Export book…' }).click()
-    const exportDialog = page.getByRole('dialog', { name: 'Export a distilled book' })
+    await row.getByRole('button', { name: /^Open notes for / }).click()
+    await page.getByRole('button', { name: 'Export notes…' }).click()
+    const exportDialog = page.getByRole('dialog', { name: 'Export distilled notes' })
     const includeSource = exportDialog.getByRole('checkbox', { name: 'Include source text' })
     await expect(includeSource).not.toBeChecked()
     await includeSource.check()

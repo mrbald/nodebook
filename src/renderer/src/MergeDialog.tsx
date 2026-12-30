@@ -96,7 +96,7 @@ export function MergeDialog({
             )}
           </ul>
           {vaultDistill && <p>
-            If this run includes source text, Merge saves the entire captured vault snapshot in <code>Sources/</code>,
+            If these distilled notes include source text, Merge saves the entire captured vault snapshot in <code>Sources/</code>,
             including passages outside the reading sample.
           </p>}
         </div>

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
-import { lstatSync } from 'node:fs'
 import { basename, isAbsolute, join, normalize, relative } from 'node:path'
 import { setImmediate as yieldToLoop } from 'node:timers/promises'
 import type { DistillVaultEvidence, MarkdownFile } from '../../shared/types'
-import { ignoredInVault, withinRoot } from '../paths'
+import { checkVaultRoot, ignoredInVault, vaultRootIdentity, withinRoot } from '../paths'
+export { checkVaultRoot, vaultRootIdentity } from '../paths'
 import { chunkMarkdown, type Chunk } from '../rag/chunk'
 import type { ProviderConfig } from '../rag/provider'
 import { ANTHROPIC_DEFAULT_MODEL, OLLAMA_DEFAULT_URL } from '../rag/chat'
@@ -75,22 +75,6 @@ export function vaultProviderDestination(config: ProviderConfig | null): string 
     }
   }
   return label + modelLabel
-}
-
-export function vaultRootIdentity(root: string): string | undefined {
-  try {
-    const stat = lstatSync(root, { bigint: true })
-    if (stat.isDirectory()) return `${stat.dev}:${stat.ino}`
-  } catch {
-    // The current vault disappeared.
-  }
-  return undefined
-}
-
-export function checkVaultRoot(root: string, identity?: string): string {
-  const current = vaultRootIdentity(root)
-  if (!current || (identity && current !== identity)) throw new Error('The vault folder changed. Open it again.')
-  return current
 }
 
 /** Use visible Markdown from the ordinary vault scanner, in its listing order.

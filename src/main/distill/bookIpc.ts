@@ -18,7 +18,7 @@ export function registerBookIpc(context: () => Context | null, window: () => Bro
     return ctx
   }
   const stillOpen = (ctx: Context): void => {
-    if (context()?.owner !== ctx.owner) throw new Error('The vault changed. Open the book again.')
+    if (context()?.owner !== ctx.owner) throw new Error('The vault changed. Open the distilled notes again.')
   }
 
   ipcMain.handle('book:provenance', (_e, id: string) => readingProvenance(current().root, id))
@@ -42,10 +42,10 @@ export function registerBookIpc(context: () => Context | null, window: () => Bro
   ipcMain.handle('book:exportSave', async (_e, token: string) => {
     const ctx = current()
     const approved = preview
-    if (!approved || approved.owner !== ctx.owner || approved.token !== token) throw new Error('Review the book again before saving.')
-    const filename = noteName(approved.bundle.book.title).replace(/^\.+/, '').trim() || 'Distilled book'
-    const opts = { title: 'Save distilled book', defaultPath: `${filename}.nbbook`,
-      filters: [{ name: 'Nodebook distilled book', extensions: ['nbbook'] }] }
+    if (!approved || approved.owner !== ctx.owner || approved.token !== token) throw new Error('Review the notes again before saving.')
+    const filename = noteName(approved.bundle.book.title).replace(/^\.+/, '').trim() || 'Distilled notes'
+    const opts = { title: 'Save distilled notes', defaultPath: `${filename}.nbbook`,
+      filters: [{ name: 'Nodebook distilled notes', extensions: ['nbbook'] }] }
     const parent = window()
     const result = parent ? await dialog.showSaveDialog(parent, opts) : await dialog.showSaveDialog(opts)
     if (result.canceled || !result.filePath) return false
@@ -57,8 +57,8 @@ export function registerBookIpc(context: () => Context | null, window: () => Bro
   })
   ipcMain.handle('book:import', async () => {
     const ctx = current()
-    const opts: Electron.OpenDialogOptions = { title: 'Open distilled book', properties: ['openFile'],
-      filters: [{ name: 'Nodebook distilled book', extensions: ['nbbook'] }] }
+    const opts: Electron.OpenDialogOptions = { title: 'Open distilled notes', properties: ['openFile'],
+      filters: [{ name: 'Nodebook distilled notes', extensions: ['nbbook'] }] }
     const parent = window()
     const result = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts)
     if (result.canceled || !result.filePaths[0]) return null
@@ -67,7 +67,7 @@ export function registerBookIpc(context: () => Context | null, window: () => Bro
     let bytes: Buffer
     try {
       const stat = await file.stat()
-      if (!stat.isFile() || stat.size > BOOK_ARCHIVE_LIMIT || stat.size < 22) throw new Error('Invalid book archive size.')
+      if (!stat.isFile() || stat.size > BOOK_ARCHIVE_LIMIT || stat.size < 22) throw new Error('Invalid .nbbook file size.')
       bytes = Buffer.allocUnsafe(stat.size)
       let offset = 0
       while (offset < bytes.length) {

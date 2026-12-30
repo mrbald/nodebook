@@ -88,7 +88,7 @@ test('saves a verified reading copy through the staged reader and keeps old cita
     await expect(first.page.getByLabel('Decoded text preview')).toContainText(text)
     await first.page.getByRole('button', { name: 'Use reading copy' }).click()
     await expect(first.page.locator('.staged-note-rendered:visible')).toContainText(text)
-    await first.page.getByRole('button', { name: 'Show run text' }).click()
+    await first.page.getByRole('button', { name: 'Show saved source text' }).click()
     await expect(first.page.locator('.staged-note-rendered:visible')).toContainText(oldQuote)
     await first.page.getByRole('button', { name: 'Show reading copy' }).click()
     await expect(first.page.locator('.staged-note-rendered:visible')).toContainText(text)
@@ -107,7 +107,7 @@ test('saves a verified reading copy through the staged reader and keeps old cita
     await openStagedNote(page, 'Concept')
     await expect(page.getByText(/note was extracted from damaged text/)).toBeVisible()
     await page.locator('.source-cite:visible').click()
-    await expect(page.getByText(/passage comes from the damaged source/)).toBeVisible()
+    await expect(page.getByText('This passage comes from damaged text in the saved source document.')).toBeVisible()
     await expect(page.locator('.staged-source mark')).toHaveText(oldQuote)
   } finally {
     await closeElectron(app)

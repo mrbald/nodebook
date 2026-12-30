@@ -44,7 +44,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      # The Electron e2e drives a real window, so it needs a virtual display and
-      # Chromium's shared libraries (Electron links the same set).
-      - run: npx playwright install-deps chromium
+      # The browser fixture needs Chromium's headless shell. Electron shares
+      # Chromium's system libraries and needs a virtual display.
+      - run: npx playwright install --with-deps --only-shell chromium
       - run: xvfb-run --auto-servernum npm run test:e2e

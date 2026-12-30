@@ -231,7 +231,7 @@ export async function exportReading(
   if (!meta) throw new Error('Finish the reading before exporting it.')
   const saved = readRunSource(vault, id)
   const exchange = readBookExchange(vault, id)
-  if (saved?.exchanged && !exchange) throw new Error('The imported book’s provenance is unavailable. Reopen its archive to export it again.')
+  if (saved?.exchanged && !exchange) throw new Error('Provenance for the imported notes is unavailable. Reopen the .nbbook file to export the notes again.')
   const staged = readRunNotes(vault, id)
   const sourceNote = staged.find((note) => note.name === sourceNoteName(meta.source) && parseDocumentNote(note.content))
   const sourceText = saved?.text ?? (sourceNote && sourceNote.content.slice(metadataLength(sourceNote.content)))
@@ -414,7 +414,7 @@ export function importReading(vault: string, { book, images }: BookBundle): stri
     noteFiles: [...names].map(([id, name]) => ({ id, name })),
     ...(book.source === undefined ? { gallery: sourceName } : {})
   } satisfies BookExchangeRecord)
-  if (Buffer.byteLength(exchangeRecord) > EXCHANGE_RECORD_LIMIT) throw new Error('Book provenance exceeds the supported size.')
+  if (Buffer.byteLength(exchangeRecord) > EXCHANGE_RECORD_LIMIT) throw new Error('The provenance record exceeds the supported size.')
   if (!localDirectory(vault, root, true)) throw new Error('Staged readings are unavailable.')
   const base = distillRunId(file).replace(/\.{2,}/g, '.')
   const id = uniqueRunId(base, [...readdirSync(root), ...archivedFigureRunIds(vault), ...archivedVaultRunIds(vault), ...RESERVED_RUN_IDS])

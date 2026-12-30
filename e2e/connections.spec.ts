@@ -59,6 +59,52 @@ test.afterAll(async () => {
   await closeElectron(app)
 })
 
+test('vault controls stay aligned with and without a note at both window widths', async () => {
+  const sidebar = page.locator('.sidebar')
+  const open = sidebar.getByRole('button', { name: 'Open vault', exact: true })
+  const create = sidebar.getByRole('button', { name: 'New vault', exact: true })
+  const map = sidebar.getByRole('button', { name: 'Whole vault map', exact: true })
+  const search = sidebar.getByRole('textbox', { name: 'Search notes', exact: true })
+  const resize = async (width: number): Promise<void> => {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size, 730), width)
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width)
+  }
+  const assertAligned = async (): Promise<void> => {
+    const [openBox, createBox, mapBox, searchBox] = await Promise.all(
+      [open, create, map, search].map((control) => control.boundingBox())
+    )
+    if (!openBox || !createBox || !mapBox || !searchBox) throw new Error('Vault control is missing')
+    expect(openBox.x).toBeCloseTo(searchBox.x, 0)
+    expect(mapBox.x).toBeCloseTo(searchBox.x, 0)
+    expect(mapBox.width).toBeCloseTo(searchBox.width, 0)
+    expect(createBox.x + createBox.width).toBeCloseTo(searchBox.x + searchBox.width, 0)
+    expect(openBox.y).toBeCloseTo(createBox.y, 0)
+    expect(openBox.width).toBeCloseTo(createBox.width, 0)
+  }
+  try {
+    for (const width of [1100, 820]) {
+      await resize(width)
+      await expect(page.locator('.empty')).toHaveText('Select a note')
+      await expect(page.locator('.backlinks')).toHaveCount(0)
+      await assertAligned()
+    }
+    await page.locator('.tree-file', { hasText: 'SelfRef' }).click()
+    for (const width of [820, 1100]) {
+      await resize(width)
+      await assertAligned()
+      const panel = page.locator('.backlinks')
+      const link = panel.getByRole('button', { name: 'Graph Model', exact: true })
+      await expect(link).toBeVisible()
+      const bounds = await panel.boundingBox()
+      if (!bounds) throw new Error('Connections panel is missing')
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width)
+      await expect.poll(() => panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    }
+  } finally {
+    await resize(1100)
+  }
+})
+
 test('the Connections panel hides self-references', async () => {
   await page.locator('.tree-file', { hasText: 'SelfRef' }).click()
   const panel = page.locator('.backlinks')
