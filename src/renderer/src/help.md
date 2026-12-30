@@ -30,6 +30,10 @@ Try these in a note.
 - [ ] Check the date
 - Record the **result** and its *source*.
 
+| Year | Finding |
+| ---: | --- |
+| 1815 | Ada Lovelace is born |
+
 > A quotation from the interview.
 
 [Project website](https://example.org)
@@ -38,6 +42,8 @@ Try these in a note.
 print("First observation")
 ```
 ````
+
+Live preview and Reading show lists, tables and task boxes as they will print. In Live preview, click a task box to tick or clear it. Click in a table, or move into it with the arrow keys, to edit its text. A wide table scrolls sideways. To put a `|` in a cell, type `\|`.
 
 For a paper copy, choose **File → Print…**. To save the formatted note as a PDF, choose **File → Export PDF…**.
 

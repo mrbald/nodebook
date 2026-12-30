@@ -56,7 +56,7 @@ function headingText(state: EditorState, heading: SyntaxNode): string {
 
 /** Where the block of properties at the top ends. Its closing `---` would
  *  otherwise turn the last property into a heading. */
-function propertiesEnd(state: EditorState): number {
+export function propertiesEnd(state: EditorState): number {
   const fence = /^---[ \t]*$/
   if (!fence.test(state.doc.line(1).text)) return 0
   for (let n = 2; n <= state.doc.lines; n++) {

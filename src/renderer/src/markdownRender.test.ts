@@ -48,3 +48,19 @@ it('keeps only web destinations actionable in staged markdown', () => {
   expect(staged).toContain('<a href="https://example.com/read">Web</a>')
   expect(renderMarkdown(text)).toContain('<a href="note.md">Local</a>')
 })
+
+
+it('keeps the whole wikilink for a reader who follows it, and names a heading link', () => {
+  const html = renderMarkdown('[[Twin#Early life|early]] [[#Later]]')
+  expect(html).toContain('data-target="Twin" data-link="Twin#Early life|early">early</a>')
+  expect(html).toContain('data-link="#Later">Later</a>')
+})
+
+
+it('shows task boxes that cannot be changed', () => {
+  const html = renderMarkdown('- [ ] open\n- [x] **done**\n- [y] neither\n\n1. [X] first\n\n[ ] text')
+  expect(html.match(/<input type="checkbox" disabled=""/g)).toHaveLength(3)
+  expect(html.match(/checked=""/g)).toHaveLength(2)
+  expect(html).toContain('[y] neither')
+  expect(html).toContain('<p>[ ] text</p>')
+})

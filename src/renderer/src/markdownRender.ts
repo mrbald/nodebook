@@ -23,12 +23,14 @@ function wikilink(md: MarkdownItInstance): void {
     if (!silent) {
       const answer = (state.env as { answer?: AnswerContext } | undefined)?.answer
       const target = answer ? inner.trim() : inner.split('|')[0].split('#')[0].trim()
-      const display = inner.includes('|') ? inner.split('|')[1].trim() : inner.split('#')[0].trim()
+      const display = inner.includes('|') ? inner.split('|')[1].trim() : (inner.split('#')[0] || inner.slice(1)).trim()
       const citation = answer?.passages.get(target)
       if (!answer || citation) {
         const open = state.push('link_open', 'a', 1)
         open.attrSet('class', citation ? 'wikilink ask-citation' : 'wikilink')
         open.attrSet('data-target', target)
+        // The whole link, heading included, for a reader who follows it.
+        if (!answer) open.attrSet('data-link', inner.trim())
         if (citation) {
           open.attrSet('href', '#')
           answer?.cited.add(target)
@@ -44,11 +46,29 @@ function wikilink(md: MarkdownItInstance): void {
 }
 
 // `html: false` blocks raw-HTML injection, so the rendered string is safe to
-// drop into the DOM. On-screen reading is done by CodeMirror's Reading mode;
-// this fully-rendered HTML is used only for Print / Export-PDF, where CM can't
-// help (it virtualizes off-screen lines and would print only what's visible).
+// drop into the DOM. CodeMirror shows notes on screen and uses this only for
+// their tables. The whole note is rendered here for Print / Export-PDF, where CM
+// can't help (it virtualizes off-screen lines and would print only what's visible).
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false })
 md.use(wikilink)
+
+// `- [ ] text` gets a box that shows its state and cannot be changed.
+md.core.ruler.after('inline', 'task-boxes', (state) => {
+  const { tokens } = state
+  for (let i = 2; i < tokens.length; i++) {
+    if (tokens[i].type !== 'inline' || tokens[i - 2].type !== 'list_item_open') continue
+    const text = tokens[i].children?.[0]
+    const mark = text?.type === 'text' && /^\[([ xX])\][ \t]+/.exec(text.content)
+    if (!mark) continue
+    text.content = text.content.slice(mark[0].length)
+    tokens[i - 2].attrJoin('class', 'task-item')
+    const box = new state.Token('task_box', 'input', 0)
+    box.attrSet('type', 'checkbox')
+    box.attrSet('disabled', '')
+    if (mark[1] !== ' ') box.attrSet('checked', '')
+    tokens[i].children!.unshift(box)
+  }
+})
 
 // A linked picture opens the local figure viewer. Suppress the enclosing
 // hyperlink as well as its keyboard target when rendering that picture alone.
