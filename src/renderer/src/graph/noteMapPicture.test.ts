@@ -42,7 +42,7 @@ describe('a picture of a map of dots', () => {
       link({ emphasis: 'lit', color: '#e06c75' }), link({ emphasis: 'faded', dash: '4 3' })
     ])
     expect(svg).toMatch(/<g opacity="0.95"><path[^>]* stroke="#e06c75" stroke-width="1.25"/)
-    expect(svg).toMatch(/<g opacity="0.14"><path[^>]* stroke-dasharray="4 3"/)
+    expect(svg).toMatch(/<g opacity="0.2"><path[^>]* stroke-dasharray="4 3"/)
   })
 
   it('tells themes, missing, pinned and central notes apart', () => {
