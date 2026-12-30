@@ -1,7 +1,7 @@
 import MarkdownIt from 'markdown-it'
 import { linkable, linkText } from '@shared/markdown/linkText'
 import type { targetResolver } from '@shared/markdown/resolveTarget'
-import { readName, writeName, type NoteMap, type Placement, type ReadMap, type WrittenName } from '@shared/noteMap'
+import { PLAIN_MAP, readName, writeName, type NoteMap, type Placement, type ReadMap, type WrittenName } from '@shared/noteMap'
 import { layoutName, type MapLayout } from './graph/mapLayoutPreference'
 import type { Point } from './graph/layout'
 
@@ -33,13 +33,21 @@ export interface KeptMap extends MapArrangement {
   focus: string | null
 }
 
-/** The relationships Nodebook adds to a map, by the words its key shows for them. */
+/** The links Nodebook itself adds to a map, by the words its key shows for them. */
 export const RELATED = '~related'
 /** Synthetic overlay relation joining two notes that share a name (main/graph.ts). */
 export const SAME_NAME = 'same_name'
 export const relLabel = (rel: string): string =>
   rel === RELATED ? '✨ related' : rel === SAME_NAME ? 'same name' : rel
-const relationOf = (label: string): string => [RELATED, SAME_NAME].find((rel) => relLabel(rel) === label) ?? label
+
+/** A link type in a block. A relationship has the name its field has in a note.
+ *  Suggested links have no field, so they go by their label, which no field can
+ *  have. `same_name` links are only on maps of a book, which no note can keep. */
+const writeRelation = (rel: string): WrittenName | null => writeName(rel === RELATED ? relLabel(rel) : rel)
+const relationOf = (name: WrittenName): string => {
+  const words = wordsOf(name)
+  return words === relLabel(RELATED) ? RELATED : words
+}
 
 /** The middle of the space every layout fills. Places are kept from there. */
 export const MAP_MIDDLE: Point = { x: 400, y: 300 }
@@ -79,9 +87,9 @@ export function openKeptMap(map: NoteMap, resolve: ResolveLink): KeptMap {
     showSources: map.source,
     showRelated: map.related,
     cap: map.show,
-    // A graph asked for a note that is not there answers with the whole vault.
+    // The card already names the notes that are gone.
     expanded: new Set([...ids(map.expand)].filter((id) => !isMissing(id))),
-    hiddenRels: new Set(map.hideLinks.map((name) => relationOf(wordsOf(name)))),
+    hiddenRels: new Set(map.hideLinks.map(relationOf)),
     hiddenNodes: ids(map.hideNotes),
     hiddenFolders: new Set(map.hideFolders.map(wordsOf)),
     dragged: places(map.placed),
@@ -91,69 +99,84 @@ export function openKeptMap(map: NoteMap, resolve: ResolveLink): KeptMap {
 
 /**
  * The block for a map as it is now, in the note at `file`. `was` is the block it
- * was opened from, whose own names for its notes stay. `lost` counts the notes
- * and filters that no line can name. Null if that is the note in the middle.
+ * was opened from. Each name on its lines stays there as the reader wrote it, as
+ * long as the map still has what it names. `lost` counts the notes and filters that
+ * no line can name. Null if that is the note in the middle.
  */
-export function keepMap(kept: KeptMap, { file, root, resolve, was }: {
+export function keepMap(kept: KeptMap, { file, root, resolve, was = PLAIN_MAP }: {
   file: string
   root: string
   resolve: ReturnType<typeof targetResolver>
   was?: NoteMap
 }): { map: NoteMap; lost: number } | null {
   let lost = 0
-  const known = new Map<string, WrittenName>()
-  if (was) {
-    const names = [was.note ?? [], was.expand, was.hideNotes, was.pinned.map(({ name }) => name), was.placed.map(({ name }) => name)].flat()
-    for (const name of names) {
-      const id = idOf(name, (target) => resolve(target, file).id)
-      if (!known.has(id)) known.set(id, name)
-    }
-  }
+  const id = (name: WrittenName): string => idOf(name, (target) => resolve(target, file).id)
+  // An alias on another line can name a note that no path can.
+  const known = new Map([was.note ?? [], was.expand, was.hideNotes, [...was.placed, ...was.pinned].map(({ name }) => name)]
+    .flat().map((name) => [id(name), name]))
   const nameOf = (id: string): WrittenName | null => {
     if (id.startsWith(VALUE)) return writeName(id.slice(VALUE.length))
     const missing = isMissing(id) ? id.slice(GHOST.length) : null
     const text = missing === null ? linkText(id, file, root, resolve)
       : linkable(missing) && resolve(missing, file).id === id ? missing : undefined
-    return text && !/[\r\n]/.test(text) ? `[[${text}]]` : null
+    return text && !/[\r\n]/.test(text) ? `[[${text}]]` : known.get(id) ?? null
   }
-  const named = <T>(entries: Iterable<T>, write: (entry: T) => WrittenName | null): { entry: T; name: WrittenName }[] =>
-    [...entries].flatMap((entry) => {
-      const name = write(entry)
-      if (name === null) lost++
-      return name === null ? [] : { entry, name }
+  /** What `before` has of `wanted`, and then a line's name for each of the others. */
+  const names = <T>(
+    wanted: Iterable<string>, before: T[], idIn: (entry: T) => string, write: (id: string) => T | null
+  ): T[] => {
+    const left = new Set(wanted)
+    const stay = before.filter((entry) => left.has(idIn(entry)))
+    for (const entry of stay) left.delete(idIn(entry))
+    const added = [...left].flatMap((id) => write(id) ?? [])
+    lost += left.size - added.length
+    return [...stay, ...added]
+  }
+  const places = (points: ReadonlyMap<string, Point>, before: Placement[], elsewhere: Placement[]): Placement[] => {
+    const at = (id: string): { x: number; y: number } => {
+      const { x, y } = points.get(id)!
+      return { x: x - MAP_MIDDLE.x, y: y - MAP_MIDDLE.y }
+    }
+    // Pinning a note that was moved takes its name from the other line.
+    const other = new Map(elsewhere.map(({ name }) => [id(name), name]))
+    const moved = new Set<string>()
+    return names(points.keys(), before, ({ name }) => id(name), (id) => {
+      const name = other.get(id) ?? nameOf(id)
+      return name === null ? null : { name, ...at(id) }
+    }).map((entry) => {
+      // Two links can name one note. The first line has its place.
+      if (moved.has(id(entry.name))) return entry
+      moved.add(id(entry.name))
+      return { name: entry.name, ...at(id(entry.name)) }
     })
-  const note = (id: string): WrittenName | null => known.get(id) ?? nameOf(id)
-  const names = (ids: Iterable<string>, write = note): WrittenName[] => named(ids, write).map(({ name }) => name)
-  const places = (points: Iterable<[string, Point]>): Placement[] =>
-    named(points, ([id]) => note(id)).map(({ entry: [, { x, y }], name }) => ({ name, x: x - MAP_MIDDLE.x, y: y - MAP_MIDDLE.y }))
-  const focus = kept.focus === null ? null : note(kept.focus)
-  if (kept.focus !== null && focus === null) return null
-  // The map could not open these, and the notes can come back.
-  const missing = (was?.expand ?? []).map((name) => idOf(name, (target) => resolve(target, file).id)).filter(isMissing)
-  return {
-    map: {
-      note: focus,
-      depth: kept.depth,
-      layout: kept.layout,
-      source: kept.showSources,
-      related: kept.showRelated,
-      show: kept.cap,
-      expand: names([...kept.expanded, ...new Set(missing)]),
-      hideLinks: names(kept.hiddenRels, (rel) => writeName(relLabel(rel))),
-      hideNotes: names(kept.hiddenNodes),
-      hideFolders: names(kept.hiddenFolders, writeName),
-      // A pinned note stands where it is pinned, wherever it was dragged before.
-      placed: places([...kept.dragged].filter(([id]) => !kept.pinned.has(id))),
-      pinned: places(kept.pinned)
-    },
-    lost
   }
+  const note = kept.focus === null ? null : was.note !== null && id(was.note) === kept.focus ? was.note : nameOf(kept.focus)
+  if (kept.focus !== null && note === null) return null
+  // The map could not open an expansion that is missing, and the note can come back.
+  const expanded = [...kept.expanded, ...was.expand.map(id).filter(isMissing)]
+  // A pinned note stands where it is pinned, wherever it was dragged before.
+  const dragged = new Map([...kept.dragged].filter(([id]) => !kept.pinned.has(id)))
+  const map: NoteMap = {
+    note,
+    depth: kept.depth,
+    layout: kept.layout,
+    source: kept.showSources,
+    related: kept.showRelated,
+    show: kept.cap,
+    expand: names(expanded, was.expand, id, nameOf),
+    hideLinks: names(kept.hiddenRels, was.hideLinks, relationOf, writeRelation),
+    hideNotes: names(kept.hiddenNodes, was.hideNotes, id, nameOf),
+    hideFolders: names(kept.hiddenFolders, was.hideFolders, wordsOf, writeName),
+    placed: places(dragged, was.placed, was.pinned),
+    pinned: places(kept.pinned, was.pinned, was.placed)
+  }
+  return { map, lost }
 }
 
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`
 /** More names than this would make a card a page. */
 const MOST_NAMES = 10
-const listed = (names: string[]): string =>
+export const listed = (names: string[]): string =>
   names.slice(0, MOST_NAMES).join(', ') + (names.length > MOST_NAMES ? ` and ${names.length - MOST_NAMES} more` : '')
 
 /** What a map holds, in words: the same on the card and on paper. */

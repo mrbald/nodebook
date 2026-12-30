@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  findMapBlocks, mapSource, PLAIN_MAP, readName, readNoteMap, updateMapBlock, writeName, writeNoteMap, type MapSource, type NoteMap
+  findMapBlocks, PLAIN_MAP, readName, readNoteMap, updateMapBlock, writeName, writeNoteMap, type MapSource, type NoteMap
 } from './noteMap'
 
 const map = (part: Partial<NoteMap>): NoteMap => ({ ...PLAIN_MAP, ...part })
@@ -69,6 +69,19 @@ describe('a map block', () => {
     })
   })
 
+  it('has a list of any length', () => {
+    const names = Array.from({ length: 130_000 }, (_, i) => `n${i}`)
+    const text = `hide notes: ${names.join(', ')}`
+    expect(readNoteMap(text).hideNotes).toHaveLength(130_000)
+    expect(writeNoteMap(map({ hideNotes: names }))).toBe(`\`\`\`map\n${text}\n\`\`\``)
+  })
+
+  it('is not written when it would read back as another map', () => {
+    // The two backticks make a line of code, where a link is not a link.
+    expect(writeNoteMap(map({ hideNotes: ['`a', '[[Ada]]', 'b`'] }))).toBeNull()
+    expect(writeNoteMap(map({ pinned: [{ name: '[[Ada]]', x: 1e8, y: 0 }] }))).toBeNull()
+  })
+
   it('has no way to write words with a line break', () => {
     expect(writeName('a\nb')).toBeNull()
     expect(readName('[[a/Ada#Life|her]]')).toEqual({ link: 'a/Ada' })
@@ -95,12 +108,13 @@ describe('findMapBlocks', () => {
 })
 
 describe('updateMapBlock', () => {
-  const sourceOf = (note: string, at = 0): MapSource =>
-    mapSource(findMapBlocks(note).map(({ from, to }) => note.slice(from, to)), at)
-  const update = (note: string, change: (now: NoteMap) => NoteMap, at = 0): string | undefined => {
-    const now = readNoteMap(findMapBlocks(note)[at].inside.text)
-    return updateMapBlock(note, sourceOf(note, at), change(now))?.content
+  /** The note after the update, or why there was none. */
+  const updated = (content: string, source: MapSource, next: NoteMap): string => {
+    const done = updateMapBlock(content, source, next)
+    return typeof done === 'string' ? done : done.content
   }
+  const update = (note: string, change: (now: NoteMap) => NoteMap, at = 0): string =>
+    updated(note, { note, at }, change(readNoteMap(findMapBlocks(note)[at].inside.text)))
 
   it('changes only the lines that say something else', () => {
     const note = [
@@ -125,7 +139,7 @@ describe('updateMapBlock', () => {
   })
 
   it('leaves a block alone when a line in it ends with only a carriage return', () => {
-    expect(update('```map\rlayout: tree\r```\r', (now) => ({ ...now, layout: 'radial' }))).toBeUndefined()
+    expect(update('```map\rlayout: tree\r```\r', (now) => ({ ...now, layout: 'radial' }))).toBe('unfit')
     // Elsewhere in the note it does no harm.
     expect(update('a\r\n```map\nlayout: tree\n```\rb', (now) => ({ ...now, layout: 'radial' })))
       .toBe('a\r\n```map\nlayout: radial\n```\rb')
@@ -137,24 +151,48 @@ describe('updateMapBlock', () => {
 
   it('tells two blocks with the same text apart, and can update again', () => {
     const note = '```map\nlayout: tree\n```\n\n```map\nlayout: tree\n```\n'
-    const once = updateMapBlock(note, sourceOf(note, 1), map({ layout: 'radial' }))!
+    const once = updateMapBlock(note, { note, at: 1 }, map({ layout: 'radial' }))
+    if (typeof once === 'string') throw new Error(once)
     expect(once.content).toBe('```map\nlayout: tree\n```\n\n```map\nlayout: radial\n```\n')
-    expect(updateMapBlock(once.content, once.source, map({ layout: 'blocks' }))!.content)
+    expect(updated(once.content, once.source, map({ layout: 'blocks' })))
       .toBe('```map\nlayout: tree\n```\n\n```map\nlayout: blocks\n```\n')
   })
 
-  it('refuses when the note no longer has the block as it was', () => {
+  it('refuses when the note no longer has the maps it had', () => {
     const note = '```map\nlayout: tree\n```\n'
-    const source = sourceOf(note)
-    expect(updateMapBlock(note.replace('tree', 'radial'), source, PLAIN_MAP)).toBeNull()
-    expect(updateMapBlock(`${note}\n${note}`, source, PLAIN_MAP)).toBeNull()
-    expect(updateMapBlock('Gone', source, PLAIN_MAP)).toBeNull()
-    expect(updateMapBlock(`New text\n\n${note}`, source, PLAIN_MAP)?.content).toBe('New text\n\n```map\n```\n')
+    const source = { note, at: 0 }
+    expect(updated(note.replace('tree', 'radial'), source, PLAIN_MAP)).toBe('changed')
+    expect(updated(`${note}\n${note}`, source, PLAIN_MAP)).toBe('changed')
+    expect(updated('Gone', source, PLAIN_MAP)).toBe('changed')
+    expect(updated(`New text\n\n${note}`, source, PLAIN_MAP)).toBe('New text\n\n```map\n```\n')
+    expect(updated(note.replaceAll('\n', '\r\n'), source, PLAIN_MAP)).toBe('```map\r\n```\r\n')
+  })
+
+  it('never takes another map for the one that was opened', () => {
+    const maps = (a: string, b: string): string => `# A\n\n\`\`\`map\nlayout: ${a}\n\`\`\`\n\n# B\n\n\`\`\`map\nlayout: ${b}\n\`\`\`\n`
+    // The second map now has the text that the opened one had.
+    expect(updated(maps('force', 'tree'), { note: maps('tree', 'radial'), at: 0 }, map({ layout: 'groups' }))).toBe('changed')
+    // Two that look the same can trade places, which only the rest of the note shows.
+    const twins = maps('tree', 'tree')
+    expect(updated(twins.replace('# A', '# C'), { note: twins, at: 0 }, map({ layout: 'groups' }))).toBe('changed')
+  })
+
+  it('leaves every copy of a name, and a line that says what a plain map does', () => {
+    const note = '```map\nlayout: force\nhide links: a, "a", a\nhide links: a\n```'
+    expect(update(note, (now) => ({ ...now, related: false }))).toBe(note.replace(/```$/, 'related: off\n```'))
+  })
+
+  it('does not let a second line about one thing take over', () => {
+    expect(update('```map\nlayout: tree\nlayout: blocks\n```', (now) => ({ ...now, layout: 'force' })))
+      .toBe('```map\nlayout: force\nlayout: blocks\n```')
+    // Without its first line, the block would be a map of Bob, or show Ada where she was not.
+    expect(update('```map\nnote: [[Ada]]\nnote: [[Bob]]\n```', (now) => ({ ...now, note: null }))).toBe('unfit')
+    expect(update('```map\nplace: [[Ada]] 1, 1\nplace: [[Ada]] 2, 2\n```', (now) => ({ ...now, placed: [] }))).toBe('unfit')
   })
 
   it('stays small and quick with 300 moved notes', () => {
     const placed = Array.from({ length: 300 }, (_, i) => ({ name: `[[Some note with a name ${i}]]`, x: i * 1.3, y: -i * 2.7 }))
-    const block = writeNoteMap(map({ placed }))
+    const block = writeNoteMap(map({ placed }))!
     expect(block.length).toBeLessThan(20_000)
     expect(readNoteMap(inside(block)).placed).toHaveLength(300)
   })

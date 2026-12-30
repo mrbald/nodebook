@@ -2,7 +2,7 @@ import { markdown } from '@codemirror/lang-markdown'
 import { EditorState } from '@codemirror/state'
 import { GFM } from '@lezer/markdown'
 import { describe, expect, it } from 'vitest'
-import { blockAtCursor } from './notePlace'
+import { blockAtCursor, shownAtCursor } from './notePlace'
 
 /** The note after the block goes in. `‸` is the cursor, before and after. */
 function insert(note: string): string {
@@ -30,5 +30,24 @@ describe('blockAtCursor', () => {
     ['the properties', '---\nup: ‸x\n---\nText', '---\nup: x\n---\n\nBLOCK\n‸\nText']
   ])('keeps %s whole', (_name, note, after) => {
     expect(insert(note)).toBe(after)
+  })
+})
+
+describe('shownAtCursor', () => {
+  const block = '```map\nlayout: tree\n```'
+  const goesIn = (note: string): boolean => {
+    const at = note.indexOf('‸')
+    const state = EditorState.create({
+      doc: note.replace('‸', ''), selection: { anchor: at }, extensions: markdown({ extensions: [GFM] })
+    })
+    return shownAtCursor(state, block) !== null
+  }
+
+  it.each(['‸', '# One‸\n\nTwo', '```js\na‸\n```', `Other\n\n${block}‸`])('puts a block into %j', (note) => {
+    expect(goesIn(note)).toBe(true)
+  })
+
+  it.each(['```js\nlet a‸', '~~~\na\n\n```map\n‸', '<!-- a\n\nb‸'])('leaves %j alone, where it would be more of the text', (note) => {
+    expect(goesIn(note)).toBe(false)
   })
 })

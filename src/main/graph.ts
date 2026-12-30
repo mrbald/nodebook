@@ -1,5 +1,5 @@
 import { targetResolver, type NoteAlias, type ResolvedTarget } from '../shared/markdown/resolveTarget'
-import type { GraphData, GraphEdge, GraphNode, NoteKind } from '../shared/types'
+import type { GraphData, GraphEdge, GraphNode, GraphOptions, NoteKind } from '../shared/types'
 
 /**
  * Build a slice of the knowledge graph from the index's raw rows — pure and
@@ -20,8 +20,10 @@ import type { GraphData, GraphEdge, GraphNode, NoteKind } from '../shared/types'
  * unconfirmed name clash stays two dots — a clash is not evidence of identity.
  *
  * `focus` (a note *path*) gives a local depth-`d` neighbourhood; `null` gives the
- * whole graph capped to the highest-degree nodes. Edges in the result always
- * have both endpoints present (no dangling references).
+ * whole graph capped to the highest-degree nodes. `expand` adds the neighbours of
+ * more notes. A focus or an expanded note that the graph does not have adds nothing
+ * and is named in `absent`. Edges in the result always have both endpoints present
+ * (no dangling references).
  *
  * A note's `kind` (frontmatter, via the index) rides along on its node so the
  * map can draw a book or a theme differently. One kind also changes the graph
@@ -169,7 +171,7 @@ export function overlayGraph(
   primary: GraphRows,
   secondary: GraphRows,
   focus: string | null,
-  opts: { depth?: number; cap?: number; showSources?: boolean } = {}
+  opts: GraphOptions = {}
 ): GraphData {
   const g = buildGraph(
     [...primary.files, ...secondary.files],
@@ -287,11 +289,11 @@ export function resolveGraph(files: FileRow[], triples: TripleRow[]): ResolvedGr
   return { pathSet, kindOf, resolve, canon, aliasLabels, ghostLabel, edges }
 }
 
-/** Notes within `depth` steps. A value is shown but never crossed: sharing
- *  `status: draft` does not connect two notes. */
-function neighbourhood(focusId: string, depth: number, edges: ResolvedEdge[]): Set<string> {
-  const included = new Set<string>([focusId])
-  let frontier = new Set<string>([focusId])
+/** Notes within `depth` steps of any of `starts`. A value is shown but never crossed:
+ *  sharing `status: draft` does not connect two notes. */
+function neighbourhood(starts: string[], depth: number, edges: ResolvedEdge[]): Set<string> {
+  const included = new Set<string>(starts)
+  let frontier = new Set<string>(starts)
   for (let d = 0; d < depth && frontier.size > 0; d++) {
     const next = new Set<string>()
     for (const { subject, object } of edges) {
@@ -308,14 +310,19 @@ export function buildGraph(
   files: FileRow[],
   triples: TripleRow[],
   focus: string | null,
-  opts: { depth?: number; cap?: number; showSources?: boolean } = {}
+  opts: GraphOptions = {}
 ): GraphData {
   const depth = opts.depth ?? 1
   const cap = opts.cap ?? DEFAULT_GRAPH_CAP
   const showSources = opts.showSources ?? false
   const resolved = resolveGraph(files, triples)
   const { canon, kindOf, pathSet } = resolved
-  let shownEdges = resolved.edges
+
+  // A focus that was itself folded into another note opens its surviving node.
+  const focusId = focus ? canon(focus) : null
+  const asked = [...new Set([...(focus ? [focus] : []), ...(opts.expand ?? [])])]
+  const absent = asked.filter((path) => !pathSet.has(canon(path)))
+  const expanded = (opts.expand ?? []).map(canon).filter((id) => pathSet.has(id))
 
   // A `source` triple's (resolved) object is a source document — every note
   // distilled from it points back, so it collects one edge per note and turns the
@@ -323,16 +330,14 @@ export function buildGraph(
   // edges are dropped here, before BFS/degree-ranking, on purpose: it changes
   // reachability, so notes connected only through the book stop reading as
   // connected to each other.
-  // A focus that was itself folded into another note opens its surviving node.
-  const focusId = focus ? canon(focus) : null
-  const hubs = new Set<string>()
-  for (const e of resolved.edges) if (e.relation === 'source') hubs.add(e.object)
-  // The user explicitly opened this node — never hide it, even if it's a hub.
-  // Simplest correct fix: exempt it from the hub set, so both the node and its
-  // edges survive (instead of special-casing "keep the node, drop its edges").
-  if (focusId) hubs.delete(focusId)
-  const hiddenSources = showSources ? 0 : hubs.size
-  if (hubs.size > 0) {
+  const allHubs = new Set<string>()
+  for (const e of resolved.edges) if (e.relation === 'source') allHubs.add(e.object)
+  /** The hubs among the rest once the user opened `open`, and the edges a map can
+   *  then show. An opened hub is no longer one, so both the node and its edges stay. */
+  const withOpen = (open: string[]): { hubs: Set<string>; shown: ResolvedEdge[]; edges: ResolvedEdge[] } => {
+    const hubs = new Set(allHubs)
+    for (const id of open) hubs.delete(id)
+    if (hubs.size === 0) return { hubs, shown: resolved.edges, edges: resolved.edges }
     // Shown, the hub still need not be a star. Once a run has themes, every
     // note already hangs under a theme (`part_of::`) and every theme links to
     // the book — so the note → book edges say nothing the map does not already
@@ -344,26 +349,27 @@ export function buildGraph(
     for (const e of resolved.edges)
       if (e.relation === 'source' && hubs.has(e.object) && kindOf.get(e.subject) === 'theme')
         themed.add(e.object)
-    if (themed.size > 0) {
-      shownEdges = shownEdges.filter(
-        (e) => e.relation !== 'source' || !themed.has(e.object) || kindOf.get(e.subject) === 'theme'
-      )
+    const shown = themed.size === 0 ? resolved.edges : resolved.edges.filter(
+      (e) => e.relation !== 'source' || !themed.has(e.object) || kindOf.get(e.subject) === 'theme'
+    )
+    return {
+      hubs, shown,
+      edges: showSources ? shown : resolved.edges.filter((e) => !hubs.has(e.subject) && !hubs.has(e.object))
     }
   }
-  let allEdges = showSources ? shownEdges : resolved.edges
-  if (!showSources && hubs.size > 0) {
-    allEdges = allEdges.filter((e) => !hubs.has(e.subject) && !hubs.has(e.object))
-  }
+  const { hubs, shown: shownEdges, edges: allEdges } = withOpen(focusId ? [focusId] : [])
+  const hiddenSources = showSources ? 0 : hubs.size
 
   let nodeIds: Set<string>
   let hasSources: boolean
   let total: number // candidate nodes available (≥ shown when the global cap bites)
-  if (focusId && pathSet.has(focusId)) {
+  if (focusId) {
     // BFS out from the focus note to `depth` hops (edges are undirected for reach).
-    nodeIds = neighbourhood(focusId, depth, allEdges)
+    const start = pathSet.has(focusId) ? [focusId] : []
+    nodeIds = neighbourhood(start, depth, allEdges)
     total = nodeIds.size // local slices are never capped
     // Keep the toggle available in both states when a hub can join this slice.
-    const withSources = showSources || !hubs.size ? nodeIds : neighbourhood(focusId, depth, shownEdges)
+    const withSources = showSources || !hubs.size ? nodeIds : neighbourhood(start, depth, shownEdges)
     hasSources = [...hubs].some((id) => withSources.has(id))
   } else {
     // Global: rank every referenced node by raw degree and keep the top `cap`.
@@ -393,7 +399,18 @@ export function buildGraph(
     )
   }
 
-  return { ...graphSlice(resolved, nodeIds, allEdges, { focusId, total, hiddenSources }), hasSources }
+  let candidateEdges = allEdges
+  if (expanded.length) {
+    const open = withOpen(focusId ? [focusId, ...expanded] : expanded)
+    candidateEdges = open.edges
+    for (const id of neighbourhood(expanded, 1, open.edges)) nodeIds.add(id)
+    hasSources ||= [...neighbourhood(expanded, 1, open.shown)].some((id) => allHubs.has(id))
+  }
+  return {
+    ...graphSlice(resolved, nodeIds, candidateEdges, { focusId, total, hiddenSources }),
+    hasSources,
+    ...(absent.length ? { absent } : {})
+  }
 }
 
 export function graphSlice(

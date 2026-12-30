@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { PLAIN_MAP, readNoteMap, writeNoteMap } from '@shared/noteMap'
+import { PLAIN_MAP, readNoteMap, updateMapBlock, writeNoteMap } from '@shared/noteMap'
 import { targetResolver } from '@shared/markdown/resolveTarget'
 import { renderForPrint } from './markdownRender'
-import { keepMap, mapCardHtml, openKeptMap } from './noteMap'
+import { keepMap, mapCardHtml, openKeptMap, type KeptMap } from './noteMap'
 
 const root = '/v'
 const file = '/v/maps/Kept.md'
@@ -20,8 +20,8 @@ describe('a kept map', () => {
     }
     const { map, lost } = keepMap(kept, { file, root, resolve })!
     expect(lost).toBe(0)
-    const block = writeNoteMap(map)
-    expect(block).toContain('hide links: cites, ✨ related, same name\nhide notes: [[a/Same]], [[Same]], [[Not yet]], "12, 3"\n')
+    const block = writeNoteMap(map)!
+    expect(block).toContain('hide links: cites, ✨ related, same_name\nhide notes: [[a/Same]], [[Same]], [[Not yet]], "12, 3"\n')
     expect(block).toContain('place: [[Bob]] 10, -49.5\npin: [[Ada]] 0, 0\n')
     // `show` says nothing on the map of one note.
     expect(openKeptMap(readNoteMap(inside(block)), from)).toEqual({ ...kept, cap: 200 })
@@ -36,12 +36,51 @@ describe('a kept map', () => {
   })
 })
 
+describe('an update', () => {
+  const update = (note: string, change: (now: KeptMap) => KeptMap): string => {
+    const was = readNoteMap(inside(note))
+    const { map } = keepMap(change(openKeptMap(was, from)), { file, root, resolve, was })!
+    const done = updateMapBlock(note, { note, at: 0 }, map)
+    return typeof done === 'string' ? done : done.content
+  }
+
+  it('leaves each name as it is on its own line', () => {
+    const lines = [
+      'note: [[Ada#Life]]', 'expand: [[Bob]], [[Bob|Bobby]]', 'hide links: "cites"', 'hide notes: [[Ada|her]]', 'hide folders: "Old"',
+      'place: [[Bob#A]] 1, 1', 'place: [[Bob#B]] 2, 2', 'pin: [[Ada#Work]] 10, 20'
+    ]
+    const note = ['```map', ...lines, '```'].join('\n')
+    expect(update(note, (now) => ({ ...now, layout: 'tree' }))).toBe(note.replace(/```$/, 'layout: tree\n```'))
+    expect(update(note, (now) => ({ ...now, dragged: new Map([['/v/Bob.md', { x: 405, y: 305 }]]) })))
+      .toBe(note.replace('[[Bob#A]] 1, 1', '[[Bob#A]] 5, 5'))
+    // A pin takes the name from the place it had, and a note that is shown again goes from every line.
+    expect(update(note, (now) => ({
+      ...now, dragged: new Map(), pinned: new Map([...now.pinned, ['/v/Bob.md', { x: 400, y: 300 }]]), hiddenNodes: new Set()
+    }))).toBe(['```map', ...lines.slice(0, 3), lines[4], lines[7], 'pin: [[Bob#B]] 0, 0', '```'].join('\n'))
+  })
+
+  it('names a note by another line only when no path can', () => {
+    const named = targetResolver(['/v/odd [1].md', file], [{ alias: 'Odd', path: '/v/odd [1].md' }])
+    const was = readNoteMap('note: [[Odd]]')
+    const now = openKeptMap(was, (target) => named(target, file).id)
+    expect(keepMap({ ...now, hiddenNodes: new Set(['/v/odd [1].md']) }, { file, root, resolve: named, was }))
+      .toMatchObject({ map: { hideNotes: ['[[Odd]]'] }, lost: 0 })
+  })
+
+  it('keeps the relationships `same name` and `same_name` apart', () => {
+    for (const rel of ['same name', 'same_name', '~related']) {
+      const { map } = keepMap({ ...openKeptMap(PLAIN_MAP, from), hiddenRels: new Set([rel]) }, { file, root, resolve })!
+      expect([...openKeptMap(readNoteMap(inside(writeNoteMap(map)!)), from).hiddenRels]).toEqual([rel])
+    }
+  })
+})
+
 describe('a note that is gone', () => {
   it('is not expanded, and stays in the block', () => {
     const was = readNoteMap('expand: [[Gone]], [[Bob]]')
     const opened = openKeptMap(was, from)
     expect([...opened.expanded]).toEqual(['/v/Bob.md'])
-    expect(keepMap(opened, { file, root, resolve, was })!.map.expand).toEqual(['[[Bob]]', '[[Gone]]'])
+    expect(keepMap(opened, { file, root, resolve, was })!.map.expand).toEqual(['[[Gone]]', '[[Bob]]'])
   })
 
   it('makes no map of the whole vault from a middle note that no link can name', () => {

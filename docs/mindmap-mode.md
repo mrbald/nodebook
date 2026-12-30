@@ -16,7 +16,7 @@ The whole-vault map starts with a limited set ranked by the number of connection
 | Action | What happens |
 | --- | --- |
 | Drag, pin or hide a note, or hide a link type | Changes the open map. Closing the map loses the change, unless you keep the map. **Clear placements** resets dragged positions and pins. |
-| Choose **Keep this map** | Puts the map into a note as a card with an **Open map** button. The card goes into the open note at the cursor. If no note is open for editing, Nodebook asks for the name of a new one. |
+| Choose **Keep this map** | Puts the map into a note as a card with an **Open map** button. The card goes into the open note at the cursor. If no note is open for editing, or the card would not work at the cursor, Nodebook asks for the name of a new one. |
 | Choose **Update kept map**, on a map opened from a card | Writes the map as it is now back into that card. The rest of the note stays as it was. |
 | Choose a layout | Nodebook remembers the choice across note maps and restarts. **Force** is the initial layout. **Routed (ELK)** shows directed connections in layers. The standalone theme overview has its own arrangement. |
 | Choose **+ name** on an outgoing plain link in an editable vault note | Writes a typed field such as `cites:: [[Field notes]]` into the source note. Reindexing updates the map. Staged notes are read-only. |
@@ -50,17 +50,17 @@ pin: [[Ada Lovelace]] 0, 0
 | `note:` | The note in the middle. Without this line, the map shows the whole vault. |
 | `depth:` | 1, 2 or 3 steps from that note. |
 | `layout:` | `force`, `tree`, `routed`, `radial`, `groups` or `blocks`. Without this line, it is `force`. |
-| `hide links:`, `hide notes:`, `hide folders:` | What you hid. Link types have the names that the legend shows. Put a name with a comma in quotes. |
+| `hide links:`, `hide notes:`, `hide folders:` | What you hid. A link type has the name of its field as you wrote it in your notes, such as `cites`. An ordinary link is `links_to`. Put a name with a comma in quotes. |
 | `place:`, `pin:` | Where you moved or pinned a note. The numbers are the distance from the middle of the map, to the right and down. |
 | `expand:` | The notes you expanded. |
 | `source: on`, `related: off` | The **Source** and **Related** switches, where they differ from a plain map. |
 | `show: 400` | The most notes to show on a map of the whole vault, after **show more**. |
 
-The card opens the map over your notes as they are now. New notes appear where the layout puts them. The card names a note that is gone, and any line that Nodebook cannot read. An update keeps those lines. Links in the block follow a rename. The name of a hidden folder does not. Colours, zoom and the selected note are not kept, because they do not change what the map shows. Opening a map changes no note.
+The card opens the map over your notes as they are now. New notes appear where the layout puts them. The card names a note that is gone, and any line that Nodebook cannot read. The map names a note that it was told to expand but that is not on the map, such as an outline. An update keeps those lines. Links in the block follow a rename. The name of a hidden folder does not. Colours, zoom and the selected note are not kept, because they do not change what the map shows. Opening a map changes no note.
 
 Notes you moved or pinned come back where you put them. With **Radial**, **Groups** and **Blocks**, the others do too, as long as the notes and links are the same. **Force** starts from the picture you had before, so if you changed the depth or hid something on the way, the notes you did not move can settle elsewhere. **Tree** and **Routed (ELK)** can stretch to fit the window, so moved notes can stand differently among the others in a window of another size. Pin the notes whose places matter to you.
 
-If the block changed after you opened its map, **Update kept map** leaves it alone and tells you. Open the card again, or keep the map as a new card. Maps of a distilled book cannot be kept until you merge its notes. [The format of a kept map](../src/shared/noteMap.ts)
+If the map cards in the note changed after you opened the map, **Update kept map** changes nothing and tells you. It also changes nothing when the card cannot hold the map, for example because it has two lines about the same thing. Open the card again, or keep the map as a new card. Maps of a distilled book cannot be kept until you merge its notes. [The format of a kept map](../src/shared/noteMap.ts)
 
 ## Write your own outline
 

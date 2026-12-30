@@ -17,7 +17,7 @@ import {
   type TripleRow,
   type GraphRows
 } from './graph'
-import type { Backlink, GraphData, OutlineSuggestion, Outbound, RevisitNote, SameAsTwin, SearchHit, VaultThemesData } from '../shared/types'
+import type { Backlink, GraphData, GraphOptions, OutlineSuggestion, Outbound, RevisitNote, SameAsTwin, SearchHit, VaultThemesData } from '../shared/types'
 import { readGraphRows } from './graphRows'
 import { queryNotes } from './noteQuery'
 import { chooseNotes, hasText, readAnswer, textStamp, type Answer } from './revisit'
@@ -400,7 +400,7 @@ export class VaultIndex {
    *  path), or the whole graph (focusPath null) capped to the busiest nodes. */
   graph(
     focusPath: string | null,
-    opts?: { depth?: number; cap?: number; showSources?: boolean }
+    opts?: GraphOptions
   ): GraphData {
     const { files, triples } = this.graphRows()
     return buildGraph(files, triples, focusPath, opts)

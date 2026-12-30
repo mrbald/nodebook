@@ -116,8 +116,12 @@ interface PromptRequest {
   presets?: PromptPreset[]
   maxLength?: number
   allowEmpty?: boolean
+  /** Why this asks, when it is not what the reader chose. */
+  reason?: string
   onConfirm: (value: string) => void
 }
+
+const noteTitle = (name: string): string => name.trim().replace(/\.md$/i, '')
 
 function figureCoverageText(kept = 0, skipped = 0, uninspected = 0): string {
   return [
@@ -332,8 +336,8 @@ export default function App() {
   const [quickOpen, setQuickOpen] = useState(false)
   // The notes shown in this window, for Back, Forward and the ⌘K box.
   const [history, setHistory] = useState(NO_HISTORY)
-  // The place to show once the note being opened is on screen, and a block to put there.
-  const placeToShow = useRef<{ path: string; place: NotePlace; focus: boolean; block?: string } | null>(null)
+  // The place to show once the note being opened is on screen, and what to do there then.
+  const placeToShow = useRef<{ path: string; place: NotePlace; focus: boolean; then?: () => void } | null>(null)
   const navigation = useRef(false)
   const navigationVersion = useRef(0)
   const [navigating, setNavigating] = useState(false)
@@ -978,7 +982,7 @@ export default function App() {
       // Another note may have opened meanwhile.
       if (next?.path !== shownPath) return
       showNotePlace(next.place, next.focus)
-      if (next.block) insertInNote(next.block)
+      next.then?.()
     })
     return () => cancelAnimationFrame(frame)
   }, [navigating, noteEpoch, shownPath])
@@ -1005,13 +1009,10 @@ export default function App() {
   /** The id of the note a link in the open note names, or `ghost:…`. */
   const resolveLink = useCallback(
     (target: string) => resolveTarget(target, active?.path ?? '').id, [resolveTarget, active?.path])
-  /** `body` can depend on where the note is, as the links in it do. */
   const createNote = useCallback(
-    async (dir: string, name: string, body?: string | ((path: string) => string)): Promise<boolean> => {
+    async (dir: string, name: string, body?: string): Promise<boolean> => {
       try {
-        const title = name.trim().replace(/\.md$/i, '')
-        const text = typeof body === 'function' ? body(`${dir}/${title}.md`) : body
-        const path = await window.nodebook.createFile(dir, name, text && `# ${title}\n\n${text}\n`)
+        const path = await window.nodebook.createFile(dir, name, body && `# ${noteTitle(name)}\n\n${body}\n`)
         const file = path && (await relist()).find((f) => f.path === path)
         if (file) await openFile(file)
         else if (!path) setError(`Couldn't create “${name}”. The name may be taken or not allowed.`)
@@ -1414,15 +1415,24 @@ export default function App() {
     return null
   }
 
+  /** Ask for a name and make the note. `body` can depend on where the note is, as the
+   *  links in it do. If it has a problem there, ask again before making anything. */
   const newNoteIn = useCallback(
-    (dir: string, body?: string | ((path: string) => string), then?: () => void): void => {
-      openPrompt({
+    (dir: string, body?: string | ((path: string) => { text: string } | { problem: string }), opts?: {
+      reason?: string; then?: () => void
+    }): void => {
+      const ask = (reason?: string, initialValue?: string): void => openPrompt({
         title: 'New note name',
+        reason,
+        initialValue,
         onConfirm: (name) => {
+          const made = typeof body === 'function' ? body(`${dir}/${noteTitle(name)}.md`) : { text: body }
+          if ('problem' in made) return ask(made.problem, name)
           setPrompt(null)
-          void createNote(dir, name, body).then((made) => { if (made) then?.() })
+          void createNote(dir, name, made.text).then((done) => { if (done) opts?.then?.() })
         }
       })
+      ask(opts?.reason)
     },
     [createNote, openPrompt]
   )
@@ -1449,13 +1459,15 @@ export default function App() {
     return null
   })
 
+  const noRoom = (note: string, what: string): string =>
+    `The ${what} cannot go into “${note}” at the cursor. It would become part of the text there, for example of a code block without an end. Name a new note for it.`
   const canKeepHere = noteVisible && !isMap && noteMode !== 'reading'
   /** Put the property search into the open note as a list, or into a new note. */
   const keepList = (search: string): void => {
     if (!vault) return
     const block = (text: string): string => `\`\`\`list\n${text}\n\`\`\``
     if (canKeepHere && insertInNote(block(listSearch(search, active.path, vault, resolveTarget)))) return
-    newNoteIn(vault, block(search))
+    newNoteIn(vault, block(search), { reason: canKeepHere ? noRoom(active.name, 'list') : undefined })
   }
 
   /** The open note has a text to put a map in, once the map on screen closes. */
@@ -1463,30 +1475,44 @@ export default function App() {
   const lostWords = (lost: number): string =>
     `${count(lost, 'name')} could not be kept, because a link cannot hold ${lost === 1 ? 'it' : 'them'}.`
   const unkept = 'This map cannot be kept, because a link cannot hold the name of its note.'
+  const unwritten = 'This map cannot be kept, because a card cannot hold one of the names in it.'
   /** Put the map on screen into the open note as a card, or into a new note. */
   const keepThisMap = (kept: KeptMap): void => {
     if (!vault) return
-    let lost = 0
-    const blockFor = (path: string): string | null => {
+    const blockFor = (path: string): { text: string; lost: number } | { problem: string } => {
       // The new note counts: it can take a name that a shorter link meant.
       const resolve = noteByPath.has(path) ? resolveTarget : targetResolver([...noteByPath.keys(), path], noteAliases)
       const written = keepMap(kept, { file: path, root: vault, resolve })
-      lost = written?.lost ?? 0
-      return written && writeNoteMap(written.map)
+      if (!written) return { problem: unkept }
+      const text = writeNoteMap(written.map)
+      return text === null ? { problem: unwritten } : { text, lost: written.lost }
     }
-    const sayLost = (): void => { if (lost) setError(`The map is in the note, but ${lostWords(lost)}`) }
-    const block = blockFor(canKeepMapHere ? active.path : `${vault}/.md`)
-    if (block === null) return setError(unkept)
-    if (!canKeepMapHere) return newNoteIn(vault, (path) => blockFor(path) ?? '', sayLost)
+    const sayLost = (lost: number): void => { if (lost) setError(`The map is in the note, but ${lostWords(lost)}`) }
+    const inNewNote = (reason?: string): void => {
+      const anywhere = blockFor(`${vault}/.md`)
+      if ('problem' in anywhere) return setError(anywhere.problem)
+      newNoteIn(vault, (path) => {
+        const name = noteTitle(path.split('/').pop()!)
+        if (/\.map$/i.test(name)) return { problem: `“${name}” would be an outline, which cannot show the map. Choose another name.` }
+        const block = blockFor(path)
+        return 'problem' in block || block.lost > anywhere.lost
+          ? { problem: `The map cannot go into a note called “${name}”, because the new note would take a name that the map needs. Choose another name.` }
+          : block
+      }, { reason, then: () => sayLost(anywhere.lost) })
+    }
+    if (!canKeepMapHere) return inNewNote()
+    const block = blockFor(active.path)
+    if ('problem' in block) return setError(block.problem)
     void navigate(() => {
       const entry = history.entries[history.index]
       placeToShow.current = {
-        path: active.path, place: (entry?.path === active.path && entry.place) || NOTE_END, focus: true, block
+        path: active.path, place: (entry?.path === active.path && entry.place) || NOTE_END, focus: true,
+        then: () => insertInNote(block.text) ? sayLost(block.lost) : inNewNote(noRoom(active.name, 'map'))
       }
       setReaderOrigin({ book: null, trigger: visibleMapControl(), historyIndex: history.index })
       setGraphOpen(false)
       return true
-    }).then((done) => { if (done) sayLost() })
+    })
   }
 
   /** Open a map from its card in the open note. */
@@ -1512,6 +1538,7 @@ export default function App() {
     if (!openedMap || !vault) throw new Error('This map is no longer open.')
     const { note, source, was } = openedMap
     const changed = `The map in “${note.name}” has changed since you opened it. Open it there again, or choose Keep this map.`
+    const unfit = `The card in “${note.name}” cannot hold this map. It may have two lines about the same thing. Choose Keep this map, or change the text of the card.`
     const written = keepMap(kept, { file: note.path, root: vault, resolve: resolveTarget, was })
     if (!written) throw new Error(unkept)
     const done = await navigate(async () => {
@@ -1519,10 +1546,11 @@ export default function App() {
         throw new Error(`“${note.name}” could not be read. It may have been moved or deleted.`)
       })
       const next = updateMapBlock(content, source, written.map)
-      if (!next) throw new Error(changed)
+      if (next === 'changed') throw new Error(changed)
+      if (next === 'unfit') throw new Error(unfit)
       if (next.content !== content &&
         (await window.nodebook.saveFile(note.path, next.content, content)).status !== 'saved') throw new Error(changed)
-      setOpenedMap((opened) => opened && { ...opened, source: next.source })
+      setOpenedMap((opened) => opened && { ...opened, source: next.source, was: written.map })
       if (activeRef.current?.path === note.path) {
         await refreshNote(activeRef.current).catch(() => { /* Gone since: the list will catch up. */ })
         // Closing the map returns to the line below its card, as keeping one does. An
@@ -2912,7 +2940,9 @@ export default function App() {
           allowEmpty={prompt.allowEmpty}
           onConfirm={prompt.onConfirm}
           onCancel={() => setPrompt(null)}
-        />
+        >
+          {prompt.reason && <p className="modal-reason" role="status">{prompt.reason}</p>}
+        </Prompt>
       )}
       {mergePlan && mergePlan.run === distillRun && (
         <MergeDialog
