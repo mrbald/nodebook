@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findStep, keepPlace, NO_HISTORY, renameInHistory, visitNote, type NoteHistory } from './noteHistory'
+import { findStep, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote, type NoteHistory } from './noteHistory'
 
 const visits = (...paths: string[]): NoteHistory => paths.reduce(visitNote, NO_HISTORY)
 const paths = (history: NoteHistory): string[] => history.entries.map((entry) => entry.path)
@@ -52,6 +52,20 @@ describe('note history', () => {
   it('follows every note in a renamed folder, but not a folder that starts the same', () => {
     const history = renameInHistory(visits('/v/old/a.md', '/v/old/in/b.md', '/v/older/c.md'), '/v/old', '/v/new')
     expect(paths(history)).toEqual(['/v/new/a.md', '/v/new/in/b.md', '/v/older/c.md'])
+  })
+
+  it('forgets a deleted note when another one takes its name', () => {
+    const history = renameInHistory(visits('/v/a.md', '/v/b.md', '/v/c.md', '/v/d.md'), '/v/d.md', '/v/b.md')
+    expect(history).toEqual({
+      entries: [{ path: '/v/a.md' }, { path: '/v/c.md' }, { path: '/v/b.md' }], index: 2, recent: ['/v/b.md', '/v/c.md', '/v/a.md']
+    })
+  })
+
+  it('keeps the notes between when a closing map uncovers a later one', () => {
+    const history = { ...visits('/a', '/b', '/c'), index: 0 }
+    expect(visitNote(uncoverNote(history, '/c'), '/c')).toMatchObject({ entries: history.entries, index: 2 })
+    expect(uncoverNote(history, '/a')).toBe(history)
+    expect(uncoverNote(history, '/new')).toBe(history)
   })
 
   it('follows a renamed folder on Windows, where separators can differ', () => {

@@ -92,13 +92,13 @@ describe('opening an index an older build wrote', () => {
     [LOG, 'note', 'Met [[Countess]].\n\nmood:: calm\n\n---\nstatus: open\n---\n', ['Countess']]
   ]
 
-  function writeOldIndex(version: 0 | 1): void {
+  function writeOldIndex(version: 0 | 1 | 2): void {
     new VaultIndex(dbPath).close() // makes the folder
     rmSync(dbPath, { force: true })
     const db = new Database(dbPath)
     db.exec(`
       CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, title TEXT, mtime INTEGER
-        ${version ? ", kind TEXT NOT NULL DEFAULT 'note'" : ''});
+        ${version ? ", kind TEXT NOT NULL DEFAULT 'note'" : ''}${version === 2 ? ', aliases TEXT' : ''});
       CREATE VIRTUAL TABLE notes_fts USING fts5(title, body);
       CREATE TABLE triples (subject TEXT NOT NULL, relation TEXT NOT NULL, object TEXT NOT NULL, source_file TEXT NOT NULL);
     `)
@@ -112,7 +112,7 @@ describe('opening an index an older build wrote', () => {
     db.close()
   }
 
-  it.each([0, 1] as const)('reads notes once from the indexed text (version %i)', (version) => {
+  it.each([0, 1, 2] as const)('reads notes once from the indexed text (version %i)', (version) => {
     writeOldIndex(version)
     index = new VaultIndex(dbPath)
 
@@ -134,7 +134,7 @@ describe('opening an index an older build wrote', () => {
 
     index.close()
     const db = new Database(dbPath)
-    expect(db.pragma('user_version', { simple: true })).toBe(2)
+    expect(db.pragma('user_version', { simple: true })).toBe(3)
     db.prepare('DELETE FROM triples').run()
     db.close()
     index = new VaultIndex(dbPath)

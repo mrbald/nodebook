@@ -5,6 +5,8 @@ export interface NotePlace {
   anchor: number
   head: number
   scroll?: ReturnType<EditorView['scrollSnapshot']>
+  /** The note's length then, to tell whether it has changed since. */
+  length?: number
 }
 
 export const NOTE_START: NotePlace = { anchor: 0, head: 0 }
@@ -18,17 +20,19 @@ export function readNotePlace(): NotePlace | undefined {
   const view = noteView()
   if (!view) return undefined
   const { anchor, head } = view.state.selection.main
-  return { anchor, head, scroll: view.scrollSnapshot() }
+  return { anchor, head, scroll: view.scrollSnapshot(), length: view.state.doc.length }
 }
 
 /** Return to `place` and put the keyboard in the note. */
 export function showNotePlace(place: NotePlace): void {
   const view = noteView()
   if (!view) return
-  // The note may be shorter than when the place was kept.
   const end = view.state.doc.length
+  // In a note that changed since, a selection could cover other words, and
+  // typing would replace them. Keep only the cursor.
+  const anchor = (place.length ?? end) === end ? place.anchor : place.head
   view.dispatch({
-    selection: { anchor: Math.min(place.anchor, end), head: Math.min(place.head, end) },
+    selection: { anchor: Math.min(anchor, end), head: Math.min(place.head, end) },
     effects: place.scroll ?? []
   })
   // Reading view has no cursor, so let the keyboard scroll it instead.

@@ -68,7 +68,7 @@ Properties show in the right panel and on the note's own map. The whole-vault ma
 
 ## Find a note or ask a question
 
-Choose **File → Find Note…** to open a note by name. Type part of its title, one of its aliases or its folder, then press Enter. Before you type, the box lists the notes you opened last. You can also type a command, such as `print`.
+Choose **File → Find Note…** to open a note by name. Type part of its file name, one of its aliases or its folder, then press Enter. Before you type, the box lists the notes you opened last. You can also type a command, such as `print`.
 
 **Go → Back** and **Go → Forward** move through the notes you have opened and return you to your place in each. The **‹** and **›** buttons at the top of the sidebar do the same. If you opened a note from a map, **Back** returns to that map first.
 
