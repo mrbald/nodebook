@@ -44,7 +44,8 @@ run still needs an ask each time.
   Sol on Codex.
 - **Review:** a fresh agent that did not write the code. For a contract below
   or a disputed design, use the other vendor: Codex reviews Claude's work and
-  Claude reviews Codex's.
+  Claude reviews Codex's. If the host refuses to send code to the other vendor,
+  use a fresh agent of the same vendor and say so.
 
 Always review a change to one of these contracts. Mistakes there are easy to
 make and hard to notice.
@@ -65,8 +66,9 @@ Renames, golden files and round-trip tests check themselves. Skip review there.
     npm run eval:distill    # only when distill quality is in question
 
 - Prove a UI change with a Playwright test, not a screenshot. Run one spec
-  while iterating and the full suite once at the end. Do not run it beside the
-  unit tests: they compete and time out.
+  while iterating and the full suite once at the end. After one build, up to
+  three `npx playwright test <specs> --output=<own folder>` groups can run side
+  by side. Do not run them beside the unit tests: they compete and time out.
 - Whoever wrote the code runs the gates and quotes the final summary lines. The
   lead reads the diff and does not rerun them.
 - On macOS, Electron tests need a logged-in GUI session. In a restricted shell,
