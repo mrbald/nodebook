@@ -15,7 +15,7 @@ Under **Settings**, the `[editor]` option `autosaveDelayMs` sets how long to wai
 
 If another program changes the file while you edit, **Overwrite** replaces its version with yours. If it removes the file, **Restore** writes your version back. Choose **Cancel** to keep editing and decide later.
 
-Right-click a note or folder to rename or delete it. If other notes link to it, Nodebook asks before it renames. **Update** also changes those links, so they still open the same note. **Rename only** leaves the links as they are, and some may stop working. **Cancel** changes nothing. If Nodebook cannot read or change one of the notes, it leaves that note alone and says so. Quoted passages in distilled notes and text in code blocks never change.
+Right-click a note or folder to rename or delete it. If other notes link to it, Nodebook asks before it renames. **Update** also changes those links, so they still open the same note. **Rename only** leaves the links as they are, and some may stop working. **Cancel** changes nothing. If Nodebook cannot read or change one of the notes, it leaves that note alone and says so. Quoted passages in distilled notes never change, and neither does text in code blocks, apart from the links in a `list` block.
 
 **Move to Trash** sends the saved files to your system Trash, where you can restore them. If the dialog mentions unsaved edits, choosing **Move to Trash** discards those edits.
 
@@ -90,6 +90,17 @@ Choose **File → Find Note…** to open a note by name. Type part of its file n
 To search inside your notes, choose **File → Search Text…**, type a few words from a note, then select a result. Use Down and Up to move through results and Enter to open one. **Show on map** opens the note's neighbours. Clear the search box to see the file tree again.
 
 Search for `status:: active` to list the notes with that property. Search for `status::` to list every note that has a `status`, whatever its value. For a link, keep the brackets: `author:: [[Ada Lovelace]]` lists the notes whose author is that note, even if they use one of its aliases. Leave a space after the two colons. Capital letters do not matter in property names and plain values. In the right panel, select a property name or a plain value to run the same search.
+
+Choose **Keep this list** above the results to put them in a note as a table that stays current. The list goes into the open note at the cursor. If no note is open for editing, Nodebook asks for the name of a new one. You can also write a list yourself:
+
+```list
+status:: active
+author:: [[Ada Lovelace]]
+columns: author, year
+sort: year
+```
+
+A note must match every line that has two colons. `columns:` adds columns beside the note's name, and `sort:` sets the order. Write `sort: year down` to reverse it. Live preview, Reading, Print and PDF show the notes as a table. To change the list in Live preview, click in the table outside a link. If Nodebook cannot read a line, it shows that line under the table. A long list shows its first 500 notes and says how many there are.
 
 If search misses a file you added in another editor, reopen the vault from **File → Open Recent**. Nodebook checks the folder for changes when it opens. If distillation is running, let it finish first.
 

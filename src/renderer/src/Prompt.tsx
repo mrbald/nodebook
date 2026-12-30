@@ -57,6 +57,8 @@ export function Prompt({
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === 'Enter') {
+      // Closing returns focus to the button that opened this, which would take the key as a click.
+      e.preventDefault()
       handleConfirm()
     }
   }

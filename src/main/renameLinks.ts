@@ -1,4 +1,5 @@
 import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget'
+import { listBlockText, readNoteList } from '../shared/noteList'
 import { headerLength } from '../shared/markdown/noteHeader'
 import { noteParser } from '../shared/markdown/noteParser'
 import { wikilinkTarget } from '../shared/markdown/wikilink'
@@ -129,6 +130,11 @@ function bodySites(content: string, map: boolean): Site[] {
       if (quoted && node.name === 'Blockquote') return false
       if (node.name === 'FencedCode' || node.name === 'CodeBlock') {
         code.push([start + node.from, start + node.to])
+        const list = listBlockText(node.node, (from, to) => content.slice(start + from, start + to))
+        for (const { from, to } of list ? readNoteList(list.text).links : []) {
+          const site = linkSite(content, start + list!.from + from, start + list!.from + to)
+          if (site && !shown.has(site.from)) sites.push(site)
+        }
         return false
       }
       if (node.name !== 'Wikilink') return undefined

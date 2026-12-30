@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3'
 import type { targetResolver } from '../shared/markdown/resolveTarget'
-import type { NoteQuery, NoteQueryRow, PropertyCondition, PropertyValue } from '../shared/properties'
+import type { ColumnValue, NoteQuery, NoteQueryRow, PropertyCondition, PropertyValue } from '../shared/properties'
 
 /** Compare without case, so that `ß` and `ẞ` also equal `SS`. macOS may store an accent as a separate character. */
 const fold = (text: string): string => text.normalize('NFC').toLowerCase().toUpperCase().toLowerCase()
@@ -34,9 +34,9 @@ export function queryNotes(
     return byNote
   }
 
-  const resolve = conditions.some(({ value }) => value && !value.plain) ? resolver() : null
+  let resolve: ReturnType<typeof targetResolver> | null = null
   const destination = (text: string, source: string): string | null => {
-    const { id, key, sharedAlias } = resolve!(text, source)
+    const { id, key, sharedAlias } = (resolve ??= resolver())(text, source)
     return sharedAlias ? null : id.startsWith('ghost:') ? `ghost:${key}` : id
   }
   const test = ({ value }: PropertyCondition): ((found: PropertyValue, path: string) => boolean) => {
@@ -47,6 +47,12 @@ export function queryNotes(
     }
     const wanted = destination(value.text, from)
     return (found, path) => wanted !== null && !found.plain && destination(found.text, path) === wanted
+  }
+  // A click on a link that several notes claim opens the same one everywhere.
+  const shownValue = (value: PropertyValue, source: string): ColumnValue => {
+    if (value.plain) return value
+    const { id } = (resolve ??= resolver())(value.text, source)
+    return id.startsWith('ghost:') ? value : { ...value, path: id }
   }
   const tests = conditions.map((condition) => ({ values: valuesOf(condition.property), holds: test(condition) }))
   const shown = columns.map(valuesOf)
@@ -63,7 +69,7 @@ export function queryNotes(
       matches.push(met)
     }
     if (matches.length < tests.length) continue
-    rows.push({ path, title, matches, columns: shown.map((values) => values.get(path) ?? []) })
+    rows.push({ path, title, matches, columns: shown.map((values) => (values.get(path) ?? []).map((value) => shownValue(value, path))) })
   }
   return rows
 }

@@ -20,6 +20,12 @@ export interface PropertyValue {
   plain?: true
 }
 
+/** A value in a column. A link also has the path of the note it leads to, read
+ *  from the row's note, or no path when that note does not exist. */
+export interface ColumnValue extends PropertyValue {
+  path?: string
+}
+
 /** `status:: active`, or `status::` for any value. */
 export interface PropertyCondition {
   property: string
@@ -42,7 +48,7 @@ export interface NoteQueryRow {
   /** For each condition, the values that met it. */
   matches: PropertyValue[][]
   /** For each column, every value the note has. */
-  columns: PropertyValue[][]
+  columns: ColumnValue[][]
 }
 
 /**

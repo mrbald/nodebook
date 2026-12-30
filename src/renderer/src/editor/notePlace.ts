@@ -1,5 +1,8 @@
-import type { Text } from '@codemirror/state'
+import { isolateHistory } from '@codemirror/commands'
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
+import type { EditorState, Text, TransactionSpec } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
+import { propertiesEnd } from './headings'
 
 /** Where a reader was in a note: the cursor or selection, and the scroll position. */
 export interface NotePlace {
@@ -65,4 +68,42 @@ export function showNotePlace(place: NotePlace, focus: boolean): void {
   // Reading view has no cursor, so let the keyboard scroll it instead.
   if (view.state.facet(EditorView.editable)) view.focus()
   else view.scrollDOM.focus({ preventScroll: true })
+}
+
+/**
+ * Puts `block` at the cursor, on lines of its own, as one step for undo. In the
+ * middle of a paragraph, a table, a list, a quote or the properties at the top it
+ * goes after that part, so it does not break it. The cursor ends on the line below.
+ */
+export function blockAtCursor(state: EditorState, block: string): TransactionSpec {
+  const { doc, selection: { main: { head } } } = state
+  let line = doc.lineAt(head)
+  const top = propertiesEnd(state)
+  if (top && head <= top) line = doc.lineAt(top)
+  else {
+    const tree = ensureSyntaxTree(state, doc.length, 200) ?? syntaxTree(state)
+    for (let part = tree.topNode.firstChild; part && part.from <= line.to; part = part.nextSibling) {
+      if (part.to > line.to) line = doc.lineAt(part.to)
+    }
+  }
+  const empty = (n: number): boolean => !doc.line(n).text.trim()
+  const from = empty(line.number) ? line.from : line.to
+  const above = from > line.from ? '\n\n' : line.number > 1 && !empty(line.number - 1) ? '\n' : ''
+  const below = line.number < doc.lines && empty(line.number + 1) ? '' : '\n'
+  return {
+    changes: { from, to: line.to, insert: above + block + below },
+    selection: { anchor: from + above.length + block.length + 1 },
+    annotations: isolateHistory.of('full'),
+    userEvent: 'input',
+    scrollIntoView: true
+  }
+}
+
+/** Puts `block` at the cursor of the note on screen. False if none can be edited there. */
+export function insertInNote(block: string): boolean {
+  const view = noteView()
+  if (!view || view.state.readOnly) return false
+  view.dispatch(blockAtCursor(view.state, block))
+  view.focus()
+  return true
 }

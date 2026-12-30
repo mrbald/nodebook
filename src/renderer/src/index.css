@@ -873,6 +873,9 @@ body {
 .cm-table tr.is-selected > * {
   background: var(--accent-bg);
 }
+.cm-mode-live .cm-note-list {
+  cursor: text;
+}
 .cm-table a.cm-md-link {
   text-decoration: underline dotted;
 }
@@ -1604,6 +1607,18 @@ body {
   color: var(--accent);
 }
 
+.keep-list {
+  align-self: start;
+  margin: 4px 12px 0;
+  padding: 2px;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.keep-list:hover { text-decoration: underline; }
 .search-results {
   list-style: none;
   margin: 0;
@@ -2383,6 +2398,14 @@ body {
 
 .md-rendered th {
   background: var(--bg-elev);
+}
+
+.md-rendered .note-list-missing,
+.md-rendered .note-list-message {
+  color: var(--muted);
+}
+.md-rendered .note-list-message {
+  margin: 0.4em 0;
 }
 
 .md-rendered hr {
