@@ -1,3 +1,4 @@
+import { headerLength } from '@shared/markdown/noteHeader'
 import { wikilinkHeading } from '@shared/markdown/wikilink'
 
 /**
@@ -78,7 +79,7 @@ export function parseMap(content: string): ParsedMap {
   const stack: Array<{ indent: number; node: MapNode }> = []
   let inEdges = false
 
-  for (const raw of content.split('\n')) {
+  for (const raw of content.slice(headerLength(content)).split(/\r?\n/)) {
     const line = raw.replace(/\t/g, '  ') // tabs → two spaces
     if (line.trim() === '') continue
 

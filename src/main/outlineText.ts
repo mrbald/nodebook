@@ -1,6 +1,6 @@
+import { headerLength } from '../shared/markdown/noteHeader'
 import { wikilinkTarget } from '../shared/markdown/wikilink'
 import type { OutlineLink } from '../shared/types'
-import { headerLength } from './renameLinks'
 
 /**
  * Reading a `.map.md` outline by line, and adding notes to one. Pure. The rules
