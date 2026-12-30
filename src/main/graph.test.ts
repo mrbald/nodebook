@@ -69,6 +69,35 @@ describe('buildGraph', () => {
     expect(ids(buildGraph(named, rows, null))).toEqual(new Set([A, B, 'ghost:Ghost']))
   })
 
+  it('never answers with the whole vault for a note it does not have', () => {
+    expect(buildGraph(files, triples, '/v/Outline.map.md')).toMatchObject({ nodes: [], edges: [], absent: ['/v/Outline.map.md'] })
+    const g = buildGraph(files, triples, B, { expand: ['/v/Outline.map.md', 'ghost:Ghost'] })
+    expect(g).toEqual({ ...buildGraph(files, triples, B), absent: ['/v/Outline.map.md', 'ghost:Ghost'] })
+    expect(buildGraph(files, triples, null, { expand: [A] }).absent).toBeUndefined()
+  })
+
+  it('adds the neighbours of the notes to expand', () => {
+    const g = buildGraph(files, triples, C, { expand: [A] })
+    expect(ids(g)).toEqual(new Set([A, B, C, 'ghost:Ghost']))
+    expect(g.edges).toHaveLength(3)
+    expect(g.nodes.filter((n) => n.focus).map((n) => n.id)).toEqual([C])
+    expect(ids(buildGraph(files, triples, null, { cap: 1, expand: [C] }))).toEqual(new Set([A, B, C]))
+    // An expanded book shows its own notes, though books are hidden.
+    const book = [...triples, t(B, 'source', 'C'), t(A, 'source', 'C')]
+    const cited = [...files, { path: '/v/D.md', title: 'D' }]
+    const shown = buildGraph(cited, [...book, t('/v/D.md', 'links_to', 'Ghost')], '/v/D.md', { expand: [C] })
+    expect(ids(shown)).toEqual(new Set(['/v/D.md', 'ghost:Ghost', A, B, C]))
+    expect(shown.hasSources).toBe(true)
+  })
+
+  it('expands a ring of 2,000 notes at once', () => {
+    const ring = Array.from({ length: 2000 }, (_, i) => `/v/N${i}.md`)
+    const links = ring.map((path, i) => t(path, 'links_to', `N${(i + 1) % ring.length}`))
+    const g = buildGraph(ring.map((path) => ({ path, title: null })), links, ring[0], { expand: ring })
+    expect(g.nodes).toHaveLength(2000)
+    expect(g.edges).toHaveLength(2000)
+  })
+
   it('local depth-1: focus + immediate neighbours only', () => {
     const g = buildGraph(files, triples, A, { depth: 1 })
     // A links to B and Ghost; C is two hops away and excluded.

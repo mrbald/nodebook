@@ -1,6 +1,6 @@
 import { test, expect, launchElectron, expectElectronExit } from './electron'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
@@ -222,4 +222,57 @@ test('a card names what it cannot find or read, and leaves other blocks alone', 
   await card().first().locator('.note-map-title').click()
   await expect(page.locator('.note-pane .cm-line', { hasText: 'zoom: 3' })).toBeVisible()
   await expect(card()).toHaveCount(1)
+})
+
+test('a map says which note is not on it, and never shows the whole vault instead', async () => {
+  await launch({
+    'Public.md': '# Public\n\n```map\nnote: [[Public]]\nexpand: [[Outline.map]]\n```\n\n```map\nnote: [[Outline.map]]\n```\n\nEnd\n',
+    'Outline.map.md': '- One\n', 'Private.md': '# Private\n\n[[Payroll]]\n', 'Payroll.md': '# Payroll\n'
+  })
+  await tree('Public').click()
+  await card().first().getByRole('button', { name: 'Open map' }).click()
+  await settled()
+  await expect(page.locator('.graph-toolbar').getByText('Not on this map: Outline.map.')).toBeVisible()
+  await expect(node('Public')).toBeVisible()
+  await expect(node('Private')).toHaveCount(0)
+  await button('✕ Close').click()
+  await card().last().getByRole('button', { name: 'Open map' }).click()
+  await expect(page.locator('.graph-empty')).toHaveText('This note is not part of the note map.')
+})
+
+test('a new note that would take a name from the map needs another name', async () => {
+  await launch({ '[old]/Plan.md': '# Plan\n\n[[Ada]]\n', 'Ada.md': '# Ada\n' })
+  await tree('Plan').click()
+  await page.getByTitle('View mode').click()
+  await page.getByRole('menuitemradio', { name: 'Reading' }).click()
+  await page.getByRole('button', { name: '⊹ Map' }).click()
+  await settled()
+  await button('Keep this map').click()
+  const name = page.locator('.modal input')
+  for (const [taken, reason] of [['Plan', 'would take a name that the map needs'], ['Plan.map', 'would be an outline']]) {
+    await name.fill(taken)
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.modal')).toContainText(reason)
+    await expect(name).toHaveValue(taken)
+    expect(existsSync(join(vault, `${taken}.md`))).toBe(false)
+  }
+  await name.fill('Overview')
+  await page.keyboard.press('Enter')
+  await expect(card()).toContainText('Map of Plan')
+  expect(disk('Overview.md')).toBe('# Overview\n\n```map\nnote: [[Plan]]\n```\n')
+})
+
+test('a map that would become code in the open note goes into a new one', async () => {
+  const code = '# Code\n\n[[Ada]]\n\n```js\nlet a = 1\n'
+  await launch({ ...notes, 'Code.md': code })
+  await tree('Code').click()
+  await page.locator('.note-pane .cm-line', { hasText: 'let a' }).click()
+  await page.getByRole('button', { name: '⊹ Map' }).click()
+  await settled()
+  await button('Keep this map').click()
+  await expect(page.locator('.modal')).toContainText('The map cannot go into “Code” at the cursor.')
+  await page.locator('.modal input').fill('Overview')
+  await page.keyboard.press('Enter')
+  await expect(card()).toContainText('Map of Code')
+  expect(disk('Code.md')).toBe(code)
 })

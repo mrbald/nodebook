@@ -25,6 +25,7 @@ import type {
   DistillUnmergeResult,
   DistillVaultEvidence,
   GraphData,
+  GraphOptions,
   HeadingRenamePlan,
   HeadingRenameResult,
   MenuState,
@@ -88,7 +89,7 @@ export interface NodebookApi {
   notePreview: (path: string, runId?: string) => Promise<string>
   graph: (
     focusPath: string | null,
-    opts?: { depth?: number; cap?: number; showSources?: boolean }
+    opts?: GraphOptions
   ) => Promise<GraphData>
   vaultThemes: (root: string, id: string) => Promise<VaultThemesData | null>
   cancelVaultThemes: (id: string) => void
@@ -136,7 +137,7 @@ export interface NodebookApi {
   distillGraph: (
     runId: string,
     focus?: string | null,
-    opts?: { depth?: number; cap?: number; showSources?: boolean }
+    opts?: GraphOptions
   ) => Promise<GraphData>
   distillBookOverview: (runId: string) => Promise<BookOverview | null>
   distillBookTheme: (runId: string, themeId: string | null) => Promise<BookThemeDetails | null>
@@ -145,7 +146,7 @@ export interface NodebookApi {
   distillOverlayGraph: (
     runId: string,
     focus?: string | null,
-    opts?: { depth?: number; cap?: number; showSources?: boolean }
+    opts?: GraphOptions
   ) => Promise<GraphData>
   bookProvenance: (runId: string) => Promise<BookProvenance>
   bookExportPreview: (runId: string, options: BookExportOptions) => Promise<BookExportPreview>

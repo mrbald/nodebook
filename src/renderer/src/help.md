@@ -95,7 +95,7 @@ To search inside your notes, choose **File → Search Text…**, type a few word
 
 Search for `status:: active` to list the notes with that property. Search for `status::` to list every note that has a `status`, whatever its value. For a link, keep the brackets: `author:: [[Ada Lovelace]]` lists the notes whose author is that note, even if they use one of its aliases. Leave a space after the two colons. Capital letters do not matter in property names and plain values. In the right panel, select a property name or a plain value to run the same search.
 
-Choose **Keep this list** above the results to put them in a note as a table that stays current. The list goes into the open note at the cursor. If no note is open for editing, Nodebook asks for the name of a new one. You can also write a list yourself:
+Choose **Keep this list** above the results to put them in a note as a table that stays current. The list goes into the open note at the cursor. If no note is open for editing, or the list would not work at the cursor, Nodebook asks for the name of a new one. You can also write a list yourself:
 
 ```list
 status:: active
@@ -158,7 +158,7 @@ To follow a connection, select a note and point to one of its lines. The map hig
 - Choose **Keep this map** to put a map into a note as a card that opens it again as you arranged it.
 - Choose **Save picture…** on a map to keep it as an SVG or PNG file. The picture holds the whole map as you arranged it, even the part outside the window. A crowded map leaves out some titles.
 
-**Keep this map** puts the card into the open note at the cursor. If no note is open for editing, Nodebook asks for the name of a new one. Choose **Open map** on the card to see that map over your notes as they are now. After you change it, **Update kept map** writes the change back into the card. You can also write a map yourself:
+**Keep this map** puts the card into the open note at the cursor. If no note is open for editing, or the card would not work at the cursor, Nodebook asks for the name of a new one. Choose **Open map** on the card to see that map over your notes as they are now. After you change it, **Update kept map** writes the change back into the card. You can also write a map yourself:
 
 ```map
 note: [[Ada Lovelace]]

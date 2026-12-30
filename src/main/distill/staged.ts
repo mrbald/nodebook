@@ -29,6 +29,7 @@ import type {
   BookOverview,
   BookThemeDetails,
   GraphData,
+  GraphOptions,
   StagedNoteRead
 } from '../../shared/types'
 
@@ -141,7 +142,7 @@ export class StagedRunStore {
   graph(
     runId: string,
     focus: string | null = null,
-    opts?: { depth?: number; cap?: number }
+    opts?: GraphOptions
   ): GraphData {
     return this.indexOf(runId).graph(focus, opts)
   }

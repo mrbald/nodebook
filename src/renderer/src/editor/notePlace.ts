@@ -2,6 +2,7 @@ import { isolateHistory } from '@codemirror/commands'
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import type { EditorState, Text, TransactionSpec } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
+import { shownBlocks } from '@shared/markdown/codeBlocks'
 import { propertiesEnd } from './headings'
 
 /** Where a reader was in a note: the cursor or selection, and the scroll position. */
@@ -99,11 +100,22 @@ export function blockAtCursor(state: EditorState, block: string): TransactionSpe
   }
 }
 
-/** Puts `block` at the cursor of the note on screen. False if none can be edited there. */
+/** Puts a code block at the cursor as `blockAtCursor` does, or null where the note
+ *  would not show it as a block, such as below a code block that has no end. */
+export function shownAtCursor(state: EditorState, block: string): TransactionSpec | null {
+  const spec = blockAtCursor(state, block)
+  const before = shownBlocks(state.doc.toString()).nodes.length
+  const { nodes, read } = shownBlocks(state.update(spec).state.doc.toString())
+  return nodes.length === before + 1 && nodes.some(({ from, to }) => read(from, to) === block) ? spec : null
+}
+
+/** Puts a code block at the cursor of the note on screen. False if it cannot go there. */
 export function insertInNote(block: string): boolean {
   const view = noteView()
   if (!view || view.state.readOnly) return false
-  view.dispatch(blockAtCursor(view.state, block))
+  const spec = shownAtCursor(view.state, block)
+  if (!spec) return false
+  view.dispatch(spec)
   view.focus()
   return true
 }

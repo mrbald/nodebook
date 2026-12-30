@@ -92,6 +92,17 @@ export interface GraphEdge {
   relation: string
 }
 
+/** What to include in a slice of the graph. */
+export interface GraphOptions {
+  /** How many steps from the focus note. */
+  depth?: number
+  /** The most nodes without a focus. */
+  cap?: number
+  showSources?: boolean
+  /** Notes, by path, whose neighbours are shown too. */
+  expand?: string[]
+}
+
 /** A slice of the knowledge graph (local around a focus note, or global). */
 export interface GraphData {
   nodes: GraphNode[]
@@ -109,6 +120,9 @@ export interface GraphData {
    *  name in different folders). The map picked one — the count is how it admits
    *  it guessed. */
   ambiguousTargets: number
+  /** The focus and expanded notes that the graph does not have, such as an
+   *  outline. They add nothing to the slice. Left out when there are none. */
+  absent?: string[]
 }
 
 /** A canonical note in the whole vault's derived Themes view. */

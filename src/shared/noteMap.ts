@@ -1,6 +1,6 @@
 import type { SyntaxNode } from '@lezer/common'
 import { shownBlocks } from './markdown/codeBlocks'
-import { noteParser } from './markdown/noteParser'
+import { editorText, noteParser } from './markdown/noteParser'
 import { wikilinkTarget } from './markdown/wikilink'
 
 /** The layouts, by the word a `map` block uses for each. */
@@ -122,10 +122,11 @@ function readLine(line: string): Line | null {
   if ((key === 'note' || key === 'expand') && linked.length < names.length) return null
   if ((key === 'hide links' || key === 'hide folders') && linked.length) return null
   if (linked.some(({ name }) => !wikilinkTarget(name.slice(2, -2)))) return null
+  const indent = line.length - line.trimStart().length
   const start = said.length - match[2].length
   if (!hasRealLinks(said, linked.map(({ at }) => start + at))) return null
   read.names = names.map(({ name }) => name)
-  read.at = linked.map(({ at }) => line.indexOf(said) + start + at)
+  read.at = linked.map(({ at }) => indent + start + at)
   if (point) {
     read.x = Number(point[2])
     read.y = Number(point[3])
@@ -148,18 +149,23 @@ export function readNoteMap(text: string): ReadMap {
   return readLines(text).map
 }
 
-function readLines(text: string): { map: ReadMap; lines: (Line | null)[] } {
+/** `twice` holds the keys that have a later line, which says nothing now but would if the first went. */
+function readLines(text: string): { map: ReadMap; lines: (Line | null)[]; twice: Set<string> } {
   const map: ReadMap = {
     ...PLAIN_MAP, expand: [], hideLinks: [], hideNotes: [], hideFolders: [], placed: [], pinned: [], unread: [], links: []
   }
   const used = new Set<string>()
+  const twice = new Set<string>()
   let start = 0
   const lines = text.split('\n').map((line) => {
     let read = readLine(line)
     if (read) {
       // Of two lines that say different things about one thing, the first holds.
       const once = isList(read.key) ? null : isPoint(read.key) ? `${read.key} ${read.names[0]}` : read.key
-      if (once !== null && used.has(once)) read = null
+      if (once !== null && used.has(once)) {
+        twice.add(once)
+        read = null
+      }
       else if (once !== null) used.add(once)
     }
     if (read) {
@@ -169,25 +175,31 @@ function readLines(text: string): { map: ReadMap; lines: (Line | null)[] } {
       else if (key === 'layout') map.layout = LAYOUTS[value as LayoutWord]
       else if (key === 'source' || key === 'related') map[key] = value === 'on'
       else if (key === 'show') map.show = Number(value)
-      else if (isList(key)) map[LISTS[key]].push(...names)
+      else if (isList(key)) for (const name of names) map[LISTS[key]].push(name)
       else if (isPoint(key)) map[POINTS[key]].push({ name: names[0], x, y })
       for (const from of at) map.links.push({ from: start + from, to: start + line.indexOf(']]', from) + 2 })
     } else if (line.trim()) map.unread.push(line.trim())
     start += line.length + 1
     return read
   })
-  return { map, lines }
+  return { map, lines, twice }
 }
 
 const round = (n: number): number => Math.round(n * 10) / 10 || 0
 
+const layoutWord = (map: NoteMap): string => Object.entries(LAYOUTS).find(([, layout]) => layout === map.layout)![0]
+
+/** What a line says that need not be there. */
+const PLAIN_WORDS: Record<string, string> = {
+  depth: String(PLAIN_MAP.depth), layout: layoutWord(PLAIN_MAP), source: 'off', related: 'on', show: String(PLAIN_MAP.show)
+}
+
 /** What `map` says on lines that a block can have only once. */
 function singles(map: NoteMap): Map<string, string> {
-  const word = Object.entries(LAYOUTS).find(([, layout]) => layout === map.layout)![0]
   const all: [string, string | false | null][] = [
     ['note', map.note],
     ['depth', map.note !== null && map.depth !== PLAIN_MAP.depth && String(map.depth)],
-    ['layout', map.layout !== PLAIN_MAP.layout && word],
+    ['layout', map.layout !== PLAIN_MAP.layout && layoutWord(map)],
     ['source', map.source !== PLAIN_MAP.source && 'on'],
     ['related', map.related !== PLAIN_MAP.related && 'off'],
     ['show', map.note === null && map.show !== PLAIN_MAP.show && String(map.show)]
@@ -201,14 +213,16 @@ function singles(map: NoteMap): Map<string, string> {
  * Another has the number of the line it replaces, or null when it is new.
  */
 function changedLines(text: string, next: NoteMap): (number | { was: number | null; line: string })[] {
-  const { lines } = readLines(text)
+  const { lines, twice } = readLines(text)
   const single = singles(next)
   const lists = new Map(Object.entries(LISTS).map(([key, field]) => [key, new Set(next[field])]))
   const points = new Map(Object.entries(POINTS).map(([key, field]) =>
     [key, new Map(next[field].map(({ name, x, y }) => [name, [round(x), round(y)] as const]))]))
   // A name that is on some line already stays there, and new ones join the first line.
-  const written = new Map(Object.keys(LISTS).map((key) =>
-    [key, new Set(lines.flatMap((line) => line?.key === key ? line.names : []))]))
+  const added = new Map([...lists].map(([key, names]) => {
+    const written = new Set(lines.flatMap((line) => line?.key === key ? line.names : []))
+    return [key, [...names].filter((name) => !written.has(name))]
+  }))
   const out: ReturnType<typeof changedLines> = []
 
   lines.forEach((read, was) => {
@@ -218,13 +232,11 @@ function changedLines(text: string, next: NoteMap): (number | { was: number | nu
     }
     const { key } = read
     if (isList(key)) {
-      const wanted = lists.get(key)!
-      const names = [...new Set(read.names)].filter((name) => wanted.delete(name))
-      const added = [...wanted].filter((name) => !written.get(key)!.has(name))
-      for (const name of added) wanted.delete(name)
-      names.push(...added)
-      if (names.length === read.names.length && !added.length) out.push(was)
+      const stay = read.names.filter((name) => lists.get(key)!.has(name))
+      const names = stay.concat(added.get(key)!)
+      if (names.length === read.names.length && stay.length === names.length) out.push(was)
       else if (names.length) out.push({ was, line: `${key}: ${names.join(', ')}` })
+      added.set(key, [])
       return
     }
     if (isPoint(key)) {
@@ -235,7 +247,8 @@ function changedLines(text: string, next: NoteMap): (number | { was: number | nu
       else if (point) out.push({ was, line: `${key}: ${name} ${point.join(', ')}` })
       return
     }
-    const value = single.get(key)
+    const plain = PLAIN_WORDS[key]
+    const value = single.get(key) ?? (read.value === plain || twice.has(key) ? plain : undefined)
     single.delete(key)
     if (value === (key === 'note' ? read.names[0] : read.value)) out.push(was)
     else if (value !== undefined) out.push({ was, line: `${key}: ${value}` })
@@ -243,15 +256,26 @@ function changedLines(text: string, next: NoteMap): (number | { was: number | nu
 
   const add = (line: string): number => out.push({ was: null, line })
   for (const [key, value] of single) add(`${key}: ${value}`)
-  for (const [key, names] of lists) if (names.size) add(`${key}: ${[...names].join(', ')}`)
+  for (const [key, names] of added) if (names.length) add(`${key}: ${names.join(', ')}`)
   for (const [key, places] of points) for (const [name, point] of places) add(`${key}: ${name} ${point.join(', ')}`)
   return out
 }
 
-/** A new block that holds `map`, with only what differs from a plain map. */
-export function writeNoteMap(map: NoteMap): string {
+/** Whether the text of a block reads back as `map`. */
+function saysMap(text: string, map: NoteMap): boolean {
+  const said = (of: NoteMap): string => JSON.stringify([
+    [...singles(of)],
+    Object.values(LISTS).map((field) => [...new Set(of[field])].sort()),
+    Object.values(POINTS).map((field) => of[field].map(({ name, x, y }) => `${name} ${round(x)}, ${round(y)}`).sort())
+  ])
+  return said(readNoteMap(text)) === said(map)
+}
+
+/** A new block that holds `map`, with only what differs from a plain map. Null if
+ *  a name in it would make a line read as something else. */
+export function writeNoteMap(map: NoteMap): string | null {
   const lines = changedLines('', map).flatMap((line) => typeof line === 'number' ? [] : [line.line])
-  return ['```map', ...lines, '```'].join('\n')
+  return saysMap(lines.join('\n'), map) ? ['```map', ...lines, '```'].join('\n') : null
 }
 
 /** Whether a code block that opens with this text after its marks is a map. */
@@ -304,49 +328,45 @@ export function findMapBlocks(content: string): MapBlock[] {
 
 /** Which block of a note a map was opened from. */
 export interface MapSource {
-  /** The block with its marks. Line endings are `\n`, as the editor has them. */
-  text: string
-  /** Its place among blocks with the same text, and how many there were. */
-  nth: number
-  count: number
-}
-
-/** Which of the blocks with these texts a map comes from, for finding it again. */
-export function mapSource(blocks: string[], at: number): MapSource {
-  const texts = blocks.map((text) => text.replace(/\r\n?/g, '\n').trimEnd())
-  const twins = texts.flatMap((text, i) => text === texts[at] ? [i] : [])
-  return { text: texts[at], nth: twins.indexOf(at), count: twins.length }
+  /** The whole note as it was then. */
+  note: string
+  /** The place of the block among the note's maps. */
+  at: number
 }
 
 /**
  * `content` with the block of `source` changed to hold `next`, and nothing else
- * changed, or null if the note no longer has that block as it was. `end` is where
- * the block now ends.
+ * changed. `end` is where the block now ends. It writes nothing if it is not sure:
+ * `changed` when the note's maps are not the ones it had, and `unfit` when the
+ * block's own lines would make it another map than `next`.
  */
 export function updateMapBlock(
   content: string, source: MapSource, next: NoteMap
-): { content: string; source: MapSource; end: number } | null {
+): { content: string; source: MapSource; end: number } | 'changed' | 'unfit' {
+  const textsOf = (note: string, blocks: MapBlock[]): string[] =>
+    blocks.map(({ from, to }) => editorText(note.slice(from, to)).text.trimEnd())
   const blocks = findMapBlocks(content)
-  const texts = blocks.map(({ from, to }) => content.slice(from, to))
-  const at = blocks.findIndex((_, i) => {
-    const { text, nth, count } = mapSource(texts, i)
-    return text === source.text && nth === source.nth && count === source.count
-  })
-  if (at < 0) return null
+  const texts = textsOf(content, blocks)
+  const before = textsOf(source.note, findMapBlocks(source.note))
+  const { at } = source
+  if (at >= before.length || texts.length !== before.length || texts.some((text, i) => text !== before[i])) return 'changed'
+  // Of two maps with the same text, only the note around them can tell which is which.
+  if (texts.filter((text) => text === texts[at]).length > 1 &&
+    editorText(content).text !== editorText(source.note).text) return 'changed'
   const { from, to, inside } = blocks[at]
   // The lines below are split and joined at `\n` alone.
-  if (/\r(?!\n)/.test(content.slice(from, to))) return null
+  if (/\r(?!\n)/.test(content.slice(from, to))) return 'unfit'
   const real = content.slice(inside.from, inside.to).split('\n')
   const read = inside.text.split('\n')
   // After the last line ending there is nothing, or the closing marks.
   real.pop()
   read.pop()
-  const before = content.slice(content.lastIndexOf('\n', from - 1) + 1, from)
+  const margin = content.slice(content.lastIndexOf('\n', from - 1) + 1, from)
   const end = content.slice(from, inside.from).endsWith('\r\n') ? '\r' : ''
   const lines = changedLines(read.join('\n'), next).flatMap((line) => {
     // An empty block has no lines, but an empty text has one.
     if (typeof line === 'number') return real[line] ?? []
-    if (line.was === null) return before + line.line + end
+    if (line.was === null) return margin + line.line + end
     const said = read[line.was]
     const indent = said.length - said.trimStart().length
     return real[line.was].slice(0, indent) + line.line + (real[line.was].endsWith('\r') ? '\r' : '')
@@ -355,7 +375,6 @@ export function updateMapBlock(
     content.slice(inside.to)
 
   const now = findMapBlocks(after)
-  // The new lines must leave a note with the same blocks.
-  if (now.length !== blocks.length) return null
-  return { content: after, source: mapSource(now.map((block) => after.slice(block.from, block.to)), at), end: now[at].to }
+  if (now.length !== blocks.length || !saysMap(now[at].inside.text, next)) return 'unfit'
+  return { content: after, source: { note: after, at }, end: now[at].to }
 }

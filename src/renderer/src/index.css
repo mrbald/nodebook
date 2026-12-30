@@ -2319,6 +2319,11 @@ body {
 }
 
 /* Named lenses above a prompt's field — one click fills it in. */
+.modal-reason {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
 .modal-presets {
   display: flex;
   flex-wrap: wrap;

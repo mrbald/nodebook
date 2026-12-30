@@ -26,6 +26,7 @@ import type {
   DistillUnmergeResult,
   DistillVaultEvidence,
   GraphData,
+  GraphOptions,
   HeadingRenamePlan,
   HeadingRenameResult,
   MenuState,
@@ -130,7 +131,7 @@ const api = {
     ipcRenderer.invoke('index:notePreview', path, runId),
   graph: (
     focusPath: string | null,
-    opts?: { depth?: number; cap?: number; showSources?: boolean }
+    opts?: GraphOptions
   ): Promise<GraphData> => ipcRenderer.invoke('index:graph', focusPath, opts),
   vaultThemes: (root: string, id: string): Promise<VaultThemesData | null> =>
     ipcRenderer.invoke('index:vaultThemes', root, id),
@@ -256,7 +257,7 @@ const api = {
   distillGraph: (
     runId: string,
     focus?: string | null,
-    opts?: { depth?: number; cap?: number; showSources?: boolean }
+    opts?: GraphOptions
   ): Promise<GraphData> => ipcRenderer.invoke('distill:graph', runId, focus ?? null, opts),
   distillBookOverview: (runId: string): Promise<BookOverview | null> =>
     ipcRenderer.invoke('distill:bookOverview', runId),
@@ -270,7 +271,7 @@ const api = {
   distillOverlayGraph: (
     runId: string,
     focus?: string | null,
-    opts?: { depth?: number; cap?: number; showSources?: boolean }
+    opts?: GraphOptions
   ): Promise<GraphData> => ipcRenderer.invoke('distill:overlayGraph', runId, focus ?? null, opts),
   /** Staged runs with note counts + merged flags (newest data read from disk). */
   bookProvenance: (runId: string): Promise<BookProvenance> => ipcRenderer.invoke('book:provenance', runId),

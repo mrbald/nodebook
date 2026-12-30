@@ -2,7 +2,7 @@ import { syntaxTree } from '@codemirror/language'
 import { StateEffect, StateField, type EditorState, type Extension, type Range } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view'
 import { standsAlone } from '@shared/markdown/codeBlocks'
-import { findMapBlocks, mapBlock, mapSource, readNoteMap, type MapSource } from '@shared/noteMap'
+import { findMapBlocks, mapBlock, readNoteMap, type MapSource } from '@shared/noteMap'
 import { mapCardHtml, type ResolveLink } from '../noteMap'
 import { propertiesEnd } from './headings'
 import { listDepth } from './lists'
@@ -61,7 +61,7 @@ class MapWidget extends WidgetType {
       const found = findMapBlocks(note)
       const line = doc.lineAt(view.posAtDOM(frame)).number
       const at = found.findIndex((block) => doc.lineAt(block.from).number === line)
-      if (at >= 0) open(mapSource(found.map((block) => note.slice(block.from, block.to)), at), found[at].inside.text)
+      if (at >= 0) open({ note, at }, found[at].inside.text)
     })
     if (live) {
       frame.addEventListener('mousedown', (e) => {

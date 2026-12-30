@@ -1,7 +1,7 @@
 import { ipcMessage } from '../ipcMessage'
 import { isFieldName } from '@shared/properties'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { GraphData, GraphEdge, GraphNode, TalkNeighbor } from '@shared/types'
+import type { GraphData, GraphEdge, GraphNode, GraphOptions, TalkNeighbor } from '@shared/types'
 import type { Point } from './layout'
 import { edgeKey } from './elkLayout'
 import { edgeLanes, LABEL_FONT_SIZE, LABEL_LINE_HEIGHT, manualConnector, sectionPath } from './graphGeometry'
@@ -23,7 +23,7 @@ import { drawNoteMap } from './noteMapPicture'
 import { colorReader, mapColors } from './pictureDom'
 import type { Picture } from './picture'
 import { KeepMap } from './KeepMap'
-import { RELATED, relLabel, SAME_NAME, type KeptMap } from '../noteMap'
+import { listed, RELATED, relLabel, SAME_NAME, type KeptMap } from '../noteMap'
 import { StatusSelect } from '../StatusSelect'
 import { pageRank, community } from './structure'
 import './edgeNavigation.css'
@@ -76,8 +76,8 @@ function mergeRelated(
   related: TalkNeighbor[],
   focusId: string | null
 ): GraphData {
-  if (related.length === 0 || !focusId) return base
   const ids = new Set(base.nodes.map((n) => n.id))
+  if (related.length === 0 || !focusId || base.absent?.includes(focusId)) return base
   const nodes = [...base.nodes]
   const edges = [...base.edges]
   const linked = new Set(
@@ -94,33 +94,6 @@ function mergeRelated(
     if (!linked.has(nb.path)) edges.push({ source: focusId, target: nb.path, relation: RELATED })
   }
   return { ...base, nodes, edges }
-}
-
-/** Union a main slice with expanded nodes' neighbourhoods (per-node "expand").
- *  The main slice's focus flag wins; edges are de-duped. */
-function mergeGraphs(main: GraphData, extras: GraphData[]): GraphData {
-  const nodes = new Map<string, GraphNode>()
-  for (const n of main.nodes) nodes.set(n.id, n)
-  for (const g of extras) {
-    for (const n of g.nodes) if (!nodes.has(n.id)) nodes.set(n.id, { ...n, focus: false })
-  }
-  const seen = new Set<string>()
-  const edges: GraphEdge[] = []
-  for (const g of [main, ...extras]) {
-    for (const e of g.edges) {
-      const key = edgeKey(e)
-      if (!seen.has(key)) {
-        seen.add(key)
-        edges.push(e)
-      }
-    }
-  }
-  return {
-    ...main,
-    nodes: [...nodes.values()],
-    edges,
-    hasSources: main.hasSources || extras.some((graph) => graph.hasSources)
-  }
 }
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v))
@@ -214,7 +187,7 @@ export function GraphView({
    *  passes its own loader so this same view renders a staged run's map. */
   loadGraph?: (
     focus: string | null,
-    opts?: { depth?: number; cap?: number; showSources?: boolean }
+    opts?: GraphOptions
   ) => Promise<GraphData>
   /** Shown when the graph has nothing to draw. The default speaks about the
    *  vault map (filters/links); a distill run passes its own explanation. */
@@ -332,13 +305,10 @@ export function GraphView({
     const { scope, showSources } = sliceRequest
     setPendingRequest(sliceRequest)
     void (async () => {
-      const main = await scope.loadGraph(scope.global ? null : scope.focusPath, { depth: scope.depth, cap, showSources })
-      const extras =
-        expanded.size > 0
-          ? await Promise.all([...expanded].map((p) => scope.loadGraph(p, { depth: 1, showSources })))
-          : []
+      const graph = await scope.loadGraph(scope.global ? null : scope.focusPath,
+        { depth: scope.depth, cap, showSources, expand: [...expanded] })
       if (alive) {
-        setSlice({ request: sliceRequest, graph: extras.length ? mergeGraphs(main, extras) : main })
+        setSlice({ request: sliceRequest, graph })
         setPendingRequest(null)
       }
     })().catch(() => {
@@ -1318,8 +1288,9 @@ export function GraphView({
         ) : (
           <div className="graph-empty" role="status">
             {loadFailed ? 'Could not load this map.' : arranging || force.arranging ? 'Arranging map…' : data
-              ? (emptyMessage ??
-                'Nothing to show — clear the filters, or add a [[link]] to this note.')
+              ? (emptyMessage ?? (isLocal && focusPath && base?.absent?.includes(focusPath)
+                ? 'This note is not part of the note map.' :
+                'Nothing to show — clear the filters, or add a [[link]] to this note.'))
               : 'Loading…'}
           </div>
         )}
@@ -1441,6 +1412,7 @@ export function GraphView({
               </button>
             )}
             {failed && <span role="status">Routing unavailable. Showing tree layout.</span>}
+            {!!base?.absent?.length && <span role="status">Not on this map: {listed(base.absent.map((path) => path.split(/[/\\]/).pop()!.replace(/\.md$/i, '')))}.</span>}
             {manualRouting && <span role="status">Manual placement</span>}
             {isForce && hasCanvas && (loadPending || force.arranging) && <span role="status">Updating map…</span>}
             {force.degraded && <span role="status">Showing an approximate Force layout.</span>}

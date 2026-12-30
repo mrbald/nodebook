@@ -24,6 +24,7 @@ import { setImmediate as yieldToLoop } from 'timers/promises'
 import { withinRoot, reallyWithinRoot, ignoredInVault, validName } from './paths'
 import chokidar, { type FSWatcher } from 'chokidar'
 import type {
+  GraphOptions,
   HeadingRenamePlan,
   HeadingRenameResult,
   MenuState,
@@ -948,7 +949,7 @@ function registerIpc(): void {
 
   ipcMain.handle(
     'index:graph',
-    (_e, focusPath: string | null, opts?: { depth?: number; cap?: number; showSources?: boolean }) =>
+    (_e, focusPath: string | null, opts?: GraphOptions) =>
       index?.graph(focusPath, opts) ?? {
         nodes: [],
         edges: [],
@@ -1214,9 +1215,7 @@ function registerIpc(): void {
   // hides it): the book is a run's anchor, and a fresh run's notes may have no
   // other edges yet — hiding it there can render the map empty. An explicit
   // showSources still wins (the 📕 toggle).
-  const distillOpts = (
-    opts?: { depth?: number; cap?: number; showSources?: boolean }
-  ): { depth?: number; cap?: number; showSources?: boolean } => ({
+  const distillOpts = (opts?: GraphOptions): GraphOptions => ({
     ...opts,
     showSources: opts?.showSources ?? true
   })
@@ -1227,7 +1226,7 @@ function registerIpc(): void {
       _e,
       runId: string,
       focus: string | null,
-      opts?: { depth?: number; cap?: number; showSources?: boolean }
+      opts?: GraphOptions
     ) =>
       distillRuns?.graph(runId, focus ?? null, distillOpts(opts)) ?? {
         nodes: [],
@@ -1264,7 +1263,7 @@ function registerIpc(): void {
       _e,
       runId: string,
       focus: string | null,
-      opts?: { depth?: number; cap?: number; showSources?: boolean }
+      opts?: GraphOptions
     ) => {
       if (!index || !distillRuns)
         return { nodes: [], edges: [], hiddenSources: 0, ambiguousTargets: 0 }
