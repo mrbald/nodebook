@@ -28,6 +28,8 @@ import { setImmediate as yieldToLoop } from 'timers/promises'
 import { withinRoot, reallyWithinRoot, ignoredInVault, validName } from './paths'
 import chokidar, { type FSWatcher } from 'chokidar'
 import type {
+  HeadingRenamePlan,
+  HeadingRenameResult,
   MenuState,
   OutlinePreview,
   OutlineRequest,
@@ -42,12 +44,15 @@ import { suggestFromRows, VaultIndex } from './indexer'
 import { overlayGraph, noteName } from './graph'
 import { noteGist } from '../shared/markdown/noteGist'
 import { MD_EXT, scanVault } from './vaultListing'
-import { linkText } from './renameLinks'
+import { linkText, type LinkEdit } from './renameLinks'
+import { renameHeading } from './renameHeading'
+import type { HeadingRef } from '../shared/markdown/headings'
 import { NOT_MERGED, readOutlineFile, saveOutline } from './outlineFile'
 import { nextAnswer, readAnswer, textStamp, writeAnswer } from './revisit'
 import { isResearchPage } from './research/publish'
 import {
-  createFolder, createNote, markdownUnder, moveUnlessTaken, notesAt, planLinks, readVault, taken, type LinkPlan
+  createFolder, createNote, markdownUnder, moveUnlessTaken, notesAt, planHeading, planLinks, readVault, taken,
+  type LinkPlan
 } from './vaultFiles'
 import { noteVector, sameAsCandidatesYielding, type NoteVec } from './distill/sameAs'
 import { chunkMarkdown, embedText } from './rag/chunk'
@@ -353,6 +358,11 @@ async function tryIndex(update: () => void | Promise<void>): Promise<void> {
     console.error('[index] Could not update', err)
   }
 }
+
+const countLinks = (edits: LinkEdit[]): Pick<RenamePlan, 'links' | 'notes'> => ({
+  links: edits.reduce((sum, edit) => sum + edit.links, 0),
+  notes: edits.filter((edit) => edit.links > 0).length
+})
 
 /** Write a plan's edits. Returns the notes left alone, by path in the vault. */
 async function updateLinks(plan: LinkPlan, root: string): Promise<string[]> {
@@ -704,7 +714,8 @@ function registerIpc(): void {
       s.canAsk === menuState.canAsk &&
       s.distilling === menuState.distilling &&
       s.canGoBack === menuState.canGoBack &&
-      s.canGoForward === menuState.canGoForward
+      s.canGoForward === menuState.canGoForward &&
+      s.hasHeading === menuState.hasHeading
     )
       return
     menuState = s
@@ -743,11 +754,7 @@ function registerIpc(): void {
     const target = await renameDestination(oldPath, newName)
     if (!target || !vaultRoot) return null
     const plan = await planLinks(vaultRoot, oldPath, target)
-    return {
-      links: plan.edits.reduce((sum, edit) => sum + edit.links, 0),
-      notes: plan.edits.length,
-      broken: plan.broken
-    }
+    return { ...countLinks(plan.edits), broken: plan.broken }
   })
 
   // Rename a file or folder within its parent, then update links if asked. Once
@@ -776,6 +783,40 @@ function registerIpc(): void {
         notifyIndexChanged()
         notifyTalkDirty()
         return { path: newPath, skipped, broken: plan?.broken ?? 0 }
+      })
+    }
+  )
+
+  // The same two steps for a heading. Both throw a reason the reader can act on.
+  ipcMain.handle(
+    'fs:planHeadingRename',
+    async (_e, path: string, heading: HeadingRef, words: string): Promise<HeadingRenamePlan> => {
+      if (!vaultRoot || !withinVault(path)) throw new Error('The note is not in the open vault.')
+      const { note, edits, broken, wrong, twin } = await planHeading(vaultRoot, path, heading, words)
+      return { ...countLinks([note, ...edits]), broken, wrong, twin }
+    }
+  )
+
+  // The note with the heading comes first, in one write with its own links. If
+  // that fails nothing has changed. After it, notes left alone are only named.
+  ipcMain.handle(
+    'fs:renameHeading',
+    async (_e, path: string, heading: HeadingRef, words: string, withLinks: boolean): Promise<HeadingRenameResult> => {
+      const root = vaultRoot
+      const owner = index
+      if (!root || !owner) throw new Error('No vault is open.')
+      return queueDistillWrite(root, async () => {
+        const plan = withLinks ? await planHeading(root, path, heading, words) : null
+        if (index !== owner) throw new Error('The vault changed.')
+        editNote(path, (current) => {
+          if (!plan) return renameHeading(path, current, heading, words).content
+          if (current !== plan.note.before) throw new Error('The note changed. Try again.')
+          return plan.note.after
+        })
+        const skipped = plan ? await updateLinks(plan, root) : []
+        notifyIndexChanged()
+        notifyTalkDirty()
+        return { skipped, broken: plan?.broken ?? 0, wrong: plan?.wrong ?? 0 }
       })
     }
   )
@@ -1569,7 +1610,8 @@ let menuState: MenuState = {
   canAsk: false,
   distilling: false,
   canGoBack: false,
-  canGoForward: false
+  canGoForward: false,
+  hasHeading: false
 }
 
 /** Rebuild + install the application menu (after recents or enabled-state change). */

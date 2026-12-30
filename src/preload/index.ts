@@ -1,3 +1,4 @@
+import type { HeadingRef } from '../shared/markdown/headings'
 import type { NoteAlias } from '../shared/markdown/resolveTarget'
 import type { ResearchPreview, ResearchProgress, ResearchRequest } from '../shared/research'
 import type { BookEmbedBatch, BookExportOptions, BookExportPreview, BookProvenance } from '../shared/bookExchange'
@@ -25,6 +26,8 @@ import type {
   DistillUnmergeResult,
   DistillVaultEvidence,
   GraphData,
+  HeadingRenamePlan,
+  HeadingRenameResult,
   MenuState,
   Outbound,
   OutlinePreview,
@@ -79,6 +82,12 @@ const api = {
   /** Rename, and with `withLinks` also update every link the rename affects. */
   rename: (path: string, newName: string, withLinks: boolean): Promise<RenameResult | null> =>
     ipcRenderer.invoke('fs:rename', path, newName, withLinks),
+  /** What new words for a heading would do to links. Throws when they can't be used. */
+  planHeadingRename: (path: string, heading: HeadingRef, words: string): Promise<HeadingRenamePlan> =>
+    ipcRenderer.invoke('fs:planHeadingRename', path, heading, words),
+  /** Change the words of a heading, and with `withLinks` also the links to it. */
+  renameHeading: (path: string, heading: HeadingRef, words: string, withLinks: boolean): Promise<HeadingRenameResult> =>
+    ipcRenderer.invoke('fs:renameHeading', path, heading, words, withLinks),
   deletePath: (path: string): Promise<boolean> => ipcRenderer.invoke('fs:delete', path),
   readFile: (path: string): Promise<string> => ipcRenderer.invoke('file:read', path),
   saveFile: (path: string, content: string, expected: string | null): Promise<SaveFileResult> =>

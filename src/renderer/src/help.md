@@ -25,6 +25,8 @@ Use **View** below the note. **Live preview** shows formatting as you write and 
 
 When a note has two or more headings, the right panel lists them under **Headings**. Select one to go there. The list marks the heading your cursor is under.
 
+**File → Rename Heading…** changes the words of the heading your cursor is under, and can update the links to it. You can also right-click a heading in the **Headings** list. **Rename only** leaves the links as they are. Headings in converted documents cannot be renamed, because quotes are checked against that text.
+
 Try these in a note.
 
 ````markdown

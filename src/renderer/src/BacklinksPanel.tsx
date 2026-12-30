@@ -36,6 +36,7 @@ interface Props {
   /** The note's headings, listed when there is more than one. */
   outline?: Outline | null
   onOpenHeading: (index: number) => void
+  onHeadingMenu: (index: number, x: number, y: number) => void
 }
 
 /** A twin note as this panel shows it: its name, what it says, what it cites. */
@@ -89,7 +90,8 @@ export function BacklinksPanel({
   onOpenOriginal,
   reloadKey,
   outline,
-  onOpenHeading
+  onOpenHeading,
+  onHeadingMenu
 }: Props) {
   const [connections, setConnections] = useState<{ incoming: Backlink[]; outgoing: Outbound[] } | 'error' | null>(null)
   const [twins, setTwins] = useState<TwinView[]>([])
@@ -164,7 +166,8 @@ export function BacklinksPanel({
 
   return (
     <aside className="backlinks" aria-label="Note connections">
-      {outline && outline.headings.length > 1 && <HeadingList outline={outline} onOpen={onOpenHeading} />}
+      {outline && outline.headings.length > 1 &&
+        <HeadingList outline={outline} onOpen={onOpenHeading} onContextMenu={onHeadingMenu} />}
       {document && (
         <section className="sources">
           <h2>{document.vaultSnapshot ? 'Vault snapshot' : 'Source document'}</h2>

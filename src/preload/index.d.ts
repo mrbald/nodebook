@@ -1,3 +1,4 @@
+import type { HeadingRef } from '../shared/markdown/headings'
 import type { NoteAlias } from '../shared/markdown/resolveTarget'
 import type { ResearchPreview, ResearchProgress, ResearchRequest } from '../shared/research'
 import type { BookEmbedBatch, BookExportOptions, BookExportPreview, BookProvenance } from '../shared/bookExchange'
@@ -24,6 +25,8 @@ import type {
   DistillUnmergeResult,
   DistillVaultEvidence,
   GraphData,
+  HeadingRenamePlan,
+  HeadingRenameResult,
   MenuState,
   Outbound,
   OutlinePreview,
@@ -63,6 +66,8 @@ export interface NodebookApi {
   createDir: (dir: string, name: string) => Promise<string | null>
   planRename: (path: string, newName: string) => Promise<RenamePlan | null>
   rename: (path: string, newName: string, withLinks: boolean) => Promise<RenameResult | null>
+  planHeadingRename: (path: string, heading: HeadingRef, words: string) => Promise<HeadingRenamePlan>
+  renameHeading: (path: string, heading: HeadingRef, words: string, withLinks: boolean) => Promise<HeadingRenameResult>
   deletePath: (path: string) => Promise<boolean>
   readFile: (path: string) => Promise<string>
   saveFile: (path: string, content: string, expected: string | null) => Promise<SaveFileResult>

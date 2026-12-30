@@ -7,7 +7,7 @@ This page tracks open product and engineering work, in order. For features you c
 | Job | What works | What gets in the way |
 | --- | --- | --- |
 | **Capture** | A page for today, new notes, books and documents, the whole vault, web research. | Nothing outside the app can send a thought to today's page. |
-| **Connect** | `[[links]]` to notes and headings that follow a rename of the note, named relationships, properties and aliases from a note's header, notes marked as the same. | Renaming a heading breaks the links to it. |
+| **Connect** | `[[links]]` to notes and headings that follow a rename, named relationships, properties and aliases from a note's header, notes marked as the same. | A link reaches a note or a heading, but not one paragraph. |
 | **Find** | Search by word, by meaning and by property, lists of notes that stay current, Ask with citations. | A list shows notes and their properties, but no counts or totals. |
 | **Move around** | Quick open, Back and Forward, a list of headings, local map, vault map, themes. | A book with hundreds of notes is a long list in the sidebar. |
 | **Understand** | Themes, distilled notes, comparison notes, a suggested outline of a vault or a book. | Figures and table headings from a book import can appear among its topics. |

@@ -23,6 +23,7 @@ export const APP_COMMANDS = [
   // One run at a time: main refuses a second one, so don't offer it.
   { cmd: 'distill', label: 'Distill a Document…', enabled: (s) => s.hasVault && !s.distilling },
   { cmd: 'save', label: 'Save', accelerator: 'CmdOrCtrl+S', enabled: (s) => s.canSave },
+  { cmd: 'rename-heading', label: 'Rename Heading…', enabled: (s) => s.hasHeading },
   { cmd: 'export-pdf', label: 'Export PDF…', enabled: (s) => s.hasNote },
   { cmd: 'print', label: 'Print…', accelerator: 'CmdOrCtrl+P', enabled: (s) => s.hasNote },
   { cmd: 'mode-code', label: 'Code', accelerator: 'CmdOrCtrl+1', enabled: (s) => s.hasNote },

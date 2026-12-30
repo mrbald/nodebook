@@ -4,7 +4,8 @@ import { ensureSyntaxTree } from '@codemirror/language'
 import { markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { WikilinkExtension } from '@shared/markdown/wikilink'
-import { findHeading, noteHeadings } from './headings'
+import { findHeading } from '@shared/markdown/headings'
+import { noteHeadings } from './headings'
 
 function headings(doc: string) {
   const state = EditorState.create({ doc, extensions: [markdown({ extensions: [GFM, WikilinkExtension] })] })
@@ -15,9 +16,9 @@ const texts = (doc: string): string[] => headings(doc).map((heading) => heading.
 describe('noteHeadings', () => {
   it('lists both heading styles with their level and place', () => {
     expect(headings('# One\n\ntext\n\nTwo\n---\n\n### Three ###\n')).toEqual([
-      { level: 1, text: 'One', from: 0 },
-      { level: 2, text: 'Two', from: 13 },
-      { level: 3, text: 'Three', from: 22 }
+      { level: 1, text: 'One', source: 'One', from: 0, sourceFrom: 2 },
+      { level: 2, text: 'Two', source: 'Two', from: 13, sourceFrom: 13 },
+      { level: 3, text: 'Three', source: 'Three', from: 22, sourceFrom: 26 }
     ])
   })
 
