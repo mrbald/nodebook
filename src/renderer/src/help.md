@@ -78,6 +78,8 @@ Choose **File → Find Note…** to open a note by name. Type part of its file n
 
 To search inside your notes, choose **File → Search Text…**, type a few words from a note, then select a result. Use Down and Up to move through results and Enter to open one. **Show on map** opens the note's neighbours. Clear the search box to see the file tree again.
 
+Search for `status:: active` to list the notes with that property. Search for `status::` to list every note that has a `status`, whatever its value. For a link, keep the brackets: `author:: [[Ada Lovelace]]` lists the notes whose author is that note, even if they use one of its aliases. Leave a space after the two colons. Capital letters do not matter in property names and plain values. In the right panel, select a property name or a plain value to run the same search.
+
 If search misses a file you added in another editor, reopen the vault from **File → Open Recent**. Nodebook checks the folder for changes when it opens. If distillation is running, let it finish first.
 
 For words with a similar meaning, choose **Search by meaning** beneath the box, then **Enable**. The default multilingual model downloads on first use (about 285 MB). It indexes text on your computer. Use the same box to search in another language or for an idea expressed in different words. A sparkle marks a result found by meaning. **Turn off** removes the current vault's semantic index.

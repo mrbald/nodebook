@@ -65,7 +65,7 @@ test('the side panel shows header properties and leaves the file alone', async (
   await expect(section.getByText('1815', { exact: true })).toBeVisible()
   // `mood` names a real note but has no brackets, so it is text and not a link.
   await expect(section.getByText('Diary', { exact: true })).toBeVisible()
-  await expect(section.getByRole('button', { name: 'Diary' })).toHaveCount(0)
+  await expect(section.getByRole('button', { name: 'Diary' })).toHaveAttribute('title', 'Search for mood:: Diary')
   await expect(section.locator('.outbound-item', { hasText: 'computing' })).toBeVisible()
   await expect(section.locator('.outbound-item', { hasText: 'history' })).toHaveText('history')
   await section.getByRole('button', { name: 'Charles Babbage' }).first().click()

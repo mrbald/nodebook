@@ -1,5 +1,6 @@
 import { FOCUS_LENSES } from '@shared/distillFocus'
 import type { FigureSearchHit } from '@shared/figureSearch'
+import { parseProperty } from '@shared/properties'
 import { FigureDialog, OpenFigure, type FigureTarget } from './Figures'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -38,6 +39,7 @@ import { NOTE_START, readNotePlace, showNotePlace, type NotePlace } from './edit
 import { findStep, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote } from './noteHistory'
 import { QuickOpen } from './QuickOpen'
 import type { QuickRow } from './quickRows'
+import { propertyHits } from './propertySearch'
 import { getTheme } from './editor/themes'
 import { FileTree, type ContextTarget } from './FileTree'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
@@ -806,7 +808,14 @@ export default function App() {
       return
     }
     let ignore = false
+    const condition = parseProperty(q)
     const t = setTimeout(async () => {
+      if (condition) {
+        // The box belongs to no note, so a link is read from the top of the vault.
+        const rows = await window.nodebook.queryNotes({ conditions: [condition], columns: [], from: `${vault}/` })
+        if (!ignore) setResults(propertyHits(condition, rows))
+        return
+      }
       // When semantic search is live, fuse keyword + meaning; else keyword only.
       const [hits, figures] = await Promise.all([
         talkReady ? searchSemantic(q) : window.nodebook.search(q),
@@ -821,7 +830,7 @@ export default function App() {
       ignore = true
       clearTimeout(t)
     }
-  }, [query, talkReady, searchSemantic])
+  }, [query, talkReady, searchSemantic, vault])
 
   const noteByPath = useMemo(() => new Map(files.map((f) => [f.path, f])), [files])
   const openPathInEditor = useCallback((path: string, trigger?: HTMLElement | SVGElement): void => {
@@ -1809,6 +1818,14 @@ export default function App() {
     // Select the words, so typing replaces them.
     searchRef.current?.select()
   }
+  const searchFor = (text: string): void => {
+    if (text !== query) {
+      setQuery(text)
+      setResults([])
+      setFigureHits([])
+    }
+    searchRef.current?.focus()
+  }
   // One place runs a command, whether it came from the menu or the ⌘K box.
   const runCommandByName = (cmd: string, arg?: string): void => {
     // ⌘E toggles writing (Live) ⇄ Reading; ⌘1/2/3 pick a mode.
@@ -1864,14 +1881,8 @@ export default function App() {
   const chooseQuickRow = (row: QuickRow): void => {
     closeQuickOpen()
     if (row.kind === 'command') runCommandByName(row.command.cmd, row.command.arg)
-    else if (row.kind === 'search') {
-      if (row.text !== query) {
-        setQuery(row.text)
-        setResults([])
-        setFigureHits([])
-      }
-      searchRef.current?.focus()
-    } else if (row.file.path !== shownPath) {
+    else if (row.kind === 'search') searchFor(row.text)
+    else if (row.file.path !== shownPath) {
       placeToShow.current = { place: NOTE_START, focus: true }
       void openFile(row.file).then((content) => {
         if (content === null) placeToShow.current = null
@@ -2365,6 +2376,7 @@ export default function App() {
           active={active}
           files={files}
           onOpen={openFile}
+          onSearch={searchFor}
           resolveTarget={resolveFile}
           citations={citations}
           document={sourceDocument}

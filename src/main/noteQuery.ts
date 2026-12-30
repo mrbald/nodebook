@@ -1,0 +1,86 @@
+import type Database from 'better-sqlite3'
+import type { targetResolver } from '../shared/markdown/resolveTarget'
+import type { NoteQuery, NoteQueryRow, PropertyCondition, PropertyValue } from '../shared/properties'
+
+/** Compare without case. macOS may also store an accent as a separate character. */
+const fold = (text: string): string => text.normalize('NFC').toLowerCase()
+
+/**
+ * The notes whose properties meet every condition, by path. Generated notes
+ * count. Converted documents and saved `.map.md` views do not.
+ *
+ * A `[[link]]` condition holds when both links lead to the same note, whatever
+ * name each one uses. A link to a note that does not exist yet compares by its
+ * written name. An alias that several notes claim names none of them.
+ */
+export function queryNotes(
+  db: Database.Database,
+  resolver: () => ReturnType<typeof targetResolver>,
+  { conditions, columns, from }: NoteQuery
+): NoteQueryRow[] {
+  if (!conditions.length) return []
+
+  // SQLite folds only ASCII, so find each name's spellings here.
+  const spellings = new Map<string, string[]>()
+  for (const name of db.prepare('SELECT DISTINCT relation FROM triples').pluck().iterate() as Iterable<string>) {
+    const key = fold(name)
+    spellings.set(key, [...(spellings.get(key) ?? []), name])
+  }
+  const byProperty = new Map<string, Map<string, PropertyValue[]>>()
+  const valuesOf = (property: string): Map<string, PropertyValue[]> => {
+    const key = fold(property)
+    let byNote = byProperty.get(key)
+    if (!byNote) byProperty.set(key, (byNote = readValues(db, spellings.get(key) ?? [])))
+    return byNote
+  }
+
+  const resolve = conditions.some(({ value }) => value && !value.plain) ? resolver() : null
+  const destination = (text: string, source: string): string | null => {
+    const { id, key, sharedAlias } = resolve!(text, source)
+    return sharedAlias ? null : id.startsWith('ghost:') ? `ghost:${key}` : id
+  }
+  const test = ({ value }: PropertyCondition): ((found: PropertyValue, path: string) => boolean) => {
+    if (!value) return () => true
+    if (value.plain) {
+      const wanted = fold(value.text)
+      return (found) => !!found.plain && fold(found.text) === wanted
+    }
+    const wanted = destination(value.text, from)
+    return (found, path) => wanted !== null && !found.plain && destination(found.text, path) === wanted
+  }
+  const tests = conditions.map((condition) => ({ values: valuesOf(condition.property), holds: test(condition) }))
+  const shown = columns.map(valuesOf)
+
+  const notes = db.prepare(
+    "SELECT path, title FROM files WHERE kind <> 'document' AND path NOT LIKE '%.map.md' ORDER BY path"
+  ).all() as { path: string; title: string }[]
+  const rows: NoteQueryRow[] = []
+  for (const { path, title } of notes) {
+    const matches: PropertyValue[][] = []
+    for (const { values, holds } of tests) {
+      const met = values.get(path)?.filter((value) => holds(value, path))
+      if (!met?.length) break
+      matches.push(met)
+    }
+    if (matches.length < tests.length) continue
+    rows.push({ path, title, matches, columns: shown.map((values) => values.get(path) ?? []) })
+  }
+  return rows
+}
+
+/** Each note's values for one property, in the order the index read them. */
+function readValues(db: Database.Database, names: string[]): Map<string, PropertyValue[]> {
+  const byNote = new Map<string, PropertyValue[]>()
+  const rows = db.prepare(
+    `SELECT source_file, object, plain FROM triples
+     WHERE relation IN (${names.map(() => '?').join()}) ORDER BY rowid`
+  ).iterate(...names) as Iterable<{ source_file: string; object: string; plain: 0 | 1 }>
+  for (const { source_file, object, plain } of rows) {
+    const value: PropertyValue = plain ? { text: object, plain: true } : { text: object }
+    const values = byNote.get(source_file)
+    if (!values) byNote.set(source_file, [value])
+    // A note can say the same thing in its header and its text.
+    else if (!values.some((v) => v.text === value.text && v.plain === value.plain)) values.push(value)
+  }
+  return byNote
+}

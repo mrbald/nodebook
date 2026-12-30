@@ -1,6 +1,7 @@
 import { ResearchCommands } from './research/commands'
 import { codexResearchDependencies } from './research/codex'
 import type { ResearchRequest } from '../shared/research'
+import type { NoteQuery } from '../shared/properties'
 import { handleFigureRequest, searchFigureSources } from './figureProtocol'
 import { registerBookIpc } from './distill/bookIpc'
 import { FigureAnalyses } from './distill/figureAnalysis'
@@ -857,6 +858,7 @@ function registerIpc(): void {
     return owner === index ? hits : []
   })
   ipcMain.handle('index:search', (_e, query: string) => index?.search(query) ?? [])
+  ipcMain.handle('index:queryNotes', (_e, query: NoteQuery) => index?.queryNotes(query) ?? [])
 
   ipcMain.handle('index:noteNames', () => index?.noteNames() ?? [])
   ipcMain.handle('index:noteAliases', () => index?.noteAliases() ?? [])

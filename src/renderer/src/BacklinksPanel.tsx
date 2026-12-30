@@ -11,6 +11,8 @@ interface Props {
   active: MarkdownFile
   files: MarkdownFile[]
   onOpen: (f: MarkdownFile) => void
+  /** Put this text in the sidebar search. */
+  onSearch: (text: string) => void
   resolveTarget: (name: string) => MarkdownFile | undefined
   /** Provenance citations from the note's frontmatter (distilled notes). */
   citations?: NoteCitation[]
@@ -71,6 +73,7 @@ export function BacklinksPanel({
   active,
   files,
   onOpen,
+  onSearch,
   resolveTarget,
   citations,
   onOpenCitation,
@@ -132,7 +135,7 @@ export function BacklinksPanel({
   const loaded = connections && connections !== 'error' ? connections : null
   const outboundGroups = byRelation((loaded?.outgoing ?? []).map(({ relation, object, plain }) => {
     const target = plain ? undefined : resolveTarget(object)
-    return { relation, label: object, target, path: target?.path ?? '' }
+    return { relation, label: object, plain, target, path: target?.path ?? '' }
   }).filter(({ relation, path }) => {
     if (!path) return true
     return path !== active.path && !(relation === 'same_as' && twinPaths.has(path)) &&
@@ -220,9 +223,18 @@ export function BacklinksPanel({
           <h2>{hasProperties ? 'Links & properties' : 'Linked notes'}</h2>
           {outboundGroups.map(([relation, items]) => (
             <div key={relation}>
-              {(relation !== 'links_to' || hasProperties) && <h3 className="outbound-relation" title={relation}>{relationLabel(relation)}</h3>}
-              {items.sort(compareRows).map(item => <NoteRow key={item.label} label={item.label} target={item.target}
-                className="outbound-item" onOpen={onOpen} />)}
+              {relation === 'links_to'
+                ? hasProperties && <h3 className="outbound-relation" title={relation}>{relationLabel(relation)}</h3>
+                : <h3 className="outbound-relation">
+                    <button type="button" className="property-search" title={`Search for ${relation}::`}
+                      onClick={() => onSearch(`${relation}::`)}>{relationLabel(relation)}</button>
+                  </h3>}
+              {items.sort(compareRows).map(item => item.plain
+                ? <button key={`text:${item.label}`} type="button" className="inspector-row outbound-item property-search"
+                    title={`Search for ${relation}:: ${item.label}`}
+                    onClick={() => onSearch(`${relation}:: ${item.label}`)}>{item.label}</button>
+                : <NoteRow key={item.label} label={item.label} target={item.target}
+                    className="outbound-item" onOpen={onOpen} />)}
             </div>
           ))}
         </section>
