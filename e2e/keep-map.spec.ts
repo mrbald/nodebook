@@ -185,6 +185,11 @@ test('a map of the whole vault goes into a new note, and a changed block is left
   await node('Grace').click({ button: 'right' })
   await button('Update kept map').click()
   await expect(page.locator('.keep-map')).toContainText('Updated the map in “Overview”.')
+  // A slow machine draws late. The cursor has to be in place before the reader can type.
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window)
+    window.requestAnimationFrame = (draw) => frame(() => setTimeout(() => draw(performance.now()), 300))
+  })
   await button('✕ Close').click()
   // The block has a line more, and the cursor is still below it.
   await expect(card()).toContainText('1 note hidden')
