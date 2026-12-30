@@ -66,8 +66,10 @@ export interface NodebookApi {
   createDir: (dir: string, name: string) => Promise<string | null>
   planRename: (path: string, newName: string) => Promise<RenamePlan | null>
   rename: (path: string, newName: string, withLinks: boolean) => Promise<RenameResult | null>
-  planHeadingRename: (path: string, heading: HeadingRef, words: string) => Promise<HeadingRenamePlan>
-  renameHeading: (path: string, heading: HeadingRef, words: string, withLinks: boolean) => Promise<HeadingRenameResult>
+  planHeadingRename: (path: string, text: string, heading: HeadingRef, words: string) => Promise<HeadingRenamePlan>
+  renameHeading: (
+    path: string, text: string, heading: HeadingRef, words: string, withLinks: boolean
+  ) => Promise<HeadingRenameResult>
   deletePath: (path: string) => Promise<boolean>
   readFile: (path: string) => Promise<string>
   saveFile: (path: string, content: string, expected: string | null) => Promise<SaveFileResult>

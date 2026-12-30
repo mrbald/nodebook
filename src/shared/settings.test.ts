@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_TOML, parseSettings, setSetting, setTalkEnabled, setThemeMode } from './settings'
+import { DEFAULTS, DEFAULT_TOML, hasApiKey, parseSettings, setSetting, setTalkEnabled, setThemeMode } from './settings'
 
 const FORM: [table: string, key: string, value: string | number | boolean][] = [
   ['theme', 'followSystem', false],
@@ -96,15 +96,32 @@ describe('setSetting', () => {
   })
 })
 
+describe('values of the wrong kind', () => {
+  it('read as the default and never throw', () => {
+    for (const value of ['{ size = 17 }', '[17]', 'true', '2024-01-01']) {
+      const { editor, talk } = parseSettings(`[editor]\nfontSize = ${value}\nautosaveDelayMs = ${value}\n[talk]\nrelatedMinScore = ${value}\n`)
+      expect(editor, value).toEqual(DEFAULTS.editor)
+      expect(talk.relatedMinScore, value).toBe(DEFAULTS.talk.relatedMinScore)
+    }
+  })
+
+  it('says whether the file holds a key, without reading anything else into it', () => {
+    expect(hasApiKey('[talk.chat]\napiKey = "secret"\n')).toBe(true)
+    for (const raw of ['', '[talk.chat]\napiKey = ""\n', 'talk = 3\n', '[talk', '[talk.chat]\napiKey = 5\n']) {
+      expect(hasApiKey(raw), raw).toBe(false)
+    }
+  })
+})
+
 describe('the quick switches', () => {
   it('change only their own value and keep its comment', () => {
     const raw = '[telemetry]\nenabled = false\n\n[talk]\nenabled = false # later\n'
     expect(setTalkEnabled(raw, true)).toBe('[telemetry]\nenabled = false\n\n[talk]\nenabled = true # later\n')
   })
 
-  it('leave a file alone when they cannot change it', () => {
+  it('say so when they cannot change the file', () => {
     const raw = 'talk = { enabled = false }\ntheme = { followSystem = true }\n'
-    expect(setTalkEnabled(raw, true)).toBe(raw)
-    expect(setThemeMode(raw, 'dark')).toBe(raw)
+    expect(() => setTalkEnabled(raw, true)).toThrow('Edit the file')
+    expect(() => setThemeMode(raw, 'dark')).toThrow('Edit the file')
   })
 })

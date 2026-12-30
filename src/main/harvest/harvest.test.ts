@@ -58,6 +58,9 @@ describe('harvest', () => {
     expect(harvest('/v/A.md', table('| ` | `[[Ada\\|her]]` |')).triples).toEqual([])
     expect(harvest('/v/A.md', table('| ` | [[Ada\\|her]] |', '| ` | yes |')).triples)
       .toEqual([{ subject: 'A', relation: 'links_to', object: 'Ada' }])
+    // The same with the line endings of Windows, and no `\r` in a title.
+    expect(harvest('/v/A.md', `# T\r\n\r\n${table('| ` | `[[Ada\\|her]]` |').replaceAll('\n', '\r\n')}`))
+      .toMatchObject({ title: 'T', triples: [] })
   })
 
   it('does not extract links or fields inside fenced code blocks', () => {

@@ -69,7 +69,7 @@ describe('searchFor', () => {
     expect(kept('author:: [[ Ada#Life|her ]]', '/v/b/List.md')).toBe('author:: [[ v/Ada#Life|her ]]')
   })
   it('changes nothing else', () => {
-    for (const search of ['author:: [[Eve]]', 'author:: [[Nobody]]', 'author:: Ada', 'author::', 'x:: `[[Ada]]`']) {
+    for (const search of ['status:: assigned to [[Ada]]', 'author:: [[Eve]]', 'author:: [[Nobody]]', 'author:: Ada', 'author::', 'x:: `[[Ada]]`']) {
       expect(kept(search, '/v/b/List.md')).toBe(search)
     }
     expect(kept('author:: [[Ada]]', '/v/c/List.md')).toBe('author:: [[Ada]]')
@@ -93,6 +93,8 @@ describe('renderForPrint', () => {
     const header = '---\nexample: |\n  ```list\n  a:: 1\n  ```\n---\n'
     expect(await print(`${header}Text`, ask)).toBe('<p>Text</p>\n')
     expect(await print('- ```list\n  a:: 1\n  ```', ask)).toContain('<pre>')
+    await print('<!--\n```list\na:: 1\n```\n-->', ask)
+    await print('<div>\n```list\na:: 1\n```\n</div>', ask)
     expect(ask).not.toHaveBeenCalled()
     expect(await print(`${header}\n\`\`\`list\na:: 1\n\`\`\``, ask)).toContain('<table>')
     expect(await print('---\n\nNot a header\n\n---')).toContain('Not a header')

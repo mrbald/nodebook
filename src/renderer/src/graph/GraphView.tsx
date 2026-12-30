@@ -1069,7 +1069,9 @@ export function GraphView({
     }
   }
 
-  const mapName = runId ? scopeLabel || 'Book' : global ? 'Whole vault' : focusName || 'Note'
+  // A picture goes to other people, so its title never names a note that is hidden in it.
+  const middleShown = positioned.some(({ node }) => node.focus)
+  const mapName = runId ? scopeLabel || 'Book' : global ? 'Whole vault' : (middleShown && focusName) || 'Note'
   /** The whole map as it is arranged now. Selecting a note is part of it; pointing at one is not. */
   const drawMap = (): Picture => {
     const read = colorReader()

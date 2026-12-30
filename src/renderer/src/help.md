@@ -11,7 +11,7 @@ A vault is a folder of Markdown notes. You can open the same files in another ed
 
 **Go → Today** opens a note named after today's date, ready to write in, and makes it if it is not there. The note goes in a folder called `Journal`. To use another folder, change **Journal folder** in **Settings**.
 
-**Settings**, at the bottom of the sidebar, is a form for the common choices, and each change applies at once. All settings are in one text file. **Edit the file** shows it, with some settings that are not in the form. Save the file to apply what you change there. **Back to the form** returns. The form changes one value at a time and keeps the rest of the file, with your comments, as it is. If it says **Change this one in the file**, it could not change that value safely.
+**Settings**, at the bottom of the sidebar, is a form for the common choices, and each change applies at once. All settings are in one text file. **Edit the file** shows it, with some settings that are not in the form. Save the file to apply what you change there. **Back to the form** returns. The form changes only what you choose and keeps the rest of the file, with your comments, as it is. If it says **Change this one in the file**, it could not change that value safely.
 
 In **Settings**, **Save when you stop typing** sets how long Nodebook waits before it saves. It is off at first. Turn off **Save when you leave a note** if you want to choose **Save**, **Discard** or **Cancel** when leaving an edited note. **Cancel** keeps the editor open with your changes.
 
@@ -131,7 +131,7 @@ You can change or delete both lines yourself. With `revisit: never`, the note st
 
 ## Choose where questions and documents go
 
-Choose **Settings** at the bottom of the sidebar and find **Who answers questions**. Ask and text distillation use this provider. The form says where your text goes with each one. Semantic search works without a provider. In **Edit the file**, these settings are under `[talk.chat]`, and **Reveal defaults** shows all the settings beside yours. **Reset to defaults** replaces your settings file.
+Choose **Settings** at the bottom of the sidebar and find **Who answers questions**. Ask and text distillation use this provider. The form says where your text goes with each one. If you change from one provider to another, **Model**, **Address** and **Command** start empty again. Semantic search works without a provider. In **Edit the file**, these settings are under `[talk.chat]`, and **Reveal defaults** shows all the settings beside yours. **Reset to defaults** replaces your settings file.
 
 - For a model on your computer, install Ollama and run `ollama pull llama3.2`. Then choose **Ollama** and enter `llama3.2` as the **Model**. The default address is local. If you enter the **Address** of another computer, it receives the requests.
 - For an **OpenAI-compatible server**, enter its **Address** and **Model**. If the server needs a key, put it in the environment variable `OPENAI_API_KEY`. The **Anthropic API** needs a key in `ANTHROPIC_API_KEY`. The form never asks for a key. A key that you write in the settings file is stored as plain text.

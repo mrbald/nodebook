@@ -1,5 +1,5 @@
 import { basename } from 'path'
-import { noteParser } from '../../shared/markdown/noteParser'
+import { editorText, noteParser } from '../../shared/markdown/noteParser'
 import { wikilinkTarget } from '../../shared/markdown/wikilink'
 import { readField } from '../../shared/properties'
 import type { NoteKind } from '../../shared/types'
@@ -101,7 +101,7 @@ export function harvest(
   }
 
   const distilled = kind !== 'note' || ignoreQuoteBlocks
-  const body = distilled ? content.slice(FRONTMATTER.exec(content)?.[0].length ?? 0) : content
+  const { text: body } = editorText(distilled ? content.slice(FRONTMATTER.exec(content)?.[0].length ?? 0) : content)
   const tree = noteParser.parse(body)
 
   let title = ''

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { startsHeader } from '../../shared/markdown/noteHeader'
 import { headerProperties } from './yamlHeader'
 
 const read = (...lines: string[]): [string, string][] => headerProperties(lines.join('\n'))
@@ -78,6 +79,10 @@ describe('headerProperties', () => {
     for (const line of [`a: [${' '.repeat(50_000)}x`, `a: "${'\\'.repeat(50_001)}`, `${' x'.repeat(50_000)}`,
       `a: [${'"'.repeat(50_001)}`, `a: ${'# '.repeat(50_000)}`, `a:${' '.repeat(50_000)}`]) {
       headerProperties(`k: v\n${line}`)
+    }
+    for (const line of [`A${' '.repeat(50_000)}B`, `A${' :x'.repeat(50_000)}`, `"a"${' '.repeat(50_000)}B`]) {
+      expect(headerProperties(line)).toEqual([])
+      expect(startsHeader(`---\n${line}\n---\n`)).toBe(false)
     }
     expect(performance.now() - start).toBeLessThan(1000)
   })

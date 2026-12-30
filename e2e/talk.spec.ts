@@ -153,3 +153,18 @@ test('a cold launch with semantic search enabled can open and search a vault', a
   expect(status.total).toBeGreaterThan(0)
   expect(status.pending).toBe(0)
 })
+
+test('search by meaning goes on after another vault could not be opened', async () => {
+  const other = realpathSync(mkdtempSync(join(tmpdir(), 'nodebook-talk-other-')))
+  writeFileSync(join(other, 'Note.md'), '# Note\n')
+  writeFileSync(join(other, '.nodebook'), 'a file where the index folder belongs')
+  await app.evaluate(({ dialog }, dir) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
+  }, other)
+  await page.locator('.search-box').fill('')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'open-vault-dialog'))
+  await expect(page.getByRole('alert')).toContainText("Couldn't open vault")
+  await expect.poll(async () => (await page.evaluate(() => window.nodebook.talkStatus())).ready).toBe(true)
+  await page.locator('.search-box').fill('claim')
+  await expect(page.locator('.search-result-ai').first()).toBeVisible()
+})

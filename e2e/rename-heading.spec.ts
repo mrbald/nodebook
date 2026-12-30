@@ -131,6 +131,23 @@ test('Rename only changes the heading alone, and unsaved text is kept', async ()
   expect(disk('Links.md')).toBe(links)
 })
 
+test('a note that another program changes meanwhile is left alone', async () => {
+  const before = '# Progress\n\nProject A\n\n## Notes\n'
+  await launch({ 'Plan.md': before, 'Links.md': '[[Plan#Progress]]\n' })
+  await note('Plan').click()
+  await headings().first().click({ button: 'right' })
+  await page.locator('.context-menu-item', { hasText: 'Rename Heading…' }).click()
+  await newWords('Done')
+  await expect(dialog()).toContainText('Update 1 link in 1 note?')
+  // Another heading now has the same words at the same place.
+  const theirs = `# Progress\n\nProject B\n\n${before}`
+  write('Plan.md', theirs)
+  await choose('Update')
+  await expect(page.getByRole('alert')).toContainText('The note changed. Try again.')
+  expect(disk('Plan.md')).toBe(theirs)
+  expect(disk('Links.md')).toBe('[[Plan#Progress]]\n')
+})
+
 test('a heading that has to keep its words says why', async () => {
   const book = '---\nkind: document\n---\n# Book\n\n## Part\n'
   const plan = '# Plan\n\n## Old\n'

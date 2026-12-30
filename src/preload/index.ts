@@ -84,12 +84,14 @@ const api = {
   /** Rename, and with `withLinks` also update every link the rename affects. */
   rename: (path: string, newName: string, withLinks: boolean): Promise<RenameResult | null> =>
     ipcRenderer.invoke('fs:rename', path, newName, withLinks),
-  /** What new words for a heading would do to links. Throws when they can't be used. */
-  planHeadingRename: (path: string, heading: HeadingRef, words: string): Promise<HeadingRenamePlan> =>
-    ipcRenderer.invoke('fs:planHeadingRename', path, heading, words),
+  /** What new words for a heading would do to links. `text` is the note the reader
+   *  chose it in. Throws when that has changed or the words can't be used. */
+  planHeadingRename: (path: string, text: string, heading: HeadingRef, words: string): Promise<HeadingRenamePlan> =>
+    ipcRenderer.invoke('fs:planHeadingRename', path, text, heading, words),
   /** Change the words of a heading, and with `withLinks` also the links to it. */
-  renameHeading: (path: string, heading: HeadingRef, words: string, withLinks: boolean): Promise<HeadingRenameResult> =>
-    ipcRenderer.invoke('fs:renameHeading', path, heading, words, withLinks),
+  renameHeading: (
+    path: string, text: string, heading: HeadingRef, words: string, withLinks: boolean
+  ): Promise<HeadingRenameResult> => ipcRenderer.invoke('fs:renameHeading', path, text, heading, words, withLinks),
   deletePath: (path: string): Promise<boolean> => ipcRenderer.invoke('fs:delete', path),
   readFile: (path: string): Promise<string> => ipcRenderer.invoke('file:read', path),
   saveFile: (path: string, content: string, expected: string | null): Promise<SaveFileResult> =>

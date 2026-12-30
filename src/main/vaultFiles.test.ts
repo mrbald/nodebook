@@ -79,6 +79,16 @@ describe('creating', () => {
     expect(read('Plan.map.md')).toBe('theirs')
   })
 
+  it('leaves text that another program saved into the new file while a write fails', () => {
+    hook.diskFull = true
+    hook.onFull = () => {
+      hook.diskFull = false
+      fs.writeFileSync(at('Plan.map.md'), 'theirs')
+    }
+    expect(() => writeNew(at('Plan.map.md'), 'a long outline')).toThrow('No space left.')
+    expect(read('Plan.map.md')).toBe('theirs')
+  })
+
   it('makes a note with a text of its own', () => {
     expect(createNote(vault, vault, 'Ada.md', 'mine')).toEqual({ path: at('Ada.md'), content: 'mine' })
     expect(read('Ada.md')).toBe('mine')
@@ -136,6 +146,18 @@ it('reads the vault again when a note appears meanwhile', async () => {
   spy.mockRestore()
 })
 
+it('gives up on a vault that never stops changing, instead of planning with an old list', async () => {
+  write('Ada.md', 'ada')
+  const real = fs.promises.readFile
+  let n = 0
+  const spy = vi.spyOn(fs.promises, 'readFile').mockImplementation(async (...args) => {
+    write(`sub/Late ${n++}.md`, 'late')
+    return real(...args)
+  })
+  await expect(readVault(vault)).rejects.toThrow('keep coming or going')
+  spy.mockRestore()
+})
+
 describe('planning a rename', () => {
   it('uses the text and aliases on disk now', async () => {
     write('a/Old.md', '')
@@ -161,17 +183,35 @@ describe('planHeading', () => {
     const links = write('Links.md', '[[P#Old]] [[Plan#Plan]]\n')
     write('Else.md', '# Old\n\n[[#Old]]\n')
     const heading = { index: 1, source: 'Old' }
-    expect(await planHeading(vault, plan, heading, 'New')).toEqual({
+    const text = fs.readFileSync(plan, 'utf8')
+    expect(await planHeading(vault, plan, text, heading, 'New')).toEqual({
       note: {
         path: plan,
-        before: fs.readFileSync(plan, 'utf8'),
+        before: text,
         after: '---\naliases: [P]\n---\n# Plan\n\n[[#New]]\n\n## New\n',
         links: 1
       },
       edits: [{ path: links, before: '[[P#Old]] [[Plan#Plan]]\n', after: '[[P#New]] [[Plan#Plan]]\n', links: 1 }],
       broken: 0, wrong: 0, twin: false, unread: []
     })
-    expect(await planHeading(vault, plan, heading, 'plan')).toMatchObject({ twin: true, broken: 2, note: { links: 0 } })
-    await expect(planHeading(vault, join(vault, 'Gone.md'), heading, 'New')).rejects.toThrow('could not be read')
+    expect(await planHeading(vault, plan, text, heading, 'plan')).toMatchObject({ twin: true, broken: 2, note: { links: 0 } })
+    await expect(planHeading(vault, join(vault, 'Gone.md'), text, heading, 'New')).rejects.toThrow('could not be read')
+  })
+
+  it('refuses a note that is not the one the reader saw, even with the same words at the same place', async () => {
+    const path = join(vault, 'Twice.md')
+    fs.writeFileSync(path, '# Old\n\nfirst\n\n# Old\n\nsecond\n')
+    const seen = '# Old\n\nsecond\n'
+    await expect(planHeading(vault, path, seen, { index: 0, source: 'Old' }, 'New')).rejects.toThrow('The note changed')
+  })
+
+  it('follows a heading that itself holds a link to the renamed one', async () => {
+    const path = at('Plan.md')
+    write('Plan.md', '# Old\n\n## See [[#Old]]\n\n### Then [[#See #Old]]\n')
+    write('Links.md', '[[Plan#See #Old]]\n')
+    const plan = await planHeading(vault, path, read('Plan.md'), { index: 0, source: 'Old' }, 'New')
+    expect(plan.note.after).toBe('# New\n\n## See [[#New]]\n\n### Then [[#See #New]]\n')
+    expect(plan.edits.map(({ after }) => after)).toEqual(['[[Plan#See #New]]\n'])
+    expect(plan.broken).toBe(0)
   })
 })

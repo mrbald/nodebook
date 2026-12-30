@@ -37,7 +37,7 @@ Nodebook can use a CLI (command-line tool) you already use for chat. One app-wid
 
 - Leave `model` empty to let the CLI choose for that run. To pin a model, use an ID your account can run, such as `model = "gpt-6.2-sol"` for Codex or `model = "sonnet"` for Claude Code. Codex ignores its user config for vault distillation and figure analysis, so an explicit model in Nodebook is the way to use the same model across those features.
 - Leave `command` empty for the standard `codex` or `claude` executable. If Nodebook cannot find a CLI that works in your terminal, use `command -v codex` or `command -v claude` on macOS or Linux, or `where.exe codex` or `where.exe claude` on Windows. Set `command` to the absolute executable path. Use single quotes around a Windows path in TOML to keep the backslashes literal.
-- To switch CLIs, change the provider and clear any previous model or command. If you do this in the file, save it. The next Ask request or new distillation uses the new values.
+- To switch CLIs, choose the other one in the form, which clears the model and command. In the file, change `provider`, clear `model` and `command` yourself, and save. The next Ask request or new distillation uses the new values.
 - The CLI’s active credentials determine billing. For example, if Nodebook inherits `ANTHROPIC_API_KEY`, Claude Code in print mode can use that key for API billing. To use your Claude sign-in, remove the key from Nodebook’s launch environment and relaunch. [Claude Code credential order](https://code.claude.com/docs/en/authentication#authentication-precedence)
 
 ## What each feature uses

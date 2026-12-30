@@ -105,6 +105,8 @@ test('each choice applies at once and changes only its own value in the file', a
   await expect(page.locator('.tree-file.active')).toBeVisible()
   await expect.poll(() => existsSync(join(vault, 'Diary'))).toBe(true)
   expect(saved()).toBe(`${expected}\n[journal]\nfolder = "Diary"\n`)
+  // The window does not close while a page is still opening.
+  await expect(page.locator('.note-pane .cm-content')).toBeFocused()
 })
 
 test('the form follows the file, and shows the default for a value that means nothing', async () => {
@@ -113,7 +115,8 @@ test('the form follows the file, and shows the default for a value that means no
   await expect(page.locator('.settings-form')).toHaveCount(0)
   await writeToml('[editor]\nfontSize = "huge"\ndefaultMode = "reading"\nautosaveDelayMs = 1500\n[journal]\nfolder = "Log"\n')
 
-  // Nothing is saved yet: the form starts from the text on screen.
+  // Leaving the editor saves, as leaving a note does.
+  const edited = '[editor]\nfontSize = "huge"\ndefaultMode = "reading"\nautosaveDelayMs = 1500\n[journal]\nfolder = "Log"\n'
   await backToForm()
   await expect(toml()).toHaveCount(0)
   await expect(control('Font size')).toHaveValue('15')
@@ -121,13 +124,70 @@ test('the form follows the file, and shows the default for a value that means no
   await expect(control('Save when you stop typing').locator('option:checked')).toHaveText('After 1.5 seconds')
   await expect(control('Journal folder')).toHaveValue('Log')
   await expect(control('Follow the system')).toBeChecked()
-  expect(saved()).toBe(MINE)
+  expect(saved()).toBe(edited)
 
-  // One choice saves it all, and the editor then starts from that text.
+  // The editor then starts from what the form saved.
   await control('Save when you leave a note').uncheck()
   await expect.poll(saved).toContain('[editor]\nautosaveOnSwitch = false\nfontSize = "huge"\n')
   await editFile()
   await expect(toml()).toContainText('autosaveOnSwitch = false')
+})
+
+test('another provider does not get the model, address or command of the one before', async () => {
+  const chat = `[talk.chat]\nprovider = "cli" # mine\nmodel = "m"\nbaseUrl = "https://box.example/v1"\ncommand = "/opt/mine"\napiKey = "k"\n`
+  await launch(chat)
+  const who = control('Who answers questions')
+  await who.selectOption('Codex')
+  await expect(page.getByText('Codex sends them to the account it is signed in to')).toBeVisible()
+  await expect(control('Command')).toHaveValue('')
+  const cleared = chat.replace('"m"', '""').replace('"https://box.example/v1"', '""').replace('"/opt/mine"', '""')
+  await expect.poll(saved).toBe(cleared.replace('"cli"', '"codex-cli"'))
+
+  await control('Command').fill('/opt/codex')
+  await expect(page.getByText('go to the program “/opt/codex”, which Nodebook runs as Codex')).toBeVisible()
+  await who.selectOption('Ollama')
+  await expect(control('Address')).toHaveValue('')
+  await expect(page.getByText('The settings file has an API key.')).toBeVisible()
+  await expect.poll(saved).toBe(cleared.replace('"cli"', '"ollama"'))
+
+  // Nobody keeps the rest, and going back finds what a provider had.
+  await who.selectOption('Nobody')
+  await who.selectOption('Your own command')
+  await expect(control('Command')).toHaveValue('/opt/mine')
+  await expect.poll(saved).toBe(chat)
+})
+
+test('passing through the form saves nothing, and leaving the editor asks about an edit', async () => {
+  const asks = MINE.replace('mystery', 'autosaveOnSwitch = false\nmystery')
+  await launch(asks)
+  await editFile()
+  await writeToml(asks.replace("'none'", '"ollama"'))
+  await backToForm()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Save your changes to “Settings”?')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(toml()).toContainText('ollama')
+  await backToForm()
+  await dialog.getByRole('button', { name: 'Discard' }).click()
+
+  await expect(control('Who answers questions')).toHaveValue('none')
+  await control('Journal folder').focus()
+  await control('Font size').focus()
+  await control('Font size').blur()
+  await control('Save when you leave a note').check()
+  await expect.poll(saved).toBe(asks.replace('autosaveOnSwitch = false', 'autosaveOnSwitch = true'))
+})
+
+test('Turn off keeps search by meaning when the file has to be changed by hand', async () => {
+  const raw = 'talk.enabled = true\ntheme.followSystem = false\n'
+  await launch(raw)
+  await expect(page.locator('.talk-status .talk-on')).toBeVisible()
+  await page.getByRole('button', { name: 'Turn off' }).click()
+  await expect(page.locator('.talk-status').getByRole('alert')).toContainText('Settings → Edit the file')
+  await expect(page.locator('.talk-status .talk-on')).toBeVisible()
+  const status = await page.evaluate(() => window.nodebook.talkStatus())
+  expect([status.enabled, status.ready, status.total > 0]).toEqual([true, true, true])
+  expect(saved()).toBe(raw)
 })
 
 test('a value the form cannot change stays as it is, and the form says so', async () => {

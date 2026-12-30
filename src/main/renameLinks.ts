@@ -3,7 +3,7 @@ import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget
 import { listBlockText, readNoteList } from '../shared/noteList'
 import { mapBlock, readNoteMap } from '../shared/noteMap'
 import { headerLength } from '../shared/markdown/noteHeader'
-import { noteParser } from '../shared/markdown/noteParser'
+import { editorText, noteParser } from '../shared/markdown/noteParser'
 import { wikilinkHeading, wikilinkTarget } from '../shared/markdown/wikilink'
 import { frontmatterKind } from './harvest'
 
@@ -35,6 +35,8 @@ export interface Site {
    *  note's plain-text bullet. */
   kind: 'link' | 'source' | 'member'
   quote?: string
+  /** In a YAML header and outside quotes, where some text has a meaning of its own. */
+  bare?: boolean
   /** The words after `#` as written, which is how the editor looks them up. */
   heading?: { from: number; to: number; text: string }
 }
@@ -60,6 +62,10 @@ const unescapeYaml = (text: string, quote: string): string =>
 
 export const escapeYaml = (text: string, quote: string): string =>
   quote === '"' ? text.replace(/["\\]/g, '\\$&') : quote === "'" ? text.replaceAll("'", "''") : text
+
+/** Whether this link can say `text`. In a bare YAML value `: ` starts a new value
+ *  and ` #` a comment, so the whole property would be lost. */
+export const canHold = ({ bare }: Site, text: string): boolean => !bare || !/:(?:\s|$)|\s#/.test(text)
 
 export const isMap = (path: string): boolean => /\.map\.md$/i.test(path)
 
@@ -102,8 +108,9 @@ export function headerSites(content: string): Site[] {
     }
     for (const match of line.matchAll(/\[\[[^[\]]+\]\]/g)) {
       const from = start + match.index
-      const site = linkSite(content, from, from + match[0].length, openQuote(line.slice(0, match.index)))
-      if (site) sites.push(site)
+      const quote = openQuote(line.slice(0, match.index))
+      const site = linkSite(content, from, from + match[0].length, quote)
+      if (site) sites.push({ ...site, bare: !quote })
     }
   }
   return sites
@@ -137,28 +144,24 @@ function bodySites(content: string, map: boolean): Site[] {
   const sites = map ? mapSites(content) : []
   const shown = new Set(sites.map((site) => site.from))
   const code: Array<[number, number]> = []
-  // The parser takes only `\n` for a line break, the editor also a `\r` by itself.
-  const text = content.slice(start).replace(/\r(?!\n)/g, '\n')
+  const { text, place } = editorText(content.slice(start))
+  const add = (from: number, to: number): void => {
+    const site = linkSite(content, start + place(from), start + place(to))
+    if (site && !shown.has(site.from)) sites.push(site)
+  }
   noteParser.parse(text).iterate({
     enter: (node) => {
       if (quoted && node.name === 'Blockquote') return false
       if (node.name === 'FencedCode' || node.name === 'CodeBlock') {
-        code.push([start + node.from, start + node.to])
+        code.push([start + place(node.from), start + place(node.to)])
         const list = listBlockText(node.node, (from, to) => text.slice(from, to))
-        for (const { from, to } of list ? readNoteList(list.text).links : []) {
-          const site = linkSite(content, start + list!.from + from, start + list!.from + to)
-          if (site && !shown.has(site.from)) sites.push(site)
-        }
-        const kept = mapBlock(node.node, (from, to) => content.slice(start + from, start + to))
-        for (const { from, to } of kept ? readNoteMap(kept.text).links : []) {
-          const site = linkSite(content, start + kept!.from + from, start + kept!.from + to)
-          if (site && !shown.has(site.from)) sites.push(site)
-        }
+        if (list) for (const { from, to } of readNoteList(list.text).links) add(list.from + from, list.from + to)
+        const kept = mapBlock(node.node, (from, to) => text.slice(from, to))
+        if (kept) for (const { from, to } of readNoteMap(kept.text).links) add(kept.from + from, kept.from + to)
         return false
       }
       if (node.name !== 'Wikilink') return undefined
-      const site = linkSite(content, start + node.from, start + node.to)
-      if (site && !shown.has(site.from)) sites.push(site)
+      add(node.from, node.to)
       return false
     }
   })
@@ -240,7 +243,7 @@ export function renamePlanner({ paths, moves, root, aliases = [] }: {
         const note = lost(site.target, file)
         if (note === null || (site.kind === 'member' && !moves.has(note))) continue
         const text = site.kind === 'member' ? segments(moved(note)).at(-1) : spell(site, moved(note), path)
-        if (text === undefined) broken++
+        if (text === undefined || (text !== site.target && !canHold(site, text))) broken++
         else if (text !== site.target) changes.push({ from: site.from, to: site.to, text: escapeYaml(text, site.quote ?? '') })
       }
       const edit = { path, before: content, after: changeRanges(content, changes), links: changes.length }

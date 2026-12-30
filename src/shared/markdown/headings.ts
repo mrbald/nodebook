@@ -113,19 +113,28 @@ export const unmarked = (text: string): string =>
 /** What two spellings of one heading share: no case, no Markdown marks. */
 const plain = (text: string): string => unmarked(text.normalize('NFC').toLowerCase())
 
-export function findHeading<T extends Pick<Heading, 'text'>>(headings: T[], target: HeadingTarget): T | undefined {
-  if (typeof target === 'number') return headings[target]
-  const match = (form: (text: string) => string): T | undefined => {
-    const wanted = form(target)
-    return headings.find((heading) => form(heading.text) === wanted)
+/** Finds the place of the heading that a link's words open, or -1. It reads the
+ *  headings once, for a note that many links lead to. */
+export function headingFinder(headings: Pick<Heading, 'text'>[]): (words: string) => number {
+  const places = (form: (text: string) => string): ((words: string) => number | undefined) => {
+    const first = new Map<string, number>()
+    headings.forEach(({ text }, i) => { if (!first.has(form(text))) first.set(form(text), i) })
+    return (words) => first.get(form(words))
   }
   // The same spelling wins over one that differs only in its marks.
-  return match((text) => text.normalize('NFC').toLowerCase().trim()) ?? match(plain)
+  const exact = places((text) => text.normalize('NFC').toLowerCase().trim())
+  const loose = places(plain)
+  return (words) => exact(words) ?? loose(words) ?? -1
 }
 
-/** Why a heading has to keep its words, if it does. */
-export function fixedHeading(source: string, { document, map }: { document: boolean; map: boolean }): string | undefined {
+export const findHeading = <T extends Pick<Heading, 'text'>>(headings: T[], target: HeadingTarget): T | undefined =>
+  headings[typeof target === 'number' ? target : headingFinder(headings)(target)]
+
+/** Why a heading has to keep its words, if it does. The `title` of a map can be any word. */
+export function fixedHeading(
+  source: string, { document, map, title }: { document: boolean; map: boolean; title: boolean }
+): string | undefined {
   if (document) return 'Quotes are checked against the text of a converted document, so its headings stay as they are.'
-  if (map && /^edges$/i.test(source)) return 'In a map, “Edges” is the heading for relationships.'
+  if (map && !title && /^edges$/i.test(source)) return 'In a map, “Edges” is the heading for relationships.'
   return undefined
 }

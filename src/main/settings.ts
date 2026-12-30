@@ -46,6 +46,8 @@ export function readSettings(): Settings {
 /**
  * The chat ProviderConfig for "Ask", including the API key — read from the
  * environment first (ANTHROPIC_API_KEY / OPENAI_API_KEY), then the settings file.
+ * A key in the environment goes only to the provider it is named for. Ollama
+ * needs none, and its address can be another computer.
  * Stays in main: the key is never returned to the renderer. `null` when chat is
  * off (`provider = "none"`).
  */
@@ -64,7 +66,9 @@ export function chatProviderConfig(): ProviderConfig | null {
   const envKey =
     s.talk.chat.provider === 'anthropic'
       ? process.env.ANTHROPIC_API_KEY
-      : process.env.OPENAI_API_KEY
+      : s.talk.chat.provider === 'openai-compat'
+        ? process.env.OPENAI_API_KEY
+        : undefined
   // API keys are only meaningful for HTTP providers — CLI backends authenticate
   // via the CLI's own sign-in (codex login, claude auth login), never a key.
   const isCli =

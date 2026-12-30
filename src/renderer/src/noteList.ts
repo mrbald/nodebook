@@ -1,9 +1,8 @@
 import MarkdownIt from 'markdown-it'
-import { readNoteList, type NoteList } from '@shared/noteList'
+import type { NoteList } from '@shared/noteList'
 import { linkText } from '@shared/markdown/linkText'
 import type { targetResolver } from '@shared/markdown/resolveTarget'
-import { wikilinkTarget } from '@shared/markdown/wikilink'
-import type { ColumnValue, NoteQuery, NoteQueryRow } from '@shared/properties'
+import { parseProperty, type ColumnValue, type NoteQuery, type NoteQueryRow } from '@shared/properties'
 import { compareNoteNames } from './compareNoteNames'
 
 const { escapeHtml } = new MarkdownIt().utils
@@ -21,21 +20,19 @@ export function listQuery({ conditions, columns, sort }: NoteList, from: string)
   return { conditions, columns: sort ? [...columns, sort.property] : columns, from }
 }
 
-/** A search as a list for the note at `file`. The search box reads links from the
- *  top of the vault, so a link that means another note there is spelled out. */
+/** A search as a list for the note at `file`. The search box reads a link from the
+ *  top of the vault, so one that means another note there is spelled out. A link
+ *  among other words is only text to a search, so it stays. */
 export function searchFor(
   search: string, file: string, root: string, resolve: ReturnType<typeof targetResolver>
 ): string {
-  let text = search
-  for (const { from, to } of readNoteList(search).links.reverse()) {
-    const target = wikilinkTarget(search.slice(from + 2, to - 2))
-    const { id, sharedAlias } = resolve(target, `${root}/`)
-    if (id.startsWith('ghost:') || sharedAlias || resolve(target, file).id === id) continue
-    const spelled = linkText(id, file, root, resolve)
-    const at = search.indexOf(target, from)
-    if (spelled) text = text.slice(0, at) + spelled + text.slice(at + target.length)
-  }
-  return text
+  const value = parseProperty(search)?.value
+  if (!value || value.plain) return search
+  const { id, sharedAlias } = resolve(value.text, `${root}/`)
+  if (id.startsWith('ghost:') || sharedAlias || resolve(value.text, file).id === id) return search
+  const spelled = linkText(id, file, root, resolve)
+  const at = search.indexOf(value.text, search.indexOf('[['))
+  return spelled ? search.slice(0, at) + spelled + search.slice(at + value.text.length) : search
 }
 
 /** Ask the index, and say so when it cannot answer. */

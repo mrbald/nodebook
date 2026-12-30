@@ -1,10 +1,12 @@
 import {
-  findHeading, fixedHeading, textHeadings, unmarked, type HeadingRef, type PlacedHeading
+  fixedHeading, headingFinder, textHeadings, unmarked, type HeadingRef, type PlacedHeading
 } from '../shared/markdown/headings'
+import { headerLength } from '../shared/markdown/noteHeader'
+import { editorText } from '../shared/markdown/noteParser'
 import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget'
 import { wikilinkHeading, wikilinkTarget } from '../shared/markdown/wikilink'
 import { frontmatterKind } from './harvest'
-import { changeRanges, escapeYaml, headerSites, isMap, noteSites, type LinkEdit, type TextChange } from './renameLinks'
+import { canHold, changeRanges, escapeYaml, headerSites, isMap, noteSites, type LinkEdit, type TextChange } from './renameLinks'
 
 /**
  * Renaming a heading, and the links that have to follow it. Pure, like
@@ -22,33 +24,25 @@ export interface RenamedHeading {
   after: PlacedHeading[]
 }
 
-const lines = (content: string): string => content.replace(/\r\n?/g, '\n')
-
-/** A place in the text with `\n` line endings, as a place in the file. */
-function fileOffset(content: string, offset: number): number {
-  let at = offset
-  for (const { index } of content.matchAll(/\r\n/g)) {
-    if (index >= at) break
-    at++
-  }
-  return at
-}
-
 /** Change the words of one heading and nothing else. Throws, in words for the
  *  reader, when that is not what would happen. */
 export function renameHeading(path: string, content: string, { index, source }: HeadingRef, words: string): RenamedHeading {
-  const note = { document: frontmatterKind(content) === 'document', map: isMap(path) }
-  const before = textHeadings(lines(content))
+  const { text: shown, place } = editorText(content)
+  const before = textHeadings(shown)
   const heading = before[index]
   if (heading?.source !== source) throw new Error('The note changed. Try again.')
+  // As the map reads it: the first `#` heading, with no item above it.
+  const title = index === before.findIndex(({ level }) => level === 1) &&
+    !/^[ \t]*[-*+][ \t]/m.test(shown.slice(headerLength(shown), heading.from))
+  const note = { document: frontmatterKind(content) === 'document', map: isMap(path), title }
   const text = words.trim()
   const fixed = fixedHeading(source, note) ?? fixedHeading(text, note)
   if (fixed) throw new Error(fixed)
 
-  const from = fileOffset(content, heading.sourceFrom)
-  const end = fileOffset(content, heading.sourceFrom + source.length)
+  const from = place(heading.sourceFrom)
+  const end = place(heading.sourceFrom + source.length)
   const renamed = changeRanges(content, [{ from, to: end, text }])
-  const after = textHeadings(lines(renamed))
+  const after = textHeadings(editorText(renamed).text)
   // Some words end a heading or start something else, such as a list.
   const same = after.length === before.length && after.every((now, i) =>
     now.level === before[i].level && now.source === (i === index ? text : before[i].source))
@@ -58,7 +52,7 @@ export function renameHeading(path: string, content: string, { index, source }: 
 
 /** Another heading that the same link text would open. */
 export const hasTwin = ({ after, index }: RenamedHeading): boolean =>
-  after.some((other, i) => i !== index && findHeading([other], after[index].text) !== undefined)
+  after.some((other, i) => i !== index && headingFinder([other])(after[index].text) === 0)
 
 /** Text a link can hold wherever it stands. A backslash could swallow the `|`
  *  after it, and a backtick could start code. */
@@ -72,16 +66,16 @@ export function headingPlanner({ path: target, renamed: { before, after, from, t
 }) {
   // As the window resolves a link: a map answers only to its file name.
   const resolve = targetResolver(paths, aliases.filter(({ path }) => !isMap(path)))
-  const place = (headings: PlacedHeading[], text: string): number =>
-    headings.indexOf(findHeading(headings, text) as PlacedHeading)
+  const placeBefore = headingFinder(before)
+  const placeAfter = headingFinder(after)
 
   /** The heading a link stops opening, or -1. Many links share their words. */
   const known = new Map<string, number>()
   const lost = (text: string): number => {
     let index = known.get(text)
     if (index === undefined) {
-      index = place(before, text)
-      if (index >= 0 && place(after, text) === index) index = -1
+      index = placeBefore(text)
+      if (index >= 0 && placeAfter(text) === index) index = -1
       known.set(text, index)
     }
     return index
@@ -105,7 +99,8 @@ export function headingPlanner({ path: target, renamed: { before, after, from, t
       const count = { broken: 0, wrong: 0 }
       if (frontmatterKind(content) === 'document' || !mayChange(file, content)) return { edit: null, ...count }
       const changes: TextChange[] = []
-      for (const { target: note, heading, quote = '' } of noteSites(file, content)) {
+      for (const site of noteSites(file, content)) {
+        const { target: note, heading, quote = '' } = site
         if (!heading || !opens(note, file)) continue
         // Links inside the new words are as the reader wrote them.
         if (file === target && heading.from >= from && heading.to <= to) continue
@@ -113,13 +108,28 @@ export function headingPlanner({ path: target, renamed: { before, after, from, t
         if (index < 0) continue
         const { text } = after[index]
         const next = [text, unmarked(text)].filter(linkable).map((words) => escapeYaml(words, quote))
-          .find((words) => place(after, words) === index)
+          .find((words) => placeAfter(words) === index && canHold(site, words))
         if (next !== undefined) changes.push({ from: heading.from, to: heading.to, text: next })
-        else if (place(after, heading.text) < 0) count.broken++
+        else if (placeAfter(heading.text) < 0) count.broken++
         else count.wrong++
       }
       const edit = { path: file, before: content, after: changeRanges(content, changes), links: changes.length }
       return { edit: changes.length ? edit : null, ...count }
     }
+  }
+}
+
+/** A planner that knows the headings as they will be, and the changes to the note
+ *  that holds them. A heading can itself hold a link to the renamed one. Its words
+ *  then change too, and so must the links to it. */
+export function settledPlanner(options: Parameters<typeof headingPlanner>[0]) {
+  const { path, renamed } = options
+  let { after } = renamed
+  for (let round = 0; ; round++) {
+    const planner = headingPlanner({ ...options, renamed: { ...renamed, after } })
+    const own = planner.edit(path, renamed.content)
+    const now = textHeadings(editorText(own.edit?.after ?? renamed.content).text)
+    if (round === 5 || now.every(({ text }, i) => text === after[i]?.text)) return { planner, own }
+    after = now
   }
 }

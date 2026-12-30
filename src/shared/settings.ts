@@ -192,8 +192,11 @@ export function parseSettings(raw: string): Settings {
   const chatProvider = CHAT_PROVIDERS.includes(chat.provider as (typeof CHAT_PROVIDERS)[number])
     ? (chat.provider as (typeof CHAT_PROVIDERS)[number])
     : DEFAULTS.talk.chat.provider
-  const fontSize = Number(editor.fontSize)
-  const delay = Number(editor.autosaveDelayMs)
+  // `Number` throws on a table, and reads a list or a date as something odd.
+  const number = (v: unknown): number => (typeof v === 'number' || typeof v === 'string' ? Number(v) : NaN)
+  const fontSize = number(editor.fontSize)
+  const delay = number(editor.autosaveDelayMs)
+  const minScore = number(talk.relatedMinScore)
   const mode = MODES.includes(editor.defaultMode as (typeof MODES)[number])
     ? (editor.defaultMode as (typeof MODES)[number])
     : DEFAULTS.editor.defaultMode
@@ -228,11 +231,7 @@ export function parseSettings(raw: string): Settings {
     talk: {
       enabled: typeof talk.enabled === 'boolean' ? talk.enabled : DEFAULTS.talk.enabled,
       relatedMinScore:
-        Number.isFinite(Number(talk.relatedMinScore)) &&
-        Number(talk.relatedMinScore) >= 0 &&
-        Number(talk.relatedMinScore) <= 1
-          ? Number(talk.relatedMinScore)
-          : DEFAULTS.talk.relatedMinScore,
+        minScore >= 0 && minScore <= 1 ? minScore : DEFAULTS.talk.relatedMinScore,
       embed: {
         runtime,
         model: str(embed.model, DEFAULTS.talk.embed.model),
@@ -363,19 +362,35 @@ export function setSetting(
   }
 }
 
+/** Whether the file holds an API key of its own. The form never shows the key. */
+export function hasApiKey(raw: string): boolean {
+  try {
+    const { talk } = parse(raw)
+    const chat = isTable(talk) ? talk.chat : undefined
+    return isTable(chat) && typeof chat.apiKey === 'string' && chat.apiKey !== ''
+  } catch {
+    return false
+  }
+}
+
+/** For a control outside the form, which has to say when nothing changed. */
+function changeSetting(raw: string, table: string, key: string, value: string | boolean): string {
+  const text = setSetting(raw, table, key, value)
+  if (text === null) throw new Error(`Nodebook can't safely change “${key}” under [${table}]. Change it in Settings → Edit the file.`)
+  return text
+}
+
 export type ThemeMode = 'system' | 'dark' | 'light'
 
 /**
  * Pure: apply a quick theme choice. `system` → followSystem=true (keeps the
- * dark/light picks); `dark`/`light` → followSystem=false + name set. The text
- * stays as it is when `setSetting` cannot change it.
+ * dark/light picks); `dark`/`light` → followSystem=false + name set. Throws, in
+ * words for the reader, when the file has to be changed by hand.
  */
 export function setThemeMode(raw: string, mode: ThemeMode): string {
-  const text = setSetting(raw, 'theme', 'followSystem', mode === 'system')
-  return (text !== null && mode !== 'system' ? setSetting(text, 'theme', 'name', mode) : text) ?? raw
+  const text = changeSetting(raw, 'theme', 'followSystem', mode === 'system')
+  return mode === 'system' ? text : changeSetting(text, 'theme', 'name', mode)
 }
 
 /** Pure: turn `[talk] enabled` on or off, on the same terms. */
-export function setTalkEnabled(raw: string, enabled: boolean): string {
-  return setSetting(raw, 'talk', 'enabled', enabled) ?? raw
-}
+export const setTalkEnabled = (raw: string, enabled: boolean): string => changeSetting(raw, 'talk', 'enabled', enabled)
