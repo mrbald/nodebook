@@ -37,7 +37,9 @@ export function suggestOutline(
   const related = relateNotes(root, rows, vectors)
   const { eligible, notes, positions, documents, resolve, canon, links, edges } = related
   const at = (path: string): number | undefined => positions.get(canon(path))
-  const isTheme = new Set(eligible.filter(({ kind }) => kind === 'theme').map(({ path }) => at(path)))
+  const ofKind = (wanted: string): Set<number | undefined> =>
+    new Set(eligible.filter(({ kind }) => kind === wanted).map(({ path }) => at(path)))
+  const [isTheme, isOwn] = [ofKind('theme'), ofKind('note')]
   const known = new Set((outline ? outlineTargets(outline.text) : []).flatMap((target) => {
     const { id, sharedAlias } = resolve(target, outline!.path)
     return sharedAlias ? [] : at(id) ?? []
@@ -90,13 +92,17 @@ export function suggestOutline(
       return themes.length ? themes : clusterRoots(fromBook, [])
     }
     if (known.size) return [...known]
+    // A distilled book names its own themes, which read better than groups
+    // worked out from its links. Groups are for the notes a reader wrote.
     const all = notes.map((_, note) => note)
-    const groups = themeGroups(related)
-      .sort((a, b) => b.length - a.length || a[0] - b[0])
-      .map((group) => group.find((note) => isTheme.has(note)) ?? group[0])
-    // One book can be too closely linked to split. Its own themes still can.
-    const themes = groups.length ? groups : all.filter((note) => isTheme.has(note)).sort(byConnections)
-    return [...themes, ...clusterRoots(all, themes)]
+    const themes = all.filter((note) => isTheme.has(note)).sort(byConnections)
+    const groups = themeGroups(related).flatMap((group) => {
+      if (!themes.length) return group[0]
+      const own = group.filter((note) => isOwn.has(note))
+      return own.length * 2 > group.length ? own[0] : []
+    })
+    const tops = [...groups, ...themes]
+    return [...tops, ...clusterRoots(all, tops)]
   }
 
   // Distance from the start, nearest first.
@@ -146,8 +152,8 @@ export function suggestOutline(
   /** New notes up to the limit, and every known note that leads to new ones. */
   const list = (candidates: number[], path: string, level: number, ticked: boolean): Pick<OutlineNote, 'children' | 'more'> => {
     let room = CHILDREN * ((level <= levels ? 1 : 0) + (helpings.get(path) ?? 0))
-    // An outline of a book should name all its themes.
-    if (level === 1 && candidates.every((note) => isTheme.has(note))) room = Math.max(room, MAX_THEMES)
+    // The first level should name all the themes of a book.
+    if (level === 1) room = Math.max(room, MAX_THEMES + room - CHILDREN)
     const shown = candidates.filter((note) => adds[note] && (known.has(note) ? room > 0 : room-- > 0))
     return {
       children: shown.map((note) => {
@@ -170,7 +176,10 @@ export function suggestOutline(
       more: candidates.filter((note) => adds[note]).length - shown.length
     }
   }
-  const top = list(starts, '', 1, true)
+  // Across a whole vault, the largest branches come first, whether they are a
+  // book's themes or the reader's own notes.
+  const wholeVault = centre === undefined && !known.size
+  const top = list(wholeVault ? [...starts].sort((a, b) => adds[b] - adds[a] || a - b) : starts, '', 1, true)
 
   const crossing = [...listed].flatMap((note) => [...links[note]].filter(([other]) =>
     (known.has(other) || (listed.has(other) && note < other)) &&

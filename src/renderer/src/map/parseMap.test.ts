@@ -28,6 +28,14 @@ describe('parseMap', () => {
     expect(root.children[0].children.map((n) => n.label)).toEqual(['a plain grandchild'])
   })
 
+  it('reads a file with Windows line endings the same way', () => {
+    expect(parseMap(MAP.replaceAll('\n', '\r\n'))).toEqual(parseMap(MAP))
+  })
+
+  it('does not show the lists in a header as items', () => {
+    expect(parseMap(`---\naliases:\n  - Plan\n---\n${MAP}`)).toEqual(parseMap(MAP))
+  })
+
   it('captures wikilink targets and leaves plain labels without one', () => {
     const { nodes } = parseMap(MAP)
     expect(nodes[0].target).toBe('Root Note')

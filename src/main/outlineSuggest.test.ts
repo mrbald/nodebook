@@ -47,6 +47,19 @@ describe('suggesting an outline', () => {
     expect(suggestOutline(root, reversed, new Map(), { centre: at('Centre') })).toEqual(found)
   })
 
+  it('starts a whole vault at the themes of its books and the reader\'s own topics, largest first', () => {
+    const members = (theme: string, count: number): Record<string, string> => Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`${theme} ${i}`,
+        `---\nkind: concept\n---\npart_of:: [[${theme}]]\n\n[[${theme} ${(i + 1) % count}]]`]))
+    const found = suggest({
+      Pricing: '---\nkind: theme\n---\n', ...members('Pricing', 9),
+      Hedging: '---\nkind: theme\n---\n[[Pricing 0]]', ...members('Hedging', 4),
+      Garden: '[[Roses]] [[Soil]] [[Bulbs]] [[Compost]] [[Shade]]', Roses: '[[Soil]]', Soil: 'x', Bulbs: '[[Soil]]',
+      Compost: '[[Soil]]', Shade: 'x'
+    })
+    expect(found.notes.map(({ title }) => title)).toEqual(['Pricing', 'Garden', 'Hedging'])
+  })
+
   it('leaves out documents, maps, values, missing notes and second copies', () => {
     const found = suggest({
       Centre: '[[Book]] [[Saved.map]] [[Missing]] [[Copy]]\n\nstatus:: Draft',

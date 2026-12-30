@@ -1,5 +1,6 @@
 import { parser as markdownParser } from '@lezer/markdown'
 import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget'
+import { headerLength } from '../shared/markdown/noteHeader'
 import { WikilinkExtension, wikilinkTarget } from '../shared/markdown/wikilink'
 import { frontmatterKind } from './harvest'
 
@@ -33,7 +34,6 @@ interface Site {
 }
 
 const markdown = markdownParser.configure([WikilinkExtension])
-const HEADER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/
 /** In a note Nodebook generated: values copied from a source, or bookkeeping. */
 const LITERAL_KEY = /^(?:quote|where|document|hash|span|chunk|kind|vault-[\w-]+)$/
 
@@ -57,13 +57,6 @@ const escapeYaml = (text: string, quote: string): string =>
   quote === '"' ? text.replace(/["\\]/g, '\\$&') : quote === "'" ? text.replaceAll("'", "''") : text
 
 const isMap = (path: string): boolean => /\.map\.md$/i.test(path)
-
-/** Length of a real YAML header. A note can also open with a `---` rule. */
-export function headerLength(content: string): number {
-  const match = HEADER.exec(content)
-  const first = match?.[1].split('\n').find((line) => line.trim() && !line.startsWith('#'))
-  return match && first && /^[^\s:-][^:]*:(?:\s|$)/.test(first) ? match[0].length : 0
-}
 
 function linkSite(content: string, from: number, to: number, quote = ''): Site | null {
   const raw = content.slice(from + 2, to - 2).split(/\\?\||#/, 1)[0]
