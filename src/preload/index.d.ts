@@ -1,3 +1,4 @@
+import type { ResearchPreview, ResearchProgress, ResearchRequest } from '../shared/research'
 import type { BookEmbedBatch, BookExportOptions, BookExportPreview, BookProvenance } from '../shared/bookExchange'
 import type { FigureSearchHit } from '../shared/figureSearch'
 import type { ReadingCopy, ReadingCopyPreview } from '../shared/readingCopy'
@@ -37,6 +38,11 @@ import type {
 } from '../shared/types'
 
 export interface NodebookApi {
+  researchRun: (id: string, request: ResearchRequest, vault: string) => Promise<ResearchPreview>
+  researchSave: (id: string) => Promise<string>
+  researchCancel: (id: string) => Promise<void>
+  researchDiscard: (id: string) => Promise<void>
+  onResearchProgress: (callback: (id: string, progress: ResearchProgress) => void) => () => void
   noteFigures: (path: string, runId?: string) => Promise<FigureRef[]>
   figureBytes: (path: string, id: string, runId?: string) => Promise<{ bytes: Uint8Array; mime: string } | null>
   pickVault: () => Promise<string | null>

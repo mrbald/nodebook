@@ -167,7 +167,14 @@ interface RunResult {
 function runCli(
   file: string,
   args: string[],
-  opts: { input?: string; signal?: AbortSignal; cwd?: string; env?: NodeJS.ProcessEnv; maxOutput?: number } = {}
+  opts: {
+    input?: string
+    signal?: AbortSignal
+    cwd?: string
+    env?: NodeJS.ProcessEnv
+    maxOutput?: number
+    label?: string
+  } = {}
 ): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     if (opts.signal?.aborted) return reject(abortError())
@@ -175,7 +182,7 @@ function runCli(
     // a shell. Args here are flag tokens from our own code/settings (the prompt
     // travels on stdin), so shell quoting is not a concern.
     const shell = /\.(cmd|bat)$/i.test(file)
-    if (shell && opts.maxOutput) return reject(new Error('Figure analysis requires a native CLI executable.'))
+    if (shell && opts.maxOutput) return reject(new Error(`${opts.label ?? 'Figure analysis'} requires a native CLI executable.`))
     const detached = Boolean(opts.maxOutput) && process.platform !== 'win32'
     const child = spawn(file, args, {
       cwd: opts.cwd,
@@ -212,7 +219,7 @@ function runCli(
     const checkOutputSize = (): void => {
       if (!opts.maxOutput || stdout.length + stderr.length <= opts.maxOutput) return
       stop()
-      settle(() => reject(new Error('Figure analysis exceeded the CLI output limit.')))
+      settle(() => reject(new Error(`${opts.label ?? 'Figure analysis'} exceeded the CLI output limit.`)))
     }
     child.stdout.on('data', (d: string) => {
       if (settled) return
@@ -309,7 +316,12 @@ async function* runCliLines(
 
 const IMAGE_CLI_OUTPUT_LIMIT = 512 * 1024
 
-async function isolatedCodexResult(file: string, cfg: ProviderConfig, req: ChatRequest): Promise<RunResult> {
+export async function isolatedCodexResult(
+  file: string,
+  cfg: ProviderConfig,
+  req: ChatRequest,
+  researchMode?: 'live' | 'disabled'
+): Promise<RunResult> {
   const cwd = await mkdtemp(join(tmpdir(), 'nodebook-prompt-'))
   try {
     const attachments: string[] = []
@@ -320,18 +332,35 @@ async function isolatedCodexResult(file: string, cfg: ProviderConfig, req: ChatR
       await writeFile(path, req.image.bytes, { mode: 0o600, signal: req.signal })
       attachments.push('--image', path)
     }
+    const env = { ...process.env }
+    if (researchMode) {
+      // Research uses the user's ChatGPT sign-in, never an API key.
+      delete env.OPENAI_API_KEY
+      delete env.CODEX_API_KEY
+    }
     const args = [
       'exec', '--json', '--skip-git-repo-check', '--ephemeral',
       '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
-      '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
+      '-c', 'approval_policy="never"', '-c', `web_search="${researchMode ?? 'disabled'}"`,
       '--disable', 'shell_tool', '--disable', 'unified_exec',
       '--disable', 'hooks', '--disable', 'plugins', '--disable', 'remote_plugin',
       '--disable', 'multi_agent', '--disable', 'multi_agent_v2',
+      ...(researchMode ? [
+        '--strict-config', '-c', 'forced_login_method="chatgpt"', '-c', 'mcp_servers={}',
+        '-c', 'project_doc_max_bytes=0',
+        '--disable', 'apps', '--disable', 'browser_use', '--disable', 'computer_use',
+        '--disable', 'view_image', '--disable', 'image_generation', '--disable', 'goals',
+        '--disable', 'skill_search', '--disable', 'skill_mcp_dependency_install',
+        '--disable', 'sleep_tool', '--disable', 'tool_suggest',
+        '--disable', 'workspace_dependencies'
+      ] : []),
       ...(cfg.model ? ['-m', cfg.model] : []),
       ...attachments, '--', '-'
     ]
     return await runCli(file, args, {
-      cwd, input: flattenChatRequest(req), signal: req.signal, maxOutput: IMAGE_CLI_OUTPUT_LIMIT
+      cwd, input: flattenChatRequest(req), signal: req.signal, env,
+      maxOutput: researchMode ? 2 * 1024 * 1024 : IMAGE_CLI_OUTPUT_LIMIT,
+      label: researchMode ? 'Research' : undefined
     })
   } finally {
     await rm(cwd, { recursive: true, force: true }).catch(() => {})

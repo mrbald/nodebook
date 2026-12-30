@@ -229,3 +229,44 @@ test('pause during preflight, switch vaults during resume, then finish in the or
   await expectFinished(runMarker)
   await expect(page.locator('.error-banner')).toHaveCount(0)
 })
+
+test('finishing a distillation during a research preview leaves navigation with the reader', async () => {
+  test.setTimeout(45_000)
+  await page.locator('.tree-file').getByText('Existing note', { exact: true }).click()
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('research:run')
+    ipcMain.handle('research:run', (_event, id: string, request: { topic: string }) => ({
+      id, topic: request.topic, sources: [], findings: [], gaps: ['No verified date was found.']
+    }))
+    ipcMain.removeHandler('research:discard')
+    ipcMain.handle('research:discard', () => {})
+  })
+  await startRun()
+  await expectReadWindows(0)
+
+  const launchResearch = page.getByRole('button', { name: 'Research a topic…' })
+  await launchResearch.click()
+  const request = page.getByRole('dialog', { name: 'Research a topic' })
+  await request.getByLabel('Topic', { exact: true }).fill('Station opening dates')
+  await request.getByRole('button', { name: 'Start research' }).click()
+  const preview = page.getByRole('dialog', { name: 'Station opening dates' })
+  await expect(preview.getByText('No verified date was found.')).toBeVisible()
+  await expect(page.locator('.run-item-meta')).toHaveText(/^[1-9]\d* notes?$/, { timeout: 30_000 })
+  await expect(preview).toBeVisible()
+  const notice = page.locator('.distill-coverage-banner')
+  await expect(notice).toHaveCount(0)
+  await preview.getByRole('button', { name: 'Discard preview' }).click()
+
+  await expect(page.locator('.cm-content')).toContainText('Existing note')
+  await expect(page.locator('.graph-close:visible')).toHaveCount(0)
+  await expect(notice).toContainText(/Staged \d+ notes? from “on-government\.md”\./)
+  await expect(notice).not.toContainText('Choose Merge')
+  await notice.getByRole('button', { name: 'Open staged notes', exact: true }).click()
+  await expect(page.locator('.graph-close:visible')).toBeVisible()
+  await expect(notice).toContainText('Choose Merge')
+  await expect(notice.getByRole('button', { name: 'Open staged notes', exact: true })).toHaveCount(0)
+
+  await launchResearch.click()
+  await request.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(notice).toHaveCount(0)
+})

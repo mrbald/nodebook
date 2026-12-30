@@ -34,7 +34,7 @@ function resolveLink(
   }
   if (node.name === 'Link') {
     const url = node.getChild('URL')
-    return url ? { kind: 'url', url: state.doc.sliceString(url.from, url.to) } : null
+    return url ? { kind: 'url', url: state.doc.sliceString(url.from, url.to).replace(/^<|>$/g, '') } : null
   }
   if (node.name === 'URL' || node.name === 'Autolink') {
     const raw = state.doc.sliceString(node.from, node.to).replace(/^<|>$/g, '')
