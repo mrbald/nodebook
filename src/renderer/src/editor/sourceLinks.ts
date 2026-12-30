@@ -67,6 +67,21 @@ function build(view: EditorView): DecorationSet {
   return b.finish()
 }
 
+/** Alt-Enter: follow the link the cursor is in, where a click needs a mouse. */
+export function followLink(view: EditorView, onOpenLink: OpenLink, onOpenUrl: OpenUrl): boolean {
+  const { state } = view
+  for (const side of [-1, 1] as const) {
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(state.selection.main.head, side)
+    for (; node; node = node.parent) {
+      const link = resolveLink(state, node)
+      if (link?.kind === 'wiki') onOpenLink(link.target)
+      else if (link && /^https?:/i.test(link.url)) onOpenUrl(link.url)
+      if (link) return true
+    }
+  }
+  return false
+}
+
 export function sourceLinks(onOpenLink: OpenLink, onOpenUrl: OpenUrl): Extension {
   const plugin = ViewPlugin.fromClass(
     class {

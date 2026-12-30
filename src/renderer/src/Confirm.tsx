@@ -4,13 +4,15 @@ import { useModal } from './useModal'
 interface ConfirmProps {
   message: string
   confirmLabel?: string
+  /** The action removes nothing, so its button is not a warning. */
+  safe?: boolean
   secondaryAction?: { label: string; onClick: () => void }
   onConfirm: () => void
   onCancel: () => void
 }
 
-/** A yes/no modal (delete confirmation). Reuses the `.modal-*` styles. */
-export function Confirm({ message, confirmLabel, secondaryAction, onConfirm, onCancel }: ConfirmProps) {
+/** A yes/no modal, with room for a second choice. Reuses the `.modal-*` styles. */
+export function Confirm({ message, confirmLabel, safe, secondaryAction, onConfirm, onCancel }: ConfirmProps) {
   const modalRef = useModal()
   // Escape closes; Enter/Space activate whichever button has focus (the dialog
   // opens with Cancel focused, so an accidental Enter won't fire the destructive
@@ -46,7 +48,7 @@ export function Confirm({ message, confirmLabel, secondaryAction, onConfirm, onC
             </button>
           )}
           <button
-            className={`modal-btn ${secondaryAction ? 'modal-btn-primary' : 'modal-btn-danger'}`}
+            className={`modal-btn ${safe || secondaryAction ? 'modal-btn-primary' : 'modal-btn-danger'}`}
             onClick={onConfirm}
           >
             {confirmLabel ?? 'Delete'}
