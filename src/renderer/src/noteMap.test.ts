@@ -59,6 +59,13 @@ describe('an update', () => {
     }))).toBe(['```map', ...lines.slice(0, 3), lines[4], lines[7], 'pin: [[Bob#B]] 0, 0', '```'].join('\n'))
   })
 
+  it('leaves lines that say nothing on the map as it is', () => {
+    const note = '```map\nnote: [[Ada]]\nshow: 400\nplace: [[Bob#A]] 1, 2\npin: [[Bob#B]] 10, 20\n```'
+    expect(update(note, (now) => now)).toBe(note)
+    const whole = '```map\ndepth: 3\nlayout: tree\n```'
+    expect(update(whole, (now) => now)).toBe(whole)
+  })
+
   it('names a note by another line only when no path can', () => {
     const named = targetResolver(['/v/odd [1].md', file], [{ alias: 'Odd', path: '/v/odd [1].md' }])
     const was = readNoteMap('note: [[Odd]]')

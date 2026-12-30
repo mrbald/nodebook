@@ -1,5 +1,6 @@
 const KEY = /^(?:(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')[ \t]*|[^\s:-][^:]*(?::(?=\S)[^:]*)*):(?:\s|$)/
-const HEADER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/
+/** The lines between two `---` lines at the top. Spaces after the dashes do not count. */
+export const HEADER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
 
 /**
  * Whether a line tells if a header is real: true or false for the first line with

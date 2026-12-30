@@ -362,9 +362,11 @@ export function setSetting(
   }
 }
 
-/** The API key in the file and the provider it is for, if the file says so. The
- *  form writes `apiKeyFor` when the reader leaves a provider, so that the key of
- *  one never goes to another. */
+/** Where questions go, and a key with them: an address, or a provider that has its own. */
+export const chatPlace = ({ provider, baseUrl }: Pick<Settings['talk']['chat'], 'provider' | 'baseUrl'>): string =>
+  (['ollama', 'openai-compat', 'none'].includes(provider) && baseUrl) || provider
+
+/** The API key in the file and the one place it is for, if the file says so. */
 export function fileApiKey(raw: string): { key: string; owner: string } | null {
   try {
     const { talk } = parse(raw)
@@ -374,6 +376,13 @@ export function fileApiKey(raw: string): { key: string; owner: string } | null {
   } catch {
     return null
   }
+}
+
+/** `next` for a change of `raw` in the form. If questions go to another place now,
+ *  the key in the file stays with the place it was for. Null like `setSetting`. */
+export function keepKeyPlace(raw: string, next: string): string | null {
+  const [was, now] = [raw, next].map((text) => chatPlace(parseSettings(text).talk.chat))
+  return was !== now && fileApiKey(raw)?.owner === '' ? setSetting(next, 'talk.chat', 'apiKeyFor', was) : next
 }
 
 /** For a control outside the form, which has to say when nothing changed. */

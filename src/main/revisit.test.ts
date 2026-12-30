@@ -153,6 +153,11 @@ describe('writing the answer', () => {
     expect(header('title: &anchor "discuss', 'revisit: draft"')).toBeNull()
     expect(header('title: !!str "discuss', 'revisit: draft"')).toBeNull()
     expect(header('title: |', '  one', '  revisit: two')).toContain('  revisit: two\nrevisited: 2026-12-30\nrevisit: 2027-02-28\n')
+    // A tag, and spaces after the dashes, are still a header. A second one would hide the first.
+    expect(header('created: !!timestamp 2025-01-01', 'mine: !own [a]')).toContain('revisited: ')
+    const spaced = writeAnswer('--- \nprivate: yes\n---\t\n\nText\n', given)!
+    expect(spaced).toMatch(/^--- \nprivate: yes\nrevisited: .*\nrevisit: .*\n---\t\n\nText\n$/)
+    expect(readAnswer(spaced)).toEqual(given)
     // Not YAML, so nobody can say what a line in it means.
     expect(header('title: a: b')).toBeNull()
     // The names of these keys hold a colon, or the open quote is in a list.

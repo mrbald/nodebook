@@ -112,6 +112,13 @@ describe('renderForPrint', () => {
     expect(quoted).toMatch(/<blockquote>\s*<p>before<\/p>[^]*<table>[^]*<p>after block1<\/p>\s*<\/blockquote>/)
   })
 
+  it('keeps the names of the notes in a list, whatever they are', async () => {
+    const list = '```list\na:: 1\n```'
+    const html = await print(list, async () => [row('block0', [plain('block0 <!--block0-->')])])
+    expect(html).toContain('block0')
+    expect(html).not.toMatch(/>(?:map|list)</)
+  })
+
   it('says when a list could not be read', async () => {
     expect(await print('```list\na:: 1\n```', async () => 'failed')).toContain('This list could not be read.')
   })

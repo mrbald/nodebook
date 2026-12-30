@@ -177,6 +177,18 @@ describe('updateMapBlock', () => {
     expect(updated(twins.replace('# A', '# C'), { note: twins, at: 0 }, map({ layout: 'groups' }))).toBe('changed')
   })
 
+  it('is not sure of a map whose twin is out of sight', () => {
+    const block = '```map\nlayout: tree\n```'
+    const note = `# A\n\n${block}\n\n# B\n\n<!--\n${block}\n-->\n`
+    const swapped = `# A\n\n<!--\n${block}\n-->\n\n# B\n\n${block}\n`
+    expect(updated(swapped, { note, at: 0 }, map({ layout: 'groups' }))).toBe('changed')
+  })
+
+  it('takes nothing from the line above, however that line ends', () => {
+    expect(update('# Earlier\r~~~map\nlayout: tree\n~~~\n', (now) => ({ ...now, related: false })))
+      .toBe('# Earlier\r~~~map\nlayout: tree\nrelated: off\n~~~\n')
+  })
+
   it('leaves every copy of a name, and a line that says what a plain map does', () => {
     const note = '```map\nlayout: force\nhide links: a, "a", a\nhide links: a\n```'
     expect(update(note, (now) => ({ ...now, related: false }))).toBe(note.replace(/```$/, 'related: off\n```'))

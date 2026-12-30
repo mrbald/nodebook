@@ -19,7 +19,8 @@ export function TalkPanel({
   const { status, phase, progress, modelProgress } = talk
   if (!status) return null
 
-  if (!status.enabled) {
+  // The first download comes before the setting is saved.
+  if (!status.enabled && phase !== 'loading-model') {
     if (!setupOpen) {
       return (
         <>

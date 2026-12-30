@@ -84,6 +84,8 @@ export interface VaultText {
   /** Every markdown file, whether it could be read or not. */
   paths: string[]
   contents: Map<string, string>
+  /** Notes whose bytes are not UTF-8 text. Saving one would damage it. */
+  locked: Set<string>
   unread: string[]
 }
 
@@ -99,10 +101,13 @@ export async function readVault(root: string): Promise<VaultText> {
 }
 
 async function readFiles(paths: string[]): Promise<VaultText> {
-  const vault: VaultText = { paths, contents: new Map(), unread: [] }
+  const vault: VaultText = { paths, contents: new Map(), locked: new Set(), unread: [] }
   for (const path of vault.paths) {
     try {
-      vault.contents.set(path, await fs.readFile(path, 'utf8'))
+      const bytes = await fs.readFile(path)
+      const text = bytes.toString('utf8')
+      vault.contents.set(path, text)
+      if (!Buffer.from(text).equals(bytes)) vault.locked.add(path)
     } catch (err) {
       console.error('[vault] Could not read', path, err)
       vault.unread.push(path)
@@ -117,14 +122,14 @@ const vaultAliases = ({ contents }: VaultText): NoteAlias[] =>
 export interface LinkPlan {
   edits: LinkEdit[]
   broken: number
-  /** Notes that may hold links but could not be read, by their new path. */
+  /** Notes with links that nobody can read or save, by their new path. */
   unread: string[]
 }
 
 export async function planLinks(root: string, oldPath: string, newPath: string): Promise<LinkPlan> {
   const moves = new Map((await notesAt(oldPath)).map((path) => [path, newPath + path.slice(oldPath.length)]))
   const vault = await readVault(root)
-  const { paths, contents, unread } = vault
+  const { paths, contents, locked, unread } = vault
   const plan: LinkPlan = { edits: [], broken: 0, unread: unread.map((path) => moves.get(path) ?? path) }
   const aliases = vaultAliases(vault)
   const planner = renamePlanner({ paths, moves, root, aliases })
@@ -137,8 +142,10 @@ export async function planLinks(root: string, oldPath: string, newPath: string):
     const { edit, broken } = planner.edit(old, content)
     plan.broken += broken
     const path = moves.get(old) ?? old
-    after.set(path, edit?.after ?? content)
-    if (!edit) continue
+    const left = edit !== null && locked.has(old)
+    after.set(path, left ? content : edit?.after ?? content)
+    if (left) plan.unread.push(path)
+    if (!edit || left) continue
     edits.set(path, edit)
     const headings = { before: headingsOf(content), after: headingsOf(edit.after) }
     if (headings.after.some(({ text }, i) => text !== headings.before[i]?.text)) changed.set(path, headings)
@@ -147,10 +154,11 @@ export async function planLinks(root: string, oldPath: string, newPath: string):
   if (changed.size) {
     const moved = (path: string): string => moves.get(path) ?? path
     const more = await followHeadings({
-      contents: after, changed, paths: paths.map(moved), pause: yieldToLoop,
+      contents: after, locked: new Set([...locked].map(moved)), changed, paths: paths.map(moved), pause: yieldToLoop,
       aliases: aliases.map(({ alias, path }) => ({ alias, path: moved(path) }))
     })
     plan.broken += more.broken + more.wrong
+    plan.unread = [...new Set([...plan.unread, ...more.left])]
     for (const [path, edit] of more.edits) {
       const first = edits.get(path)
       edits.set(path, first ? { ...edit, before: first.before, links: first.links + edit.links } : edit)
@@ -179,16 +187,19 @@ export async function planHeading(
   const before = vault.contents.get(path)
   if (before === undefined) throw new Error('The note could not be read.')
   if (before !== text) throw new Error('The note changed. Try again.')
+  if (vault.locked.has(path)) throw new Error('This note is not saved as UTF-8 text.')
   const renamed = renameHeading(path, before, heading, words)
   const note: LinkEdit = { path, before, after: renamed.content, links: 0 }
-  const plan: HeadingPlan = { note, edits: [], broken: 0, wrong: 0, twin: hasTwin(renamed), unread: vault.unread }
   const { from, to } = renamed
-  const { edits, broken, wrong } = await followHeadings({
-    contents: new Map(vault.contents).set(path, renamed.content),
+  const { edits, broken, wrong, left } = await followHeadings({
+    contents: new Map(vault.contents).set(path, renamed.content), locked: vault.locked,
     changed: new Map([[path, { before: renamed.before, after: renamed.after, words: { from, to } }]]),
     paths: vault.paths, aliases: vaultAliases(vault), pause: yieldToLoop
   })
   const own = edits.get(path)
   edits.delete(path)
-  return { ...plan, note: own ? { ...own, before } : note, edits: [...edits.values()], broken, wrong }
+  return {
+    note: own ? { ...own, before } : note, edits: [...edits.values()], broken, wrong, twin: hasTwin(renamed),
+    unread: [...vault.unread, ...left]
+  }
 }

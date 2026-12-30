@@ -66,6 +66,13 @@ describe('renamePlanner', () => {
     expect(rename(OLD, 'A.md', content)).toMatchObject({ text: content, links: 0, broken: 0 })
   })
 
+  it('never makes a source line that is no longer YAML', () => {
+    const claim = '---\nkind: claim\nsource: Old\n---\n[[Old]]\n'
+    expect(rename(['Old.md', 'New: Q1.md'], 'A.md', claim))
+      .toMatchObject({ text: claim.replace('[[Old]]', '[[New: Q1]]'), links: 1, broken: 1 })
+    expect(rename(['Old.md', 'New #1.md'], 'A.md', claim)).toMatchObject({ broken: 2 })
+  })
+
   it('changes nothing outside the link in a CRLF file', () => {
     const { text } = rename(OLD, 'A.md', '---\r\nup: "[[Old]]"\r\n---\r\n# A\r\n\r\n[[Old]]\t \r\n\r\n\r\nend')
     expect(text).toBe('---\r\nup: "[[New]]"\r\n---\r\n# A\r\n\r\n[[New]]\t \r\n\r\n\r\nend')

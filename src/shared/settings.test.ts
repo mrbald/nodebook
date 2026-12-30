@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULTS, DEFAULT_TOML, fileApiKey, parseSettings, setSetting, setTalkEnabled, setThemeMode } from './settings'
+import { DEFAULTS, DEFAULT_TOML, fileApiKey, keepKeyPlace, parseSettings, setSetting, setTalkEnabled, setThemeMode } from './settings'
 
 const FORM: [table: string, key: string, value: string | number | boolean][] = [
   ['theme', 'followSystem', false],
@@ -93,6 +93,30 @@ describe('setSetting', () => {
       .toBeNull()
     expect(setSetting('[mine]\nnote = "a\u2028[talk]"\n[talk]\nenabled = false\n', 'talk', 'enabled', true))
       .toBe('[mine]\nnote = "a\u2028[talk]"\n[talk]\nenabled = true\n')
+  })
+})
+
+describe('keepKeyPlace', () => {
+  const chat = (provider: string, baseUrl: string, more = 'apiKey = "k"\n'): string =>
+    `[talk.chat]\n${more}provider = "${provider}"\nbaseUrl = "${baseUrl}"\n`
+  const owner = (from: string, to: string): string | undefined => fileApiKey(keepKeyPlace(from, to)!)?.owner
+
+  it.each([
+    ['a provider to another', ['anthropic', ''], ['openai-compat', ''], 'anthropic'],
+    ['an address to another', ['openai-compat', 'https://a/v1'], ['openai-compat', 'https://b/v1'], 'https://a/v1'],
+    ['Nobody, who had an address', ['none', 'https://a/v1'], ['anthropic', ''], 'https://a/v1'],
+    ['Nobody', ['none', ''], ['anthropic', ''], 'none'],
+    ['a command', ['cli', ''], ['ollama', ''], 'cli'],
+    ['nothing: the same address', ['ollama', 'https://a/v1'], ['none', 'https://a/v1'], ''],
+    ['nothing: an address that Anthropic does not use', ['anthropic', 'https://a/v1'], ['anthropic', ''], '']
+  ])('keeps the key of %s', (_name, from, to, expected) => {
+    expect(owner(chat(from[0], from[1]), chat(to[0], to[1]))).toBe(expected)
+  })
+
+  it('leaves an owner that is there, and a file without a key', () => {
+    const owned = 'apiKey = "k"\napiKeyFor = "https://a/v1"\n'
+    expect(owner(chat('ollama', '', owned), chat('anthropic', '', owned))).toBe('https://a/v1')
+    expect(keepKeyPlace(chat('ollama', '', ''), chat('anthropic', '', ''))).toBe(chat('anthropic', '', ''))
   })
 })
 

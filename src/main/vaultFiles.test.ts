@@ -3,9 +3,9 @@ import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFolder, createNote, moveUnlessTaken, planHeading, planLinks, readVault } from './vaultFiles'
-import { writeNew } from './diskWrite'
+import { atomicWrite, writeNew } from './diskWrite'
 
-const hook = vi.hoisted(() => ({ afterMkdir: null as (() => void) | null, diskFull: false, onFull: null as (() => void) | null }))
+const hook = vi.hoisted(() => ({ afterMkdir: null as (() => void) | null, diskFull: false, onFull: null as (() => void) | null, noLinks: false }))
 vi.mock('fs', async (original) => {
   const real = await original<typeof import('fs')>()
   return {
@@ -14,6 +14,10 @@ vi.mock('fs', async (original) => {
       const made = real.mkdirSync(...args)
       hook.afterMkdir?.()
       return made
+    },
+    linkSync: (...args: Parameters<typeof real.linkSync>) => {
+      if (hook.noLinks) throw Object.assign(new Error('Not supported.'), { code: 'ENOTSUP' })
+      real.linkSync(...args)
     },
     writeFileSync: (...[file, content, options]: Parameters<typeof real.writeFileSync>) => {
       if (!hook.diskFull) return real.writeFileSync(file, content, options)
@@ -35,6 +39,7 @@ afterEach(() => {
   hook.afterMkdir = null
   hook.diskFull = false
   hook.onFull = null
+  hook.noLinks = false
   fs.rmSync(work, { recursive: true, force: true })
 })
 
@@ -88,6 +93,25 @@ describe('creating', () => {
     }
     expect(() => writeNew(at('Plan.map.md'), 'a long outline')).toThrow('No space left.')
     expect(read('Plan.map.md')).toBe('theirs')
+  })
+
+  it('makes a file on a disk without links, and never replaces one there', () => {
+    hook.noLinks = true
+    expect(writeNew(at('Plan.map.md'), 'mine')).toBe(true)
+    expect(writeNew(at('Plan.map.md'), 'again')).toBe(false)
+    expect(read('Plan.map.md')).toBe('mine')
+    expect(fs.readdirSync(vault)).toEqual(['Plan.map.md'])
+  })
+
+  it.skipIf(process.platform === 'win32')('keeps a private file private', () => {
+    const mode = (path: string): string => (fs.statSync(at(path)).mode & 0o777).toString(8)
+    for (const kept of [0o600, 0o664, 0o400]) {
+      write('Diary.md', 'old')
+      fs.chmodSync(at('Diary.md'), kept)
+      expect(atomicWrite(at('Diary.md'), 'new')).toBe(true)
+      expect([read('Diary.md'), mode('Diary.md')]).toEqual(['new', kept.toString(8)])
+      fs.rmSync(at('Diary.md'))
+    }
   })
 
   it('makes a note with a text of its own', () => {
@@ -171,6 +195,17 @@ describe('planning a rename', () => {
       [at('a/Links.md'), '[[New]]'],
       [at('Alias.md'), '[[Ada]]']
     ])
+  })
+
+  it('leaves the headings of a note that cannot be saved, and the links to them', async () => {
+    write('Plan.md', '# Old [[Plan]]\n')
+    fs.writeFileSync(at('Outline.md'), Buffer.from('# See [[Plan#Old Plan]] [[Plan]]\n\nCaf\xe9\n', 'latin1'))
+    write('Index.md', '[[Outline#See Plan#Old Plan Plan]]\n')
+    const heading = await planHeading(vault, at('Plan.md'), read('Plan.md'), { index: 0, source: 'Old [[Plan]]' }, 'New')
+    expect([heading.edits, heading.unread, heading.broken]).toEqual([[], [at('Outline.md')], 0])
+    const note = await planLinks(vault, at('Plan.md'), at('Next.md'))
+    expect(note.edits.map(({ path }) => path)).toEqual([at('Next.md')])
+    expect([note.unread, note.broken]).toEqual([[at('Outline.md')], 0])
   })
 
   it('follows a heading that names the renamed note', async () => {

@@ -7,7 +7,7 @@ import { headerLength } from '../shared/markdown/noteHeader'
 import { editorText, noteParser } from '../shared/markdown/noteParser'
 import { wikilinkHeading, wikilinkTarget } from '../shared/markdown/wikilink'
 import { frontmatterKind } from './harvest'
-import { headerHolds } from './headerCheck'
+import { headerHolds, headerMeaning } from './headerCheck'
 
 /**
  * Which links a rename has to rewrite, and to what. Pure: the caller supplies
@@ -108,7 +108,7 @@ export function headerSites(content: string): Site[] {
     const source = cited && !line.includes('[[') ? /^source:[ \t]*(\S.*?)\s*$/.exec(line) : null
     if (source) {
       const from = start + line.indexOf(source[1], 7)
-      sites.push({ from, to: from + source[1].length, target: source[1], kind: 'source' })
+      sites.push({ from, to: from + source[1].length, target: source[1], kind: 'source', header: true })
       continue
     }
     for (const match of line.matchAll(/\[\[[^[\]]+\]\]/g)) {
@@ -197,6 +197,16 @@ export function changeRanges(content: string, changes: TextChange[]): string {
   return after + content.slice(at)
 }
 
+/** `content` with these changes. Each is safe on its own, but two can clash, such as
+ *  two properties that get the same name. Then the header stays as it is. */
+export function applyChanges(content: string, changes: TextChange[]): { after: string; kept: number } {
+  const after = changeRanges(content, changes)
+  if (headerMeaning(after) || !headerMeaning(content)) return { after, kept: changes.length }
+  const start = headerLength(content)
+  const below = changes.filter(({ from }) => from >= start)
+  return { after: changeRanges(content, below), kept: below.length }
+}
+
 export function renamePlanner({ paths, moves, root, aliases = [] }: {
   paths: string[]
   /** Every renamed note, old path to new path. */
@@ -255,8 +265,8 @@ export function renamePlanner({ paths, moves, root, aliases = [] }: {
         if (change) changes.push(change)
         else broken++
       }
-      const edit = { path, before: content, after: changeRanges(content, changes), links: changes.length }
-      return { edit: changes.length ? edit : null, broken }
+      const { after, kept } = applyChanges(content, changes)
+      return { edit: kept ? { path, before: content, after, links: kept } : null, broken: broken + changes.length - kept }
     }
   }
 }

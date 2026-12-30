@@ -132,7 +132,10 @@ export function useTalk(): UseTalk {
     try {
       const { vaultId } = await window.nodebook.talkStatus()
       if (!vaultId || epoch !== embedEpochRef.current) return
-      const { embedder, model } = await ensureEmbedder()
+      const { embedder, model } = await ensureEmbedder().catch((err) => {
+        setProblem(`The search model could not be loaded. Check your internet connection, then try again. (${ipcMessage(err)})`)
+        throw err
+      })
       if (epoch !== embedEpochRef.current) return
       const st = await window.nodebook.talkEnable(vaultId, model, embedder.dims).catch((err) => {
         setProblem(ipcMessage(err))
