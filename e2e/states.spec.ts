@@ -1,6 +1,6 @@
 import { test, expect, launchElectron, closeElectron } from './electron'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { mkdtempSync } from 'fs'
+import { mkdtempSync, readdirSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 
@@ -10,9 +10,10 @@ const projectRoot = resolve(__dirname, '..')
 
 let app: ElectronApplication
 let page: Page
+let vaultDir: string
 
 test.beforeAll(async () => {
-  const vaultDir = mkdtempSync(join(tmpdir(), 'nodebook-empty-')) // a vault with no .md
+  vaultDir = mkdtempSync(join(tmpdir(), 'nodebook-empty-')) // a vault with no .md
   const userDataDir = mkdtempSync(join(tmpdir(), 'nodebook-empty-userdata-'))
   app = await launchElectron({
     args: [projectRoot],
@@ -36,4 +37,38 @@ test('an empty vault shows a friendly, instructive empty state', async () => {
   await page.locator('.modal-input').fill('First')
   await page.locator('.modal-btn-primary').click()
   await expect(page.locator('.tree-file.active')).toHaveText('First')
+})
+
+test('an empty vault can start with example notes that do what they say', async () => {
+  const notes = page.locator('.tree-file')
+  await notes.filter({ hasText: /^First$/ }).click({ button: 'right' })
+  await page.locator('.context-menu-item', { hasText: 'Delete' }).click()
+  await app.evaluate(({ shell }) => {
+    shell.trashItem = async (path) => { process.getBuiltinModule('fs').rmSync(path, { recursive: true }) }
+  })
+  await page.getByRole('button', { name: 'Move to Trash' }).click()
+  await expect(page.locator('.empty')).toContainText('no notes yet')
+
+  await page.getByRole('button', { name: 'Add example notes' }).click()
+  const active = page.locator('.tree-file.active')
+  await expect(active).toHaveText('Start here')
+  await expect(notes).toHaveCount(5)
+  expect(readdirSync(join(vaultDir, 'Examples')).sort())
+    .toEqual(['Ada Lovelace.md', 'Analytical Engine.md', 'Charles Babbage.md', 'Computing.map.md', 'Start here.md'])
+
+  const back = page.getByRole('button', { name: 'Back', exact: true })
+  const link = (name: string) => page.locator('.cm-content .cm-wikilink', { hasText: name }).first()
+  const panel = page.getByRole('complementary', { name: 'Note connections' })
+  await link('Charles Babbage').click()
+  await expect(active).toHaveText('Charles Babbage')
+  await expect(panel).toContainText('Analytical Engine')
+  await expect(panel).toContainText('Ada Lovelace')
+  await back.click()
+  await link('Computing.map').click()
+  await expect(page.locator('.map-view')).toContainText('Machines')
+  await back.click()
+  await link('Ada Lovelace').click()
+  await expect(active).toHaveText('Ada Lovelace')
+  await panel.getByRole('button', { name: 'person', exact: true }).click()
+  await expect(page.locator('.search-results .search-result-title')).toHaveText(['Ada Lovelace', 'Charles Babbage'])
 })

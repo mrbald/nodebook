@@ -31,7 +31,6 @@ The search box finds notes with `status:: active` or a given relationship. Next,
 
 ## 4. First use and upkeep
 
-- Introduce links, properties, backlinks and maps in a new vault.
 - Give Settings a form for common changes while keeping the TOML editor.
 - Update the app from GitHub Releases. Users download new builds by hand today.
 - Keep a merged vault summary's citation working when its source note is renamed. Without a snapshot, it finds the source by its old path.

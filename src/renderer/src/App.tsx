@@ -74,6 +74,7 @@ import { BookMap, type BookMapHandle } from './graph/BookMap'
 import { GraphView } from './graph/GraphView'
 import { readMapLayout, saveMapLayout, type MapLayout } from './graph/mapLayoutPreference'
 import HELP_DOC from './help.md?raw'
+import { EXAMPLE_FOLDER, EXAMPLE_NOTES, FIRST_EXAMPLE } from './exampleNotes'
 
 const isMac = navigator.platform.startsWith('Mac')
 type ThemeMode = 'system' | 'dark' | 'light'
@@ -1350,6 +1351,22 @@ export default function App() {
     [createNote, openPrompt]
   )
 
+  /** Fill an empty vault with a few linked notes to try things on, and open the first. */
+  const addExamples = (): Promise<unknown> => navigate(async () => {
+    const dir = `${vault}/${EXAMPLE_FOLDER}`
+    try {
+      for (const [name, text] of Object.entries(EXAMPLE_NOTES)) {
+        const path = await window.nodebook.createFile(dir, name)
+        if (!path) throw new Error(`the vault already has something called “${EXAMPLE_FOLDER}/${name}”.`)
+        await window.nodebook.saveFile(path, text, await window.nodebook.readFile(path))
+      }
+    } catch (err) {
+      setError(`Couldn't add the example notes: ${ipcMessage(err)}`)
+    }
+    const first = (await relist()).find(({ rel }) => rel === `${EXAMPLE_FOLDER}/${FIRST_EXAMPLE}.md`)
+    return first ? showFile(first) : null
+  })
+
   const newFolderIn = (dir: string): void => {
     openPrompt({
       title: 'New folder name',
@@ -2525,6 +2542,7 @@ export default function App() {
               <div className="empty-vault">
                 <p>This vault has no notes yet.</p>
                 <button className="open-btn" onClick={() => newNoteIn(vault)}>New note</button>
+                <button className="open-btn" onClick={() => void addExamples()}>Add example notes</button>
               </div>
             ) : vault ? (
               <div className="empty-vault">
