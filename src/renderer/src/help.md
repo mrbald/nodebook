@@ -8,6 +8,8 @@ A vault is a folder of Markdown notes. You can open the same files in another ed
 2. Choose **File → New Note**, give the note a name, and start writing. To put it in a particular folder, right-click the folder in the sidebar and choose **New note**.
 3. Choose **File → Save**. A dot beside the note marks unsaved edits. By default Nodebook also saves when you switch away or close the window.
 
+**Go → Today** opens a note named after today's date, and makes it if it is not there. The note goes in a folder called `Journal`. To use another folder, change `folder` under `[journal]` in **Settings**.
+
 Under **Settings**, the `[editor]` option `autosaveDelayMs` sets how long to wait after you stop typing before saving. The default of `0` turns timed saving off. Set `autosaveOnSwitch = false` if you want to choose **Save**, **Discard** or **Cancel** when leaving an edited note. **Cancel** keeps the editor open with your changes.
 
 If another program changes the file while you edit, **Overwrite** replaces its version with yours. If it removes the file, **Restore** writes your version back. Choose **Cancel** to keep editing and decide later.
@@ -76,7 +78,7 @@ friend: "[[Charles Babbage]]"
 ---
 ```
 
-Properties show in the right panel and on the note's own map. The whole-vault map leaves out plain values such as dates and tags. Nodebook keeps a few names for its own use and does not show them: `kind`, `source`, `cite`, `hash`, `document`, `where`, `quote`, `span`, `chunk` and names that start with `vault-`. A `[[link]]` inside one of them still counts as a link. `aliases` are other names for the note. With this block in `Ada Lovelace`, `[[Countess of Lovelace]]` opens it, and the name appears when you type `[[`. If a note has that exact name, the link opens that note instead. A list can also have one `- item` per line. Nodebook skips more complex properties.
+Properties show in the right panel and on the note's own map. The whole-vault map leaves out plain values such as dates and tags. No map shows `revisited` or `revisit`, which **Revisit Notes** writes. Nodebook keeps a few names for its own use and does not show them: `kind`, `source`, `cite`, `hash`, `document`, `where`, `quote`, `span`, `chunk` and names that start with `vault-`. A `[[link]]` inside one of them still counts as a link. `aliases` are other names for the note. With this block in `Ada Lovelace`, `[[Countess of Lovelace]]` opens it, and the name appears when you type `[[`. If a note has that exact name, the link opens that note instead. A list can also have one `- item` per line. Nodebook skips more complex properties.
 
 ## Find a note or ask a question
 
@@ -93,6 +95,23 @@ If search misses a file you added in another editor, reopen the vault from **Fil
 For words with a similar meaning, choose **Search by meaning** beneath the box, then **Enable**. The default multilingual model downloads on first use (about 285 MB). It indexes text on your computer. Use the same box to search in another language or for an idea expressed in different words. A sparkle marks a result found by meaning. **Turn off** removes the current vault's semantic index.
 
 For a written answer, choose **Ask your notes**. It finds relevant passages by keyword and, when available, by meaning. It sends your question and those passages to your chat provider. If it finds no passages, it tells you before contacting the provider. Select a citation to read the passage in its note.
+
+## Return to older notes
+
+**Go → Revisit Notes** shows up to five older notes worth reading again. **Still useful** brings a note back later, and **Not any more** stops it. If you do neither, nothing changes.
+
+Notes that are due come first. After them come notes you have not changed for 30 days, starting with those that most other notes link to. Maps, distilled notes and saved research never appear. When a note is due, the start screen says so.
+
+A note you keep returns after 30 days, and then after twice as long each time. Nodebook writes the dates at the top of the note.
+
+```
+---
+revisited: 2026-12-30
+revisit: 2027-02-28
+---
+```
+
+You can change or delete both lines yourself. With `revisit: never`, the note stays away. Search for `revisit::` to list your answers.
 
 ## Choose where questions and documents go
 

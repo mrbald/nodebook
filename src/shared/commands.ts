@@ -35,6 +35,9 @@ export const APP_COMMANDS = [
   // Not ⌘[ and ⌘]: those indent text in the editor.
   { cmd: 'go-back', label: 'Back', accelerator: 'CmdOrCtrl+Alt+Left', enabled: (s) => s.canGoBack },
   { cmd: 'go-forward', label: 'Forward', accelerator: 'CmdOrCtrl+Alt+Right', enabled: (s) => s.canGoForward },
+  // No shortcut: the editor uses ⌘D to select the next match.
+  { cmd: 'today', label: 'Today', enabled: (s) => s.hasVault },
+  { cmd: 'revisit', label: 'Revisit Notes', enabled: (s) => s.hasVault },
   { cmd: 'settings', label: 'Preferences…', accelerator: 'CmdOrCtrl+,' },
   { cmd: 'help', label: 'Markdown & Syntax' },
   // Same document, scrolled to its shortcuts section (not a duplicate opener).

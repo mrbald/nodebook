@@ -421,6 +421,10 @@ export interface Settings {
     /** Opening preference for a themed book; both views remain available. */
     themeOverviewThreshold: number
   }
+  /** Where Today keeps its notes, as a folder in the vault. */
+  journal: {
+    folder: string
+  }
   /** Main-process telemetry (event-loop lag + CPU/RAM). Off by default; when on,
    *  a tiny status-bar widget appears. */
   telemetry: {
@@ -654,6 +658,17 @@ export interface DistillMergeStatus {
   count?: number
   /** The merged document's own note, unless it moved since. */
   document?: string
+}
+
+/** An older note worth reading again. */
+export interface RevisitNote {
+  path: string
+  title: string
+  /** Its first lines. */
+  preview: string
+  /** Its day has come. The others are suggestions. */
+  due: boolean
+  why: string
 }
 
 /** What a rename would do to links, for the question asked before it. */
