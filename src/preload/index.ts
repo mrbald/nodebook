@@ -2,6 +2,7 @@ import type { NoteAlias } from '../shared/markdown/resolveTarget'
 import type { ResearchPreview, ResearchProgress, ResearchRequest } from '../shared/research'
 import type { BookEmbedBatch, BookExportOptions, BookExportPreview, BookProvenance } from '../shared/bookExchange'
 import type { FigureSearchHit } from '../shared/figureSearch'
+import type { NoteQuery, NoteQueryRow } from '../shared/properties'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { FigureAnalysis, FigureAnalysisStatus, FigureContext, FigureRef } from '../shared/figures'
 import type { ReadingCopy, ReadingCopyPreview } from '../shared/readingCopy'
@@ -95,6 +96,8 @@ const api = {
   sameAs: (path: string): Promise<SameAsTwin[]> => ipcRenderer.invoke('index:sameAs', path),
   searchFigures: (query: string): Promise<FigureSearchHit[]> => ipcRenderer.invoke('index:searchFigures', query),
   search: (query: string): Promise<SearchHit[]> => ipcRenderer.invoke('index:search', query),
+  /** Notes whose properties meet every condition, with the values asked for. */
+  queryNotes: (query: NoteQuery): Promise<NoteQueryRow[]> => ipcRenderer.invoke('index:queryNotes', query),
   noteNames: (): Promise<string[]> => ipcRenderer.invoke('index:noteNames'),
   /** Other names notes answer to, from `aliases` in their YAML header. */
   noteAliases: (): Promise<NoteAlias[]> => ipcRenderer.invoke('index:noteAliases'),

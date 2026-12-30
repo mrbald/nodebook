@@ -19,6 +19,8 @@ import {
 } from './graph'
 import type { Backlink, GraphData, Outbound, SameAsTwin, SearchHit, VaultThemesData } from '../shared/types'
 import { readGraphRows } from './graphRows'
+import { queryNotes } from './noteQuery'
+import type { NoteQuery, NoteQueryRow } from '../shared/properties'
 import type { VaultThemesWork } from './vaultThemes.worker'
 
 /** What the notes in an index were last read for (`PRAGMA user_version`): 1 is
@@ -288,6 +290,11 @@ export class VaultIndex {
          WHERE notes_fts MATCH ? ORDER BY rank LIMIT 50`
       )
       .all(fts) as SearchHit[]
+  }
+
+  /** Notes with the given properties. The words search never comes here. */
+  queryNotes(query: NoteQuery): NoteQueryRow[] {
+    return queryNotes(this.db, () => this.linkResolver(), query)
   }
 
   figureSourceCandidates(query: string): string[] {

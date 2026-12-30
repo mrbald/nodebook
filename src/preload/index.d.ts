@@ -2,6 +2,7 @@ import type { NoteAlias } from '../shared/markdown/resolveTarget'
 import type { ResearchPreview, ResearchProgress, ResearchRequest } from '../shared/research'
 import type { BookEmbedBatch, BookExportOptions, BookExportPreview, BookProvenance } from '../shared/bookExchange'
 import type { FigureSearchHit } from '../shared/figureSearch'
+import type { NoteQuery, NoteQueryRow } from '../shared/properties'
 import type { ReadingCopy, ReadingCopyPreview } from '../shared/readingCopy'
 import type { FigureAnalysis, FigureAnalysisStatus, FigureContext, FigureRef } from '../shared/figures'
 import type {
@@ -66,6 +67,7 @@ export interface NodebookApi {
   sameAs: (path: string) => Promise<SameAsTwin[]>
   searchFigures: (query: string) => Promise<FigureSearchHit[]>
   search: (query: string) => Promise<SearchHit[]>
+  queryNotes: (query: NoteQuery) => Promise<NoteQueryRow[]>
   noteNames: () => Promise<string[]>
   noteAliases: () => Promise<NoteAlias[]>
   notePreview: (path: string, runId?: string) => Promise<string>

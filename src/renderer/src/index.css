@@ -362,6 +362,19 @@ body {
   color: var(--inspector-link);
   font-weight: 550;
 }
+.backlinks .property-search { cursor: pointer; }
+.backlinks .property-search:hover { background: var(--accent-bg); }
+.backlinks h3 > .property-search {
+  margin-inline: -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
 
 /* Headings, values and button text share one inset; hover and focus extend around it. */
 .backlinks :is(.inspector-row, .figure-source-link) {
