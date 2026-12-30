@@ -34,6 +34,14 @@ test.beforeAll(async () => {
     writeFileSync(join(vaultDir, dir, 'Twin.md'), `# Twin\n\nI live in ${dir}.\n`)
     writeFileSync(join(vaultDir, dir, `From-${dir}.md`), `# From-${dir}\n\nSee [[Twin]].\n`)
   }
+  const findings = [19, 2, 10, 1].map(n => `Finding ${n}`)
+  writeFileSync(
+    join(vaultDir, 'Findings index.md'),
+    `# Findings index\n\n${findings.map(name => `[[${name}]]`).join('\n')}\n`
+  )
+  for (const name of findings) {
+    writeFileSync(join(vaultDir, `${name}.md`), `# ${name}\n\nSee [[Findings index]].\n`)
+  }
   const userDataDir = mkdtempSync(join(tmpdir(), 'nodebook-conn-userdata-'))
   app = await launchElectron({
     args: [projectRoot],
@@ -72,4 +80,12 @@ test('links, outbound rows, and incoming backlinks agree for same-name notes', a
   await fromBeta.click()
   await panel.locator('.outbound-item.is-link').filter({ hasText: 'Twin' }).click()
   await expect(page.locator('.cm-content')).toContainText('I live in beta.')
+})
+
+test('the Connections panel orders numbered outbound links and backlinks naturally', async () => {
+  await page.locator('.file-tree').getByRole('button', { name: 'Findings index', exact: true }).click()
+  const panel = page.getByRole('complementary', { name: 'Note connections' })
+  const names = ['Finding 1', 'Finding 2', 'Finding 10', 'Finding 19']
+  await expect(panel.locator('.outbound-item.is-link')).toHaveText(names)
+  await expect(panel.locator('.backlinks-item.is-link')).toHaveText(names)
 })

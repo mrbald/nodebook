@@ -210,108 +210,123 @@ body {
   padding-left: 6px;
 }
 
-/* --- Backlinks panel ----------------------------------------------------- */
+/* --- Note connections ---------------------------------------------------- */
 
 .backlinks {
-  background: var(--bg-elev);
-  border-left: 1px solid var(--border);
+  --inspector-secondary: color-mix(in srgb, var(--bg-elev) 42%, light-dark(black, white));
+  --inspector-link: color-mix(in srgb, var(--accent) 80%, light-dark(black, white));
+  min-width: 0;
   overflow-y: auto;
-  padding: 12px 14px;
+  overflow-wrap: anywhere;
+  padding: 14px 16px;
+  border-left: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text);
   font-size: 13px;
+  line-height: 1.45;
 }
-
 .backlinks h2 {
-  font-size: 13px;
+  margin: 0 0 5px;
   color: var(--text);
-  margin: 0 0 10px;
-}
-
-.backlinks-empty {
-  color: var(--muted);
-  font-size: 12px;
-  margin: 0;
-}
-
-.backlinks-relation {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-  margin: 12px 0 4px;
-}
-
-.backlinks-item {
-  padding: 4px 6px;
-  border-radius: 4px;
   font-size: 13px;
-  color: var(--accent);
-  cursor: pointer;
+  font-weight: 650;
 }
-.backlinks-item:hover {
-  background: var(--accent-bg);
-}
-
-/* Outbound links + key:: value properties of the current note. */
 .backlinks section + section {
-  margin-top: 16px;
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
 }
-.outbound-relation {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-  margin: 12px 0 4px;
+.backlinks :is(.outbound-relation, .backlinks-relation) {
+  margin: 9px 0 2px;
+  color: var(--inspector-secondary);
+  font-size: 12px;
+  font-weight: 550;
 }
-.outbound-item {
+.backlinks-empty, .same-as-summary {
+  margin: 0;
+  color: var(--inspector-secondary);
+  font-size: 13px;
+}
+.same-as-twin + .same-as-twin { margin-top: 10px; }
+
+/* Headings, values and button text share one inset; hover and focus extend around it. */
+.backlinks :is(.inspector-row, .figure-source-link) {
+  position: relative;
+  display: block;
+  width: calc(100% + 12px);
+  margin-inline: -6px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.backlinks :is(.is-link, .figure-source-link) {
+  min-height: 30px;
+  padding-inline-end: 22px;
+  color: var(--inspector-link);
+  cursor: pointer;
+  text-decoration: none;
+}
+.backlinks :is(button.is-link, .figure-source-link)::after {
+  content: '';
+  position: absolute;
+  inset: 11px 8px auto auto;
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.backlinks :is(.is-link, .figure-source-link):hover { background: var(--accent-bg); }
+.backlinks :is(button, a, input):focus-visible {
+  outline: 2px solid var(--inspector-link);
+  outline-offset: -2px;
+}
+.backlinks .cite-title { display: block; font-weight: 550; }
+.backlinks :is(.source-span, .source-from, .figure-source-link small) {
+  display: block;
+  margin: 2px 0 0;
+  color: var(--inspector-secondary);
+  font-size: 12px;
+}
+.backlinks .source-quote {
+  display: block;
+  margin: 5px 0 2px;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.backlinks .figure-sources { padding-inline: 0; }
+.backlinks .figure-sources:first-child { padding-top: 0; }
+.backlinks .figure-sources input {
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  background: var(--bg);
+  font: inherit;
+}
+
+/* Source excerpts also appear below a staged note in the book reader. */
+.staged-note-sources .outbound-item {
   padding: 4px 6px;
   border-radius: 4px;
   font-size: 13px;
-  color: var(--text);
 }
-/* A value that resolves to a note is navigable; a literal value is not. */
-.outbound-item.is-link {
-  color: var(--accent);
-  cursor: pointer;
-}
-.outbound-item.is-link:hover {
-  background: var(--accent-bg);
-}
-/* Distilled-note provenance: where the quote is ("Page 42"), muted. */
-.source-span {
+.staged-note-sources .is-link { color: var(--accent); cursor: pointer; }
+.staged-note-sources .is-link:hover { background: var(--accent-bg); }
+.staged-note-sources :is(.source-span, .source-from, .source-quote) {
   color: var(--muted);
   font-size: 11px;
 }
-/* The quote itself, under the citation it belongs to. */
-.source-quote {
-  color: var(--muted);
-  font-size: 11px;
-  font-style: italic;
-  margin-top: 2px;
-}
-/* Which twin a citation came from, when two notes are one idea. */
-.source-from {
-  color: var(--muted);
-  font-size: 11px;
-}
-/* What a note's `same_as` twin says — read from its file, never copied into it. */
-.same-as-twin + .same-as-twin {
-  margin-top: 10px;
-}
-.same-as-summary {
-  color: var(--muted);
-  font-size: 12px;
-  margin: 2px 6px 0;
-}
-.same-as-quote {
-  margin-left: 6px;
-}
-/* Where a distilled document came from, and the button that opens it. */
-.source-document-path {
-  word-break: break-all;
-}
-.source-open-original {
-  margin-top: 4px;
-}
+.staged-note-sources .source-quote { margin-top: 2px; font-style: italic; }
 
 /* --- Editor pane --------------------------------------------------------- */
 

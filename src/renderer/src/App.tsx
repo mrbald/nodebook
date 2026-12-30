@@ -2078,6 +2078,7 @@ export default function App() {
 
       {showRightPanel && (
         <BacklinksPanel
+          key={active.path}
           active={active}
           files={files}
           onOpen={openFile}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MarkdownFile } from '@shared/types'
 import { buildFileTree, type TreeNode } from './fileTreeModel'
 
@@ -28,6 +28,12 @@ interface FolderNodeProps {
 
 function FolderNode({ node, active, dirty, onOpen, depth, onContextMenu }: FolderNodeProps) {
   const [open, setOpen] = useState(true)
+  const activePath = active?.path
+  const activeRel = active?.rel
+
+  useEffect(() => {
+    if (activePath && activeRel?.startsWith(`${node.path}/`)) setOpen(true)
+  }, [activePath, activeRel, node.path])
 
   return (
     <li>
@@ -74,6 +80,20 @@ interface TreeItemProps {
 }
 
 function TreeItem({ node, active, dirty, onOpen, depth, onContextMenu }: TreeItemProps) {
+  const row = useRef<HTMLDivElement>(null)
+  const isActive = node.type === 'file' && active?.path === node.file.path
+  useLayoutEffect(() => {
+    const current = row.current
+    const tree = current?.closest('.file-tree')
+    if (!isActive || !current || !tree) return
+    const reveal = (): void => current.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    reveal()
+    // Sidebar controls can grow after the note opens and reduce the available tree height.
+    const resize = new ResizeObserver(reveal)
+    resize.observe(tree)
+    return () => resize.disconnect()
+  }, [isActive])
+
   if (node.type === 'folder') {
     return (
       <FolderNode
@@ -87,10 +107,10 @@ function TreeItem({ node, active, dirty, onOpen, depth, onContextMenu }: TreeIte
     )
   }
 
-  const isActive = active?.path === node.file.path
   return (
     <li>
       <div
+        ref={row}
         className={`tree-file${isActive ? ' active' : ''}`}
         role="button"
         tabIndex={0}
