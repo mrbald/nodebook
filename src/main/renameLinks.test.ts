@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { plainNames, renamePlanner } from './renameLinks'
+import { renamePlanner } from './renameLinks'
 
 /** Rename `from` to `to` in a vault of `paths`, and rewrite one note's text. */
 function rename(
@@ -67,6 +67,14 @@ describe('renamePlanner', () => {
       .toBe('# Plan\n\n- [[New]]\n  - [[Other]]\n\n## Edges\n\n- [[New]] supports:: [[Other]]\n')
   })
 
+  it('updates every link the map view shows, even where Markdown sees code', () => {
+    const map = (name: string): string =>
+      `# Plan\n\n- [[${name}]] and [[${name}|x]]\n\n## Edges\n\n    - [[${name}]] uses [[Thing]]\n\t* [[Thing]] needs [[${name}]]\r\n`
+    expect(rename(OLD, 'Plan.map.md', map('Old'), ['Thing.md'])).toMatchObject({ text: map('New'), links: 4 })
+    // The same text in an ordinary note is code.
+    expect(rename(OLD, 'Plan.md', map('Old'), ['Thing.md']).links).toBe(2)
+  })
+
   it('reports where a renamed note that links to itself now is', () => {
     expect(rename(OLD, 'Old.md', '[[Old]]')).toMatchObject({ path: 'New.md', text: '[[New]]' })
   })
@@ -85,8 +93,7 @@ describe('renamePlanner', () => {
       })
       expect(planner.edit(abs('A.md'), '[[work/a/X]] [[a/X]] [[X]] [[work/Y]]').edit?.after)
         .toBe('[[job/a/X]] [[a/X]] [[X]] [[job/Y]]')
-      expect(planner.affects('a/X', abs('A.md'))).toBe(false)
-      expect(planner.affects('work/Y', abs('A.md'))).toBe(true)
+      expect(planner.edit(abs('A.md'), '[[a/X]] [[X]]').edit).toBeNull()
     })
 
     it('decides by the linking note when two notes share a name', () => {
@@ -146,7 +153,11 @@ describe('renamePlanner', () => {
     it('follows plain names in a theme list', () => {
       const theme = (name: string): string => `---\nkind: theme\n---\n# T\n\n- ${name}\n- Other\n`
       expect(rename(OLD, 'T.md', theme('Old'), ['Other.md']).text).toBe(theme('New'))
-      expect(plainNames(theme('Old'))).toEqual(['Old', 'Other'])
+    })
+
+    it('leaves a code block in a theme alone', () => {
+      const theme = (name: string): string => `---\nkind: theme\n---\n# T\n\n- ${name}\n\n\`\`\`\n- Old\n\`\`\`\n`
+      expect(rename(OLD, 'T.md', theme('Old'))).toMatchObject({ text: theme('New'), links: 1 })
     })
 
     it('never edits a converted document', () => {
@@ -165,6 +176,18 @@ describe('renamePlanner', () => {
 
     it('leaves a link that reaches the renamed note through its alias', () => {
       expect(renamed(ada, '/vault/Lovelace.md')).toBe('[[Countess]] [[Countess|her]] [[Lovelace]] [[Other]]')
+    })
+
+    it('names the note when it becomes a map, which has no aliases', () => {
+      const planner = (from: string, to: string) => renamePlanner({
+        paths: [from, '/vault/L.md', '/vault/Z.md'],
+        moves: new Map([[from, to]]),
+        root: '/vault',
+        aliases: [{ alias: 'Index', path: from }, { alias: 'Index', path: '/vault/Z.md' }]
+      }).edit('/vault/L.md', '[[Index]]').edit?.after
+      expect(planner('/vault/A.md', '/vault/A.map.md')).toBe('[[A.map]]')
+      // A map that becomes a note gets its aliases back, and must not take the link.
+      expect(planner('/vault/A.map.md', '/vault/A.md')).toBe('[[Z]]')
     })
 
     it('names the note when the rename takes its alias', () => {

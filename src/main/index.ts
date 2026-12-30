@@ -24,14 +24,15 @@ import {
 } from 'fs'
 import { randomUUID } from 'crypto'
 import { setImmediate as yieldToLoop } from 'timers/promises'
-import { withinRoot, ignoredInVault } from './paths'
+import { withinRoot, ignoredInVault, validName } from './paths'
 import chokidar, { type FSWatcher } from 'chokidar'
 import type { MenuState, RenamePlan, RenameResult, SaveFileResult, VaultListing } from '../shared/types'
 import { VaultIndex } from './indexer'
 import { overlayGraph, noteName } from './graph'
 import { noteGist } from '../shared/markdown/noteGist'
 import { MD_EXT, scanVault } from './vaultListing'
-import { linkText, plainNames, renamePlanner, type LinkEdit } from './renameLinks'
+import { linkText } from './renameLinks'
+import { createFolder, createNote, markdownUnder, moveUnlessTaken, notesAt, planLinks, type LinkPlan } from './vaultFiles'
 import { noteVector, sameAsCandidatesYielding, type NoteVec } from './distill/sameAs'
 import { chunkMarkdown, embedText } from './rag/chunk'
 import { DistillCommands } from './distill/commands'
@@ -186,14 +187,6 @@ function createWindow(): void {
 // Vault file discovery
 // ---------------------------------------------------------------------------
 
-/** Reject names that aren't a single safe path segment. */
-function validName(name: string): string | null {
-  const n = name.trim()
-  if (!n || n === '.' || n === '..') return null
-  if (/[/\\]/.test(n)) return null
-  return n
-}
-
 /** True only if p is the vault root or strictly inside it. Resolves `..`/`.`
  *  segments first — a raw prefix check passes `/vault/../../etc/passwd`. */
 function withinVault(p: string): boolean {
@@ -205,21 +198,6 @@ function withinVault(p: string): boolean {
 // renderer can't read/overwrite arbitrary files.
 function isAccessibleFile(p: string): boolean {
   return withinVault(p) || resolve(p) === settingsFilePath()
-}
-
-/** Absolute paths of every markdown file under `dir` (recursively, skip dotdirs). */
-async function markdownUnder(dir: string): Promise<string[]> {
-  const out: string[] = []
-  async function walk(d: string): Promise<void> {
-    for (const e of await fs.readdir(d, { withFileTypes: true })) {
-      if (e.name.startsWith('.')) continue
-      const full = join(d, e.name)
-      if (e.isDirectory()) await walk(full)
-      else if (e.isFile() && MD_EXT.test(e.name)) out.push(full)
-    }
-  }
-  await walk(dir)
-  return out
 }
 
 // ---------------------------------------------------------------------------
@@ -312,24 +290,11 @@ function queueDistillWrite<T>(root: string, write: () => T | Promise<T>): Promis
 }
 
 // ---------------------------------------------------------------------------
-// Renaming — `renameLinks.ts` decides what each link becomes. This side picks
-// the notes to read, and writes only over the exact bytes the plan was made
-// from.
+// Renaming — `renameLinks.ts` decides what each link becomes, `vaultFiles.ts`
+// reads the notes. This side writes only over the exact bytes the plan was made
+// from. Nothing is kept between the question and the answer: the rename plans
+// again, so it also covers notes that changed meanwhile.
 // ---------------------------------------------------------------------------
-
-interface LinkPlan {
-  id: string
-  owner: VaultIndex
-  oldPath: string
-  newPath: string
-  edits: LinkEdit[]
-  broken: number
-  /** Notes that may hold links but could not be read, by their new path. */
-  unread: string[]
-}
-
-/** The last rename the reader was asked about. */
-let linkPlan: LinkPlan | null = null
 
 /** Where a rename would land, or null for a bad name or one already taken. */
 async function renameDestination(oldPath: string, newName: string): Promise<string | null> {
@@ -341,37 +306,14 @@ async function renameDestination(oldPath: string, newName: string): Promise<stri
   return existsSync(newPath) ? null : newPath
 }
 
-/** The notes a path stands for: itself, or everything under a folder. */
-async function notesAt(path: string): Promise<string[]> {
-  return (await fs.stat(path)).isDirectory() ? markdownUnder(path) : [path]
-}
-
-async function planLinks(owner: VaultIndex, root: string, oldPath: string, newPath: string): Promise<LinkPlan> {
-  const moves = new Map((await notesAt(oldPath)).map((path) => [path, newPath + path.slice(oldPath.length)]))
-  const paths = (await scanVault(root)).files.map((file) => file.path)
-  const planner = renamePlanner({ paths, moves, root, aliases: owner.noteAliases() })
-  const plan: LinkPlan = { id: randomUUID(), owner, oldPath, newPath, edits: [], broken: 0, unread: [] }
-  let seen = 0
-  for (const path of paths) {
-    if (++seen % 100 === 0) await yieldToLoop()
-    if (index !== owner) return plan
-    // The index knows each note's links, so only notes that need it are read.
-    const affected = (target: string): boolean => planner.affects(target, path)
-    if (!owner.outbound(path).some(({ object }) => affected(object)) &&
-        !plainNames(owner.indexedNoteText(path) ?? '').some(affected)) continue
-    let content: string
-    try {
-      content = await fs.readFile(path, 'utf8')
-    } catch (err) {
-      console.error('[rename] Could not read', path, err)
-      plan.unread.push(moves.get(path) ?? path)
-      continue
-    }
-    const { edit, broken } = planner.edit(path, content)
-    if (edit) plan.edits.push(edit)
-    plan.broken += broken
+/** Update the index for a file that already changed. The file is what matters
+ *  and the index can be rebuilt, so a failure here is only logged. */
+async function tryIndex(update: () => void | Promise<void>): Promise<void> {
+  try {
+    await update()
+  } catch (err) {
+    console.error('[index] Could not update', err)
   }
-  return plan
 }
 
 /** Write a plan's edits. Returns the notes left alone, by path in the vault. */
@@ -383,7 +325,7 @@ async function updateLinks(plan: LinkPlan, root: string): Promise<string[]> {
     const expected = Buffer.from(edit.before)
     const unchanged = (): boolean => readFileSync(edit.path).equals(expected)
     try {
-      if (unchanged() && atomicWrite(edit.path, edit.after, unchanged)) await indexPath(edit.path)
+      if (unchanged() && atomicWrite(edit.path, edit.after, unchanged)) await tryIndex(() => indexPath(edit.path))
       else skipped.push(edit.path)
     } catch (err) {
       console.error('[rename] Could not update links in', edit.path, err)
@@ -403,7 +345,6 @@ async function closeVault(): Promise<void> {
   const previousWatcher = watcher
   index = null
   vaultRoot = null
-  linkPlan = null
   closeResearch()
   watcher = null
   for (const ctrl of askAbort.values()) ctrl.abort()
@@ -745,67 +686,47 @@ function registerIpc(): void {
   // Create a new note inside dirPath (must be under the open vault). Returns the
   // new absolute path, or null on a bad name / collision.
   ipcMain.handle('fs:createFile', async (_e, dirPath: string, name: string): Promise<string | null> => {
-    const n = validName(name)
-    if (!n || !withinVault(dirPath)) return null
-    const fileName = MD_EXT.test(n) ? n : `${n}.md`
-    const full = join(dirPath, fileName)
-    if (existsSync(full)) return null
-    await fs.mkdir(dirPath, { recursive: true })
-    const content = `# ${fileName.replace(MD_EXT, '')}\n\n`
-    atomicWrite(full, content)
-    index?.indexFile(full, content, 0)
-    return full
+    const note = vaultRoot && createNote(vaultRoot, dirPath, name)
+    if (!note) return null
+    await tryIndex(() => index?.indexFile(note.path, note.content, 0))
+    return note.path
   })
 
   // Create a new folder inside dirPath (must be under the open vault).
   ipcMain.handle('fs:createDir', async (_e, dirPath: string, name: string): Promise<string | null> => {
-    const n = validName(name)
-    if (!n || !withinVault(dirPath)) return null
-    const full = join(dirPath, n)
-    if (existsSync(full)) return null
-    await fs.mkdir(full, { recursive: false })
-    return full
+    return vaultRoot && createFolder(vaultRoot, dirPath, name)
   })
 
   // Count the links a rename would change, so the reader can decide first.
   ipcMain.handle('fs:planRename', async (_e, oldPath: string, newName: string): Promise<RenamePlan | null> => {
-    linkPlan = null
     const target = await renameDestination(oldPath, newName)
-    if (!target || !index || !vaultRoot) return null
-    const plan = await planLinks(index, vaultRoot, oldPath, target)
-    if (plan.owner !== index) return null
-    linkPlan = plan
+    if (!target || !vaultRoot) return null
+    const plan = await planLinks(vaultRoot, oldPath, target)
     return {
-      id: plan.id,
       links: plan.edits.reduce((sum, edit) => sum + edit.links, 0),
       notes: plan.edits.length,
       broken: plan.broken
     }
   })
 
-  // Rename a file or folder within its parent, then update the links the plan
-  // found. Once the rename lands this never throws: notes that could not be
+  // Rename a file or folder within its parent, then update links if asked. Once the rename lands this never throws: notes that could not be
   // updated are named in the result.
   ipcMain.handle(
     'fs:rename',
-    async (_e, oldPath: string, newName: string, planId: string | null): Promise<RenameResult | null> => {
+    async (_e, oldPath: string, newName: string, withLinks: boolean): Promise<RenameResult | null> => {
       const root = vaultRoot
       const owner = index
-      const plan = planId === null ? null : linkPlan
-      linkPlan = null
       if (!root || !owner) return null
       return queueDistillWrite(root, async () => {
         const newPath = await renameDestination(oldPath, newName)
-        if (index !== owner) throw new Error('The vault changed.')
         if (!newPath) return null
-        if (planId !== null && (plan?.id !== planId || plan.newPath !== newPath || plan.oldPath !== oldPath)) {
-          throw new Error('The links changed. Rename it again.')
-        }
         const before = await notesAt(oldPath)
-        await fs.rename(oldPath, newPath)
+        const plan = withLinks ? await planLinks(root, oldPath, newPath) : null
+        if (index !== owner) throw new Error('The vault changed.')
+        if (!moveUnlessTaken(oldPath, newPath)) return null
         for (const path of before) {
-          if (index === owner) owner.removeFile(path)
-          await indexPath(newPath + path.slice(oldPath.length))
+          await tryIndex(() => { if (index === owner) owner.removeFile(path) })
+          await tryIndex(() => indexPath(newPath + path.slice(oldPath.length)))
         }
         const skipped = plan ? await updateLinks(plan, root) : []
         notifyVaultChanged()

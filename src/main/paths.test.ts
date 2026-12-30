@@ -1,11 +1,37 @@
 import { describe, it, expect } from 'vitest'
-import { realpathSync } from 'fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'fs'
 import { join, parse } from 'path'
 import { tmpdir } from 'os'
-import { withinRoot, ignoredInVault } from './paths'
+import { withinRoot, ignoredInVault, reallyWithinRoot, validName } from './paths'
 
 const parent = realpathSync(tmpdir())
 const root = join(parent, 'vault')
+
+describe('validName', () => {
+  it('takes one path segment that the sidebar will show', () => {
+    expect(validName(' Ada Lovelace ')).toBe('Ada Lovelace')
+    for (const name of ['', '.', '..', 'a/b', 'a\\b', '.archive', ' .hidden']) expect(validName(name)).toBeNull()
+  })
+})
+
+describe('reallyWithinRoot', () => {
+  it('refuses a path that passes through a symbolic link', () => {
+    const work = realpathSync(mkdtempSync(join(parent, 'nodebook-paths-')))
+    const vault = join(work, 'vault')
+    try {
+      mkdirSync(join(vault, 'real'), { recursive: true })
+      mkdirSync(join(work, 'outside'))
+      symlinkSync(join(work, 'outside'), join(vault, 'people'))
+      symlinkSync(join(work, 'nowhere'), join(vault, 'dangling'))
+      for (const path of ['', 'real', 'new/deep']) expect(reallyWithinRoot(vault, join(vault, path))).toBe(true)
+      for (const path of ['people', 'people/new', 'dangling', '../outside']) {
+        expect(reallyWithinRoot(vault, join(vault, path))).toBe(false)
+      }
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+})
 
 describe('withinRoot', () => {
   it('accepts the root itself and files inside it', () => {

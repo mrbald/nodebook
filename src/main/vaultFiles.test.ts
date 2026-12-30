@@ -1,0 +1,85 @@
+import * as fs from 'fs'
+import { tmpdir } from 'os'
+import { dirname, join } from 'path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createFolder, createNote, moveUnlessTaken, planLinks } from './vaultFiles'
+
+const hook = vi.hoisted(() => ({ afterMkdir: null as (() => void) | null }))
+vi.mock('fs', async (original) => {
+  const real = await original<typeof import('fs')>()
+  return {
+    ...real,
+    mkdirSync: (...args: Parameters<typeof real.mkdirSync>) => {
+      const made = real.mkdirSync(...args)
+      hook.afterMkdir?.()
+      return made
+    }
+  }
+})
+
+let work: string
+let vault: string
+beforeEach(() => {
+  work = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'nodebook-vault-files-')))
+  vault = join(work, 'vault')
+  fs.mkdirSync(vault)
+})
+afterEach(() => {
+  hook.afterMkdir = null
+  fs.rmSync(work, { recursive: true, force: true })
+})
+
+const at = (path: string): string => join(vault, path)
+const read = (path: string): string => fs.readFileSync(at(path), 'utf8')
+function write(path: string, content: string): void {
+  fs.mkdirSync(dirname(at(path)), { recursive: true })
+  fs.writeFileSync(at(path), content)
+}
+
+describe('creating', () => {
+  it('makes the note and its folders', () => {
+    expect(createNote(vault, at('people'), 'Ada')).toEqual({ path: at('people/Ada.md'), content: '# Ada\n\n' })
+    expect(read('people/Ada.md')).toBe('# Ada\n\n')
+    expect(createFolder(vault, vault, 'people')).toBeNull()
+  })
+
+  it('never replaces a note that appears meanwhile', () => {
+    hook.afterMkdir = () => fs.writeFileSync(at('people/Ada.md'), 'theirs')
+    expect(createNote(vault, at('people'), 'Ada')).toBeNull()
+    expect(read('people/Ada.md')).toBe('theirs')
+  })
+
+  it('makes nothing behind a symbolic link', () => {
+    const outside = join(work, 'outside')
+    fs.mkdirSync(outside)
+    fs.symlinkSync(outside, at('people'))
+    expect(createNote(vault, at('people'), 'Ada')).toBeNull()
+    expect(createNote(vault, at('people/deep'), 'Ada')).toBeNull()
+    expect(createFolder(vault, at('people'), 'deep')).toBeNull()
+    expect(fs.readdirSync(outside)).toEqual([])
+  })
+})
+
+it('moves a note only to a free name', () => {
+  write('Old.md', 'old')
+  write('New.md', 'theirs')
+  expect(moveUnlessTaken(at('Old.md'), at('New.md'))).toBe(false)
+  expect([read('Old.md'), read('New.md')]).toEqual(['old', 'theirs'])
+  expect(moveUnlessTaken(at('Old.md'), at('Free.md'))).toBe(true)
+  expect(read('Free.md')).toBe('old')
+})
+
+describe('planning a rename', () => {
+  it('uses the text and aliases on disk now', async () => {
+    write('a/Old.md', '')
+    write('b/Old.md', '')
+    write('Ada.md', '---\naliases: [New]\n---\n')
+    write('a/Links.md', '[[Old]]')
+    write('Alias.md', '[[New]]')
+    const plan = await planLinks(vault, at('a/Old.md'), at('a/New.md'))
+    expect(plan.edits.map(({ path, after }) => [path, after])).toEqual([
+      [at('a/Links.md'), '[[New]]'],
+      [at('Alias.md'), '[[Ada]]']
+    ])
+  })
+})

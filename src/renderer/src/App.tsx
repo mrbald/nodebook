@@ -62,6 +62,10 @@ import HELP_DOC from './help.md?raw'
 type ThemeMode = 'system' | 'dark' | 'light'
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`
 
+/** What a rejected main-process call said, without Electron's prefix. */
+const ipcMessage = (err: unknown): string => err instanceof Error
+  ? err.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : String(err)
+
 const MODE_OPTIONS = [
   { value: 'code', label: 'Code' },
   { value: 'live', label: 'Live preview' },
@@ -393,16 +397,21 @@ export default function App() {
     })
   }, [])
 
-  // A question asked during a navigation, while the editor is paused.
+  // A question asked during a navigation, while the editor is paused, or by
+  // autosave at any time. Only one shows, so a new one cancels the one before.
+  const cancelQuestion = useRef<(() => void) | null>(null)
   const askToSave = useCallback(
     (message: string, saveLabel: string, discardLabel?: string) =>
       new Promise<'save' | 'discard' | 'cancel'>((resolve) => {
+        cancelQuestion.current?.()
+        cancelQuestion.current = () => resolve('cancel')
         setSavePrompt({
           seq: ++promptSeq.current,
           message,
           saveLabel,
           discardLabel,
           resolve: (decision) => {
+            cancelQuestion.current = null
             setSavePrompt(null)
             resolve(decision)
           }
@@ -1175,12 +1184,18 @@ export default function App() {
     const oldPath = pathOf(target)
     const label = labelOf(target)
     let renamed = false
+    const notRenamed = async (problem?: string): Promise<null> => {
+      if (problem) setError(problem)
+      // The file watcher is ignored during a rename, so catch up with the disk.
+      if (activeRef.current && !noteHasChanges()) await refreshNote(activeRef.current).catch(() => {})
+      return null
+    }
     setError(null)
     try {
       const plan = await window.nodebook.planRename(oldPath, name)
       if (!plan) {
-        if (name.trim() !== label) setError(`Couldn't rename “${label}” to “${name}”. The name may be taken or not allowed.`)
-        return null
+        return notRenamed(name.trim() === label ? undefined
+          : `Couldn't rename “${label}” to “${name}”. The name may be taken or not allowed.`)
       }
       const broken = plan.broken === 0 ? '' :
         `${count(plan.broken, 'link')} can't point to the new name and will stop working.`
@@ -1192,15 +1207,10 @@ export default function App() {
       } else if (broken) {
         decision = await askToSave(`Rename “${label}”? ${broken}`, 'Rename')
       }
-      if (decision === 'cancel') {
-        // The file watcher is ignored while a question is open.
-        if (activeRef.current && !noteHasChanges()) await refreshNote(activeRef.current).catch(() => {})
-        return null
-      }
-      const result = await window.nodebook.rename(oldPath, name, decision === 'save' ? plan.id : null)
+      if (decision === 'cancel') return notRenamed()
+      const result = await window.nodebook.rename(oldPath, name, decision === 'save')
       if (!result) {
-        setError(`Couldn't rename “${label}”. The name may be taken or the file may be gone.`)
-        return null
+        return notRenamed(`Couldn't rename “${label}”. The name may be taken or the file may be gone.`)
       }
       renamed = true
       const listed = await relist()
@@ -1233,8 +1243,7 @@ export default function App() {
         setError(`Renamed “${label}”, but couldn't reopen the note: ${String(err)}`)
         return true
       }
-      setError(`Couldn't rename “${label}”: ${String(err)}`)
-      return null
+      return notRenamed(`Couldn't rename “${label}”: ${ipcMessage(err)}`)
     }
   }
 
@@ -1472,7 +1481,7 @@ export default function App() {
       setImportDocument(doc)
     } catch (err) {
       if (currentVault.current === owner && !switchingVault.current) {
-        setError(`Couldn’t prepare the ${kind}: ${err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : String(err)}`)
+        setError(`Couldn’t prepare the ${kind}: ${ipcMessage(err)}`)
       }
     } finally {
       pickingImport.current = false
