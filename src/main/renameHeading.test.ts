@@ -149,14 +149,21 @@ describe('headingPlanner', () => {
   })
 
   it('stays quick with 8,000 headings and a link to each', () => {
-    const names = Array.from({ length: 8000 }, (_, i) => `Part ${i}`)
-    const start = performance.now()
-    const { after, links: changed } = links(
-      names.map((name) => `# ${name}\n`).join('\n'), 7999, 'Last', names.map((name) => `[[Plan#${name}]]\n`).join('\n'))
-    expect(changed).toBe(1)
-    expect(after).toContain('[[Plan#Last]]')
-    expect(performance.now() - start).toBeLessThan(1500)
-  })
+    const time = (count: number): number => {
+      const names = Array.from({ length: count }, (_, i) => `Part ${i}`)
+      const start = performance.now()
+      const { after, links: changed } = links(
+        names.map((name) => `# ${name}\n`).join('\n'), count - 1, 'Last', names.map((name) => `[[Plan#${name}]]\n`).join('\n'))
+      const taken = performance.now() - start
+      expect(changed).toBe(1)
+      expect(after).toContain('[[Plan#Last]]')
+      return taken
+    }
+    const best = (count: number): number => Math.min(time(count), time(count), time(count))
+    // Four times the headings take about four times as long, on any machine.
+    // Comparing every heading with every link takes sixteen times as long.
+    expect(best(8000)).toBeLessThan(best(2000) * 10)
+  }, 60_000)
 
   it('leaves converted documents and distilled quotes alone', () => {
     for (const text of ['---\nkind: document\n---\n[[Plan#Old words]]', '---\nkind: concept\n---\n> [[Plan#Old words]]']) {
