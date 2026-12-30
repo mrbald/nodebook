@@ -22,6 +22,8 @@ import { SavePicture } from './SavePicture'
 import { drawNoteMap } from './noteMapPicture'
 import { colorReader, mapColors } from './pictureDom'
 import type { Picture } from './picture'
+import { KeepMap } from './KeepMap'
+import { RELATED, relLabel, SAME_NAME, type KeptMap } from '../noteMap'
 import { StatusSelect } from '../StatusSelect'
 import { pageRank, community } from './structure'
 import './edgeNavigation.css'
@@ -30,9 +32,6 @@ const W = 800
 const H = 600
 const NO_EXPANSIONS: ReadonlySet<string> = new Set()
 const NO_RELATED: TalkNeighbor[] = []
-const RELATED = '~related'
-/** Synthetic overlay relation joining two notes that share a name (main/graph.ts). */
-const SAME_NAME = 'same_name'
 const PALETTE = ['#bb9af7', '#7ec699', '#e0a050', '#e06c75', '#56b6c2', '#d19a66']
 const COMMUNITY = ['#7aa2f7', '#bb9af7', '#7ec699', '#e0a050', '#e06c75', '#56b6c2', '#d19a66', '#9ece6a']
 const FOLDER = ['#7aa2f7', '#e0a050', '#7ec699', '#bb9af7', '#e06c75', '#56b6c2', '#d19a66', '#9ece6a']
@@ -125,8 +124,6 @@ function mergeGraphs(main: GraphData, extras: GraphData[]): GraphData {
 }
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v))
-const relLabel = (rel: string): string =>
-  rel === RELATED ? '✨ related' : rel === SAME_NAME ? 'same name' : rel
 
 type Gesture =
   | { kind: 'pan'; ox: number; oy: number; sx: number; sy: number; edgeKeys: string[] }
@@ -189,7 +186,10 @@ export function GraphView({
   active = true,
   themeMembers = false,
   collectionScope = false,
-  readOnly = false
+  readOnly = false,
+  initial,
+  onKeep,
+  onUpdateKept
 }: {
   focusPath: string | null
   focusName: string
@@ -234,9 +234,15 @@ export function GraphView({
   /** A collection without local/global switching or a depth limit. */
   collectionScope?: boolean
   readOnly?: boolean
+  /** A map that was kept in a note, to open as it was. Read once, at mount. */
+  initial?: KeptMap
+  /** Put this map into a note. Absent where a map cannot be opened again. */
+  onKeep?: (map: KeptMap) => void
+  /** Write this map back into the note it was opened from. Says what it did, or throws. */
+  onUpdateKept?: (map: KeptMap) => Promise<string>
 }): React.JSX.Element {
   const [semEdges, setSemEdges] = useState<{ source: string; target: string }[]>([])
-  const [depth, setDepth] = useState(1)
+  const [depth, setDepth] = useState(initial?.depth ?? 1)
   const [global, setGlobal] = useState(initialGlobal)
   const canSwitchScope = !!focusPath && !runId && !themeMembers && !collectionScope
   const isLocal = canSwitchScope && !global
@@ -251,10 +257,10 @@ export function GraphView({
       themesButton.current?.focus()
     }
   }, [mapActive])
-  const [cap, setCap] = useState(200) // global-view node cap; "show more" raises it
-  const [showRelated, setShowRelated] = useState(true)
+  const [cap, setCap] = useState(initial?.cap ?? 200) // global-view node cap; "show more" raises it
+  const [showRelated, setShowRelated] = useState(initial?.showRelated ?? true)
   // Session-only; the default depends on the view (see defaultShowSources).
-  const [showSources, setShowSources] = useState(defaultShowSources)
+  const [showSources, setShowSources] = useState(initial?.showSources ?? defaultShowSources)
   const mapScope = useMemo(() => ({ focusPath, global, depth, vaultRoot, runId, loadGraph }),
     [focusPath, global, depth, vaultRoot, runId, loadGraph])
   const sliceRequest = useMemo(() => ({ scope: mapScope, showSources }), [mapScope, showSources])
@@ -266,7 +272,8 @@ export function GraphView({
   const hasSources = slice?.request.scope === mapScope && slice.graph?.hasSources
   const loadPending = pendingRequest === sliceRequest
   const loadFailed = !!currentSlice && !currentSlice.graph && !loadPending
-  const [expansions, setExpansions] = useState<{ scope: typeof mapScope; paths: Set<string> } | null>(null)
+  const [expansions, setExpansions] = useState<{ scope: typeof mapScope; paths: ReadonlySet<string> } | null>(
+    initial ? { scope: mapScope, paths: initial.expanded } : null)
   const expanded = expansions?.scope === mapScope ? expansions.paths : NO_EXPANSIONS
   const relatedRequest = useMemo(() => talkReady && showRelated && isLocal && focusPath
     ? { focusPath, vaultRoot } : null, [talkReady, showRelated, isLocal, focusPath, vaultRoot])
@@ -275,11 +282,11 @@ export function GraphView({
   const [colorMode, setColorMode] = useState<ColorMode>(showOriginOption ? 'origin' : 'links')
   if (colorMode === 'meaning' && !talkReady) setColorMode('links')
   const [layoutMode, setLayoutMode] = useState(layoutPreference)
-  const [hiddenRels, setHiddenRels] = useState<Set<string>>(new Set())
-  const [hiddenNodes, setHiddenNodes] = useState<Set<string>>(new Set())
-  const [hiddenFolders, setHiddenFolders] = useState<Set<string>>(new Set())
-  const [dragged, setDragged] = useState<Map<string, Point>>(new Map())
-  const [pinned, setPinned] = useState<Map<string, Point>>(new Map())
+  const [hiddenRels, setHiddenRels] = useState<Set<string>>(() => new Set(initial?.hiddenRels))
+  const [hiddenNodes, setHiddenNodes] = useState<Set<string>>(() => new Set(initial?.hiddenNodes))
+  const [hiddenFolders, setHiddenFolders] = useState<Set<string>>(() => new Set(initial?.hiddenFolders))
+  const [dragged, setDragged] = useState<Map<string, Point>>(() => new Map(initial?.dragged))
+  const [pinned, setPinned] = useState<Map<string, Point>>(() => new Map(initial?.pinned))
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [keyboardId, setKeyboardId] = useState<string | null>(null)
   const [focusedId, setFocusedId] = useState<string | null>(null)
@@ -345,23 +352,27 @@ export function GraphView({
     }
   }, [sliceRequest, cap, expanded, reloadKey])
 
-  // Leaving/entering the global view resets the cap to its default.
-  useEffect(() => setCap(200), [global, focusPath])
-
   useEffect(() => {
     if (!relatedRequest) return
     let alive = true
     void window.nodebook.talkNeighbors(relatedRequest.focusPath, 5).then((neighbors) => {
       if (alive) setRelatedResult({ request: relatedRequest, neighbors })
     }, () => {
-      if (alive) setRelatedResult(null)
+      if (alive) setRelatedResult({ request: relatedRequest, neighbors: NO_RELATED })
     })
     return () => {
       alive = false
     }
   }, [relatedRequest, reloadKey])
 
+  const shownScope = useRef(mapScope)
   useEffect(() => {
+    // Not on opening, when the arrangement can come from a kept map.
+    if (shownScope.current === mapScope) return
+    const { global: wasGlobal, focusPath: wasFocus } = shownScope.current
+    shownScope.current = mapScope
+    // Leaving/entering the global view resets the cap to its default.
+    if (wasGlobal !== global || wasFocus !== focusPath) setCap(200)
     setCamera(OVERVIEW)
     setHiddenNodes(new Set())
     setDragged(new Map())
@@ -370,7 +381,7 @@ export function GraphView({
     setReturnView(null)
     gesture.current = null
     lastClick.current = { id: '', t: 0 }
-  }, [mapScope])
+  }, [mapScope, global, focusPath])
 
   // Selecting a different node closes any open relation-typing input.
   useEffect(() => {
@@ -429,10 +440,15 @@ export function GraphView({
   )
   const routed = useMemo(() => routing && spaceRoutedLayers(routing, labels, canvasSize), [routing, labels, canvasSize])
   const isForce = layoutMode === 'force'
+  // A kept map is opening until its first layout is there, with the related
+  // notes that arrive after the rest.
+  const [opening, setOpening] = useState(!!initial)
   const force = useForceLayout(
     isForce ? visible : null,
-    JSON.stringify([global, focusPath, forceReset]), W, H, dragged, pinned, mapActive
+    JSON.stringify([global, focusPath, forceReset]), W, H, dragged, pinned, mapActive, opening
   )
+  const relatedPending = !!relatedRequest && relatedResult?.request !== relatedRequest
+  if (opening && base && !relatedPending && !force.arranging) setOpening(false)
 
   const naturalLayout = useMemo(() => {
     if (!visible) return null
@@ -1093,6 +1109,19 @@ export function GraphView({
     })
   }
 
+  /** This map as a note can keep it: what a reader set, not what a layout did. */
+  const kept = (): KeptMap => {
+    // A pin stays while the reader goes to other maps, so leave out those of notes not here.
+    const here = (id: string): boolean => !!data?.nodes.some((node) => node.id === id) ||
+      !!initial?.dragged.has(id) || !!initial?.pinned.has(id)
+    const ofMap = (points: Map<string, Point>): Map<string, Point> => new Map([...points].filter(([id]) => here(id)))
+    return {
+      focus: global ? null : focusPath,
+      depth, layout: layoutMode, showSources, showRelated, cap, expanded, hiddenRels, hiddenNodes, hiddenFolders,
+      dragged: ofMap(dragged), pinned: ofMap(pinned)
+    }
+  }
+
   const footer = (
     <span className="graph-toolbar-right">
       {statusSlot}
@@ -1113,6 +1142,8 @@ export function GraphView({
           <span className="graph-scope-actions">
             {onSuggestOutline && <button className="graph-ctl suggest-outline" type="button"
               onClick={() => onSuggestOutline(global ? undefined : focusPath ?? undefined)}>Suggest an outline…</button>}
+            {onKeep && <KeepMap disabled={!data} onKeep={() => onKeep(kept())}
+              onUpdate={onUpdateKept && (() => onUpdateKept(kept()))} />}
             <SavePicture name={`${mapName} map`} draw={drawMap} disabled={!hasCanvas} />
           </span>
         </div>

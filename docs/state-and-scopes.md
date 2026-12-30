@@ -24,7 +24,7 @@ The database boundary controls visibility. An earlier design proposed a `scope` 
 
 ## What records a decision?
 
-Writing `same_as:: [[Existing note]]` in a note records a confirmed identity. A typed relation records a link's meaning. Editing and saving either field changes the graph after indexing. The `revisited` and `revisit` dates in a note's header record when to show it again. Read-time grouping, ranking and layout can be computed again.
+Writing `same_as:: [[Existing note]]` in a note records a confirmed identity. A typed relation records a link's meaning. Editing and saving either field changes the graph after indexing. The `revisited` and `revisit` dates in a note's header record when to show it again. A `map` block in a note records a map as you arranged it, with the notes you moved or hid. Read-time grouping, ranking and layout can be computed again.
 
 A `.map.md` outline you write is also part of the vault. Focus, hidden notes and pins in an open graph are temporary. The layout choice is an app preference. A future named graph view would need separate storage so that regenerating it could never overwrite a person's outline. [Map controls and files](mindmap-mode.md)
 

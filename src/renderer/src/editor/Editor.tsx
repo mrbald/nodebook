@@ -13,6 +13,7 @@ import { useCodeMirror } from './useCodeMirror'
 import { findInReading } from './findInReading'
 import { livePreview } from './livePreview'
 import { noteLists } from './noteLists'
+import { noteMaps, refreshMaps, type OpenMap } from './noteMaps'
 import { followLink, sourceLinks } from './sourceLinks'
 import { codeBlockFont } from './codeBlocks'
 import { noteOutline, type Outline } from './headings'
@@ -44,6 +45,11 @@ interface Props {
   onOpenUrl?: (url: string) => void
   /** Called with a note's path when its link in a list of notes is clicked. */
   onOpenNote?: (path: string) => void
+  /** Called to open a map kept in the note. */
+  onOpenMap?: OpenMap
+  /** The id of the note a link names, or `ghost:…` for none. A new function
+   *  means the vault changed, so the cards of kept maps are drawn again. */
+  resolveLink?: (target: string) => string
   /** True if a wikilink target resolves to a real note (else it's a "ghost"). */
   linkExists?: (target: string) => boolean
   /** Editor color theme name (e.g. "dark"); switches live. */
@@ -68,6 +74,8 @@ export function Editor({
   onOpenLink,
   onOpenUrl,
   onOpenNote,
+  onOpenMap,
+  resolveLink,
   linkExists,
   theme,
   mode,
@@ -94,6 +102,11 @@ export function Editor({
 
   const onOpenNoteRef = useRef(onOpenNote)
   onOpenNoteRef.current = onOpenNote
+
+  const onOpenMapRef = useRef(onOpenMap)
+  onOpenMapRef.current = onOpenMap
+  const resolveLinkRef = useRef(resolveLink)
+  resolveLinkRef.current = resolveLink
 
   const linkExistsRef = useRef(linkExists)
   linkExistsRef.current = linkExists
@@ -135,9 +148,14 @@ export function Editor({
   // The mode extension is reconfigured in place (no remount) when `mode` flips.
   // Refs keep the click handlers stable, so this only rebuilds on a real change.
   const modeExtension = useMemo<Extension>(() => {
-    // Help belongs to no vault, so a list there stays an example.
+    // Help belongs to no vault, so a list or a map there stays an example.
     const preview = (reveal: boolean): Extension => [
       notePath ? noteLists({ path: notePath, live: reveal, openNote: (path) => onOpenNoteRef.current?.(path) }) : [],
+      notePath ? noteMaps({
+        live: reveal,
+        open: (source, text) => onOpenMapRef.current?.(source, text),
+        resolve: (target) => resolveLinkRef.current?.(target) ?? target
+      }) : [],
       livePreview(
         (target) => onOpenLinkRef.current?.(target),
         (url) => onOpenUrlRef.current?.(url),
@@ -170,6 +188,8 @@ export function Editor({
     mode: modeExtension,
     onDocChange: (doc) => onChangeRef.current(doc)
   })
+
+  useEffect(() => viewRef.current?.dispatch({ effects: refreshMaps.of(null) }), [resolveLink, viewRef])
 
   // Jump to a cited span: select + centre it once (a Sources-panel click). Runs
   // after the view mounts because this effect is registered after useCodeMirror's.

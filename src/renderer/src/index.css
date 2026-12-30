@@ -924,6 +924,54 @@ body {
 .cm-mode-live .cm-note-list {
   cursor: text;
 }
+.cm-note-map {
+  --list-hang: calc(var(--list-indent, 0) * var(--editor-font-size, 15px));
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: min(320px, 100%);
+  max-width: min(560px, calc(100% - var(--list-hang)));
+  margin-left: var(--list-hang);
+  padding: 6px 0;
+  white-space: normal;
+}
+.cm-note-map > div {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev);
+  overflow-wrap: anywhere;
+}
+.cm-note-map p {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 0.9em;
+  line-height: 1.5;
+}
+.cm-note-map .note-map-title {
+  color: var(--text);
+  font-size: 1em;
+  font-weight: 600;
+}
+.cm-note-map .note-map-message {
+  color: var(--text);
+}
+.cm-mode-live .cm-note-map {
+  cursor: text;
+}
+.note-map-open {
+  margin-top: 2px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+.note-map-open:hover {
+  border-color: var(--accent);
+}
 .cm-table a.cm-md-link {
   text-decoration: underline dotted;
 }

@@ -15,7 +15,9 @@ The whole-vault map starts with a limited set ranked by the number of connection
 
 | Action | What happens |
 | --- | --- |
-| Drag, pin or hide a note, or hide a link type | Changes the open map. **Clear placements** resets dragged positions and pins. |
+| Drag, pin or hide a note, or hide a link type | Changes the open map. Closing the map loses the change, unless you keep the map. **Clear placements** resets dragged positions and pins. |
+| Choose **Keep this map** | Puts the map into a note as a card with an **Open map** button. The card goes into the open note at the cursor. If no note is open for editing, Nodebook asks for the name of a new one. |
+| Choose **Update kept map**, on a map opened from a card | Writes the map as it is now back into that card. The rest of the note stays as it was. |
 | Choose a layout | Nodebook remembers the choice across note maps and restarts. **Force** is the initial layout. **Routed (ELK)** shows directed connections in layers. The standalone theme overview has its own arrangement. |
 | Choose **+ name** on an outgoing plain link in an editable vault note | Writes a typed field such as `cites:: [[Field notes]]` into the source note. Reindexing updates the map. Staged notes are read-only. |
 | Choose **Suggest an outline…** | Shows linked notes as a tree. The notes you tick go into a new `.map.md` file, or into the outline you have open. Nothing you wrote in it changes. |
@@ -24,7 +26,45 @@ The whole-vault map starts with a limited set ranked by the number of connection
 
 An SVG file stays sharp at any size, and its titles stay text. A PNG file is drawn at twice the size of the map. A very large map gets a smaller PNG, and Nodebook tells you when that happens. The picture uses the theme you have on, keeps hidden notes out, and leaves out some titles where they would cover each other. Its description says how many. In an SVG opened in a browser, point to a dot to read its title. A large **Routed (ELK)** map is drawn as dots, unless you have zoomed in far enough to see its cards. [How a map becomes a picture](../src/renderer/src/graph/noteMapPicture.ts)
 
-A picture is a copy to share. It does not open as a map again, and there is no **Save view** command for capturing filters, placements and focus. To keep a particular reading order, start from a suggested outline, or write one in a note and rename it to end in `.map.md`, for example `Fieldwork.map.md`. Choose **View → Code** below it to edit it.
+A picture is a copy to share. It does not open as a map again. To come back to a map, use **Keep this map**.
+
+## Open a kept map again
+
+A kept map is a `map` code block. Nodebook writes it for you, and you can edit it by hand. Each line is optional and says one thing that differs from a plain map.
+
+````markdown
+```map
+note: [[Ada Lovelace]]
+depth: 2
+layout: radial
+hide links: cites, links_to
+hide notes: [[Charles Babbage]]
+hide folders: Archive
+place: [[Grace Hopper]] 120, -40
+pin: [[Ada Lovelace]] 0, 0
+```
+````
+
+| Line | What it holds |
+| --- | --- |
+| `note:` | The note in the middle. Without this line, the map shows the whole vault. |
+| `depth:` | 1, 2 or 3 steps from that note. |
+| `layout:` | `force`, `tree`, `routed`, `radial`, `groups` or `blocks`. Without this line, it is `force`. |
+| `hide links:`, `hide notes:`, `hide folders:` | What you hid. Link types have the names that the legend shows. Put a name with a comma in quotes. |
+| `place:`, `pin:` | Where you moved or pinned a note. The numbers are the distance from the middle of the map, to the right and down. |
+| `expand:` | The notes you expanded. |
+| `source: on`, `related: off` | The **Source** and **Related** switches, where they differ from a plain map. |
+| `show: 400` | The most notes to show on a map of the whole vault, after **show more**. |
+
+The card opens the map over your notes as they are now. New notes appear where the layout puts them. The card names a note that is gone, and any line that Nodebook cannot read. An update keeps those lines. Links in the block follow a rename. The name of a hidden folder does not. Colours, zoom and the selected note are not kept, because they do not change what the map shows. Opening a map changes no note.
+
+Notes you moved or pinned come back where you put them. With **Radial**, **Groups** and **Blocks**, the others do too, as long as the notes and links are the same. **Force** starts from the picture you had before, so if you changed the depth or hid something on the way, the notes you did not move can settle elsewhere. **Tree** and **Routed (ELK)** can stretch to fit the window, so moved notes can stand differently among the others in a window of another size. Pin the notes whose places matter to you.
+
+If the block changed after you opened its map, **Update kept map** leaves it alone and tells you. Open the card again, or keep the map as a new card. Maps of a distilled book cannot be kept until you merge its notes. [The format of a kept map](../src/shared/noteMap.ts)
+
+## Write your own outline
+
+To keep a particular reading order, start from a suggested outline, or write one in a note and rename it to end in `.map.md`, for example `Fieldwork.map.md`. Choose **View → Code** below it to edit it.
 
 ```markdown
 # Fieldwork

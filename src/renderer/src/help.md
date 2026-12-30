@@ -155,7 +155,20 @@ To follow a connection, select a note and point to one of its lines. The map hig
 - **Layout** changes the arrangement. Each layout shows fewer titles when the map gets crowded. Point to a note for its title, or zoom in for more detail. **Routed (ELK)** shows the notes as cards when there is room to read them. Nodebook remembers your choice of layout.
 - Select a relationship in the legend to hide or show its links. Right-click a dot to hide it. **show all** restores hidden items. On a local vault map, **Related** adds suggested connections based on meaning when semantic search is ready. To record a relationship on an ordinary outgoing link, choose **+ name**. This writes a field into the note.
 - On the whole-vault map, choose **Themes** for groups based on your links and any local semantic index. Open a group or **Notes without a theme** to browse its notes. **Back to note map** restores the map. Turn **Source** on to include the source documents of merged notes.
+- Choose **Keep this map** to put a map into a note as a card that opens it again as you arranged it.
 - Choose **Save picture…** on a map to keep it as an SVG or PNG file. The picture holds the whole map as you arranged it, even the part outside the window. A crowded map leaves out some titles.
+
+**Keep this map** puts the card into the open note at the cursor. If no note is open for editing, Nodebook asks for the name of a new one. Choose **Open map** on the card to see that map over your notes as they are now. After you change it, **Update kept map** writes the change back into the card. You can also write a map yourself:
+
+```map
+note: [[Ada Lovelace]]
+depth: 2
+layout: radial
+hide links: cites
+hide notes: [[Charles Babbage]]
+```
+
+Without `note:`, it is a map of the whole vault. To change the text in Live preview, click the card. The card names any note that is gone and any line that Nodebook cannot read. The notes you moved or pinned come back in their places. In the **Force** layout, the others can stand elsewhere.
 
 To keep your own outline as a map, write it in an ordinary note first. Save the note, then use **Rename** in the sidebar to give it a name ending in `.map.md`. Nodebook opens it as a collapsible tree. Indent bullets to put one item inside another. An optional **Edges** section names relationships. To change the map, choose **View → Code** below it, edit the text, and choose **View → Outline** to see the result. In the tree, Up and Down move between items. Right and Left open and close them.
 
