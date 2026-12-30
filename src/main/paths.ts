@@ -1,3 +1,4 @@
+import { lstatSync } from 'node:fs'
 import { resolve, relative, sep } from 'path'
 
 /**
@@ -20,4 +21,20 @@ export function withinRoot(root: string, p: string): boolean {
  */
 export function ignoredInVault(root: string): (p: string) => boolean {
   return (p: string) => /(^|[/\\])\.[^/\\]/.test(relative(root, p))
+}
+
+export function vaultRootIdentity(root: string): string | undefined {
+  try {
+    const stat = lstatSync(root, { bigint: true })
+    if (stat.isDirectory()) return `${stat.dev}:${stat.ino}`
+  } catch {
+    // The current vault disappeared.
+  }
+  return undefined
+}
+
+export function checkVaultRoot(root: string, identity?: string): string {
+  const current = vaultRootIdentity(root)
+  if (!current || (identity && current !== identity)) throw new Error('The vault folder changed. Open it again.')
+  return current
 }

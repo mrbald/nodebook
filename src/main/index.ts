@@ -1,13 +1,10 @@
 import { handleFigureRequest, searchFigureSources } from './figureProtocol'
-import type { ModelStage } from '../shared/bookExchange'
 import { registerBookIpc } from './distill/bookIpc'
-import { readBookExchange } from './distill/bookTransfer'
-import { stageRecorder } from './distill/provenance'
 import { FigureAnalyses } from './distill/figureAnalysis'
 import { resolveNoteFigureBytes, resolveNoteFigures } from './distill/noteFigures'
 import type { FigureAnalysis, FigureAnalysisStatus, FigureContext } from '../shared/figures'
 import { app, shell, BrowserWindow, ipcMain, dialog, crashReporter, protocol } from 'electron'
-import { join, relative, dirname, resolve, basename } from 'path'
+import { join, dirname, resolve, basename } from 'path'
 import {
   promises as fs,
   openSync,
@@ -26,56 +23,28 @@ import { randomUUID } from 'crypto'
 import { setImmediate as yieldToLoop } from 'timers/promises'
 import { withinRoot, ignoredInVault } from './paths'
 import chokidar, { type FSWatcher } from 'chokidar'
-import type { MarkdownFile, MenuState, SaveFileResult, VaultListing } from '../shared/types'
+import type { MenuState, SaveFileResult, VaultListing } from '../shared/types'
 import { VaultIndex } from './indexer'
 import { overlayGraph, noteName } from './graph'
 import { noteGist } from '../shared/markdown/noteGist'
-import { encodingSample } from '../shared/encodingSample'
+import { MD_EXT, scanVault } from './vaultListing'
 import { noteVector, sameAsCandidatesYielding, type NoteVec } from './distill/sameAs'
 import { chunkMarkdown, embedText } from './rag/chunk'
-import {
-  approveDistillReading,
-  checkDistillReading,
-  distill,
-  probeChat,
-  previewDistillReading,
-  figureOnlyResult,
-  type DistillEmbedder,
-  type DistillResult,
-  type SavedReadingPlan
-} from './distill/run'
-import { normalizeFocus } from './distill/extract'
-import {
-  captureVaultNotes, checkVaultRoot, VAULT_SNAPSHOT_FILE, vaultProviderDestination, vaultProviderKey, type VaultReadingInput
-} from './distill/vaultSnapshot'
+import { DistillCommands } from './distill/commands'
+import type { DistillEmbedder } from './distill/run'
 import { StagedRunStore } from './distill/staged'
 import { ReadingCopies, READING_COPY_EXTENSIONS } from './distill/readingCopy'
-import { convertDocumentWithCoverage, supportsImportTextEncoding } from './distill/convert'
-import { bindPickedSource, originalPathOf, prepareSource, publishSource, type PickedSourceFile, type PreparedSource } from './distill/sources'
-import { IMPORT_TEXT_ENCODINGS, importTextEncodingLabel } from '../shared/textEncodings'
-import { distillRunId, uniqueRunId } from './distill/runId'
+import { originalPathOf } from './distill/sources'
 import {
   mergeRun,
   unmergeRun,
   readMergeManifest,
   readRunMeta,
-  readingOutcome,
   readRunJson,
   readRunNotes,
   sourceNoteName,
-  stagedNotePath,
   contentHash,
-  migrateDistillRuns,
-  beginRun,
-  readRunSource,
-  isUnfinishedRun,
-  checkpointStore,
-  RESERVED_RUN_IDS,
-  archivedFigureRunIds,
-  archivedVaultRunIds,
-  previousVaultOutputs,
-  readVaultCitation,
-  type RunSource
+  readVaultCitation
 } from './distill/artifact'
 import { mergePlan, twinOf } from './distill/mergePlan'
 import { Telemetry } from './telemetry'
@@ -100,10 +69,7 @@ import type {
   AskRequest,
   AskResult,
   TalkStatus,
-  DistillEstimate,
   DistillReadingMode,
-  DistillRunResult,
-  DistillRunInfo,
   DistillDocument,
   DistillMergePlan,
   DistillMergeResult,
@@ -213,35 +179,6 @@ function createWindow(): void {
 // Vault file discovery
 // ---------------------------------------------------------------------------
 
-const MD_EXT = /\.md$/i
-
-/** Walk the vault for markdown files AND directories (so empty folders show). */
-async function scanVault(root: string, signal?: AbortSignal): Promise<VaultListing> {
-  const files: MarkdownFile[] = []
-  const dirs: string[] = []
-
-  async function walk(dir: string): Promise<void> {
-    const entries = await fs.readdir(dir, { withFileTypes: true })
-    for (const entry of entries) {
-      signal?.throwIfAborted()
-      // Skip dotfiles/dirs — this covers .nodebook/ and .git/ explicitly.
-      if (entry.name.startsWith('.')) continue
-      const full = join(dir, entry.name)
-      if (entry.isDirectory()) {
-        dirs.push(relative(root, full))
-        await walk(full)
-      } else if (entry.isFile() && MD_EXT.test(entry.name)) {
-        files.push({ path: full, name: entry.name.replace(MD_EXT, ''), rel: relative(root, full) })
-      }
-    }
-  }
-
-  await walk(root)
-  files.sort((a, b) => a.rel.localeCompare(b.rel))
-  dirs.sort((a, b) => a.localeCompare(b))
-  return { files, dirs }
-}
-
 /** Reject names that aren't a single safe path segment. */
 function validName(name: string): string | null {
   const n = name.trim()
@@ -334,43 +271,7 @@ let distillRuns: StagedRunStore | null = null
 let clearBookPreview: (() => void) | undefined
 const askAbort = new Map<string, AbortController>()
 const vaultThemesAbort = new Map<string, AbortController>()
-// Keep cancellation and completion tied to the same run, including its preflight.
-let activeDistill: {
-  id: string
-  controller: AbortController
-  done: Promise<DistillRunResult>
-} | null = null
-
-function withDistillRun(id: string, work: (signal: AbortSignal) => Promise<DistillRunResult>): Promise<DistillRunResult> {
-  if (activeDistill) throw new Error('A document is already being distilled — wait for it to finish or pause it.')
-  const controller = new AbortController()
-  const done = Promise.resolve().then(() => {
-    controller.signal.throwIfAborted()
-    return work(controller.signal)
-  }).finally(() => { activeDistill = null })
-  activeDistill = { id, controller, done }
-  return done
-}
-
-// Only main knows the selected file and holds the approved preview's text.
-interface PickedDocument {
-  path: string
-  file: PickedSourceFile | null
-  vault?: { text: string; reading: VaultReadingInput; rootIdentity: string }
-  estimateRequest?: AbortController
-  estimated?: {
-    id: string
-    focus: string
-    choice?: string
-    source?: PreparedSource
-    providerKey?: string
-    reading: ReturnType<typeof previewDistillReading>
-    budget: ReturnType<typeof distillBudget>
-  }
-}
-const pickedDocs = new Map<string, PickedDocument>()
-let capturingVault: AbortController | undefined
-const distillEncodingOptions = IMPORT_TEXT_ENCODINGS.map(({ id, label }) => ({ name: id, label }))
+let distillCommands: DistillCommands | null = null
 const telemetry = new Telemetry()
 const readingCopies = new ReadingCopies(app.getPath('userData'))
 const figureAnalyses = new FigureAnalyses(app.getPath('userData'))
@@ -412,8 +313,8 @@ async function closeVault(): Promise<void> {
   askAbort.clear()
   for (const ctrl of vaultThemesAbort.values()) ctrl.abort()
   vaultThemesAbort.clear()
-  const stopping = activeDistill
-  stopping?.controller.abort()
+  const stopping = distillCommands?.close()
+  distillCommands = null
   // Fail any in-flight embed round-trip now — otherwise its `ipcMain.once`
   // listener (and the run awaiting it) would hang until the timeout, or
   // forever if the renderer never replies (e.g. it reloaded mid-run).
@@ -422,14 +323,11 @@ async function closeVault(): Promise<void> {
   shownCandidates.clear()
   shownTwins.clear()
   readingCopies.clear()
-  for (const picked of pickedDocs.values()) picked.estimateRequest?.abort()
-  pickedDocs.clear()
-  capturingVault?.abort()
   clearBookPreview?.()
   distillRuns?.close()
   distillRuns = null
   previousIndex?.close()
-  await Promise.all([previousWatcher?.close(), stopping?.done.catch(() => {})])
+  await Promise.all([previousWatcher?.close(), stopping])
 }
 
 async function indexPath(path: string): Promise<void> {
@@ -509,15 +407,24 @@ async function chunkUnchunkedFiles(target: VaultIndex): Promise<void> {
 }
 
 async function openVault(root: string): Promise<VaultListing> {
-  if (vaultRoot === root && activeDistill) return scanVault(root)
+  if (vaultRoot === root && distillCommands?.activeRunId) return scanVault(root)
   await closeVault()
   vaultRoot = root
   index = new VaultIndex(join(root, '.nodebook', 'index.db'))
-  // Runs used to live inside `.nodebook/` — a directory documented as a
-  // deletable cache. Carry any left there into `.distill/` (durable staging)
-  // before anything lists runs; it is a rename, so a merged run stays undoable.
-  migrateDistillRuns(root)
-  distillRuns = new StagedRunStore(root)
+  const runs = new StagedRunStore(root)
+  const target = index
+  distillRuns = runs
+  distillCommands = new DistillCommands(root, {
+    chatConfig: chatProviderConfig,
+    budget: distillBudget,
+    embedModel: () => readSettings().talk.embed.model,
+    version: app.getVersion(),
+    makeChat: makeChatModel,
+    makeEmbedder: (model, onRuntime) => rendererEmbedder(undefined, model, onRuntime),
+    onProgress: (runId, progress) => mainWindow?.webContents.send('distill:progress', runId, progress),
+    vaultTriples: () => target.graphRows().triples,
+    publishRun: (_root, ...args) => runs.create(...args)
+  })
   // If talk-to-docs is on, turn the vector layer on *before* the scan so each
   // indexed file is chunked in the same pass (content-hash gated, so unchanged
   // notes on reopen are skipped and never re-embedded).
@@ -658,21 +565,6 @@ function rendererEmbedder(timeoutMs = 5 * 60_000, model?: string, onRuntime?: (i
   }
 }
 
-/** Prepare a picked document in memory until the reader confirms the import. */
-async function preparePicked(picked: PickedDocument, encoding?: string, signal?: AbortSignal): Promise<PreparedSource> {
-  if (!vaultRoot) throw new Error('Open a vault first.')
-  const file = picked.file
-  if (!file) throw new Error('The picked document is unavailable. Pick it again.')
-  return prepareSource(vaultRoot, file.path, convertDocumentWithCoverage, { picked: file, encoding, signal })
-}
-
-function validateEncodingChoice(picked: PickedDocument, encoding: unknown): void {
-  if (encoding === undefined) return
-  if (picked.vault || !supportsImportTextEncoding(picked.path) || !distillEncodingOptions.some((item) => item.name === encoding)) {
-    throw new Error('Pick a supported text encoding for this document.')
-  }
-}
-
 /**
  * How much a run may read at a time, and how many calls it may spend: the chat
  * model's declared prompt budget (or the user's `contextTokens`) plus the two
@@ -686,102 +578,6 @@ function distillBudget(): { inputBudget: number; windowSize: number; maxCalls: n
     inputBudget: cfg ? inputBudgetFor(cfg) : DEFAULT_INPUT_BUDGET,
     windowSize: s.distill.windowSize,
     maxCalls: s.distill.maxCalls
-  }
-}
-
-/**
- * Drive one distill run — fresh or resumed — from converted text to a staged
- * artifact. Both entry points share this so a resume behaves exactly like a
- * run: same single-run slot, same pre-flight, same progress, same checkpoint.
- *
- * The run dir is created (`beginRun`) before extraction: that record
- * plus the checkpoint is what makes a cancelled or crashed run resumable, and
- * `meta.json` — written only on success — is what marks it finished.
- */
-async function runDistillPipeline(
-  runId: string,
-  source: RunSource,
-  opts: { resume: boolean; focus?: string; signal: AbortSignal; readingPlan?: SavedReadingPlan }
-): Promise<DistillRunResult> {
-  const root = vaultRoot
-  const runs = distillRuns
-  if (!root || !runs) throw new Error('Open a vault first.')
-  if (source.vaultSnapshot) checkVaultRoot(root)
-  const checkpoint = checkpointStore(root, runId)
-  const hasText = checkDistillReading(source, opts.readingPlan, checkpoint)
-  const onlyFigures = !!source.figures?.length && !hasText
-  const cfg = onlyFigures ? null : chatProviderConfig()
-  if (source.vaultSnapshot && source.vaultSnapshot.providerKey !== vaultProviderKey(cfg))
-    throw new Error('The chat destination or model changed. Restore the settings approved for this vault reading.')
-  if (!onlyFigures && !cfg) throw new Error('Distill needs a chat provider — set [talk.chat] in Settings.')
-  if (!opts.resume)
-    beginRun(root, runId, source, { provider: cfg?.kind ?? 'none', model: cfg?.model ?? '' }, opts.focus, opts.readingPlan)
-  mainWindow?.webContents.send('distill:progress', runId, { phase: 'starting', done: 0, total: 0 })
-  let result: DistillResult
-  if (cfg) {
-    const embedModel = readSettings().talk.embed.model
-    const recordStage = stageRecorder(root, runId, cfg, embedModel, app.getVersion(), !!source.vaultSnapshot)
-    let activeStage: ModelStage | undefined
-    const chat = makeChatModel({ ...cfg, vaultInput: !!source.vaultSnapshot, onModel: model => {
-      if (activeStage) recordStage(activeStage, { model })
-    } })
-    // Fail fast: confirm the model actually responds (key valid, local server up)
-    // BEFORE the expensive embedding, not half-way through the run. CLI backends
-    // have multi-second cold starts (measured ~6.5s for a trivial codex round-trip).
-    try {
-      await probeChat(chat, AbortSignal.any([opts.signal, AbortSignal.timeout(30_000)]))
-    } catch (err) {
-      opts.signal.throwIfAborted()
-      throw new Error(
-        `Can't start distilling — the chat model didn't respond. Check [talk.chat]: the provider, an API key (Anthropic/OpenAI), that your local server (LM Studio/Ollama) is running at the right baseUrl, or that your CLI is installed and signed in (codex login, claude auth login). ${err instanceof Error ? err.message : ''}`.trim(),
-        { cause: err }
-      )
-    }
-    opts.signal.throwIfAborted()
-    result = await distill(
-      source,
-      { embedder: rendererEmbedder(undefined, embedModel, info => recordStage('grouping', info)), chat },
-      {
-        // Runs without an approved snapshot predate the choice. Old
-        // checkpoint windows win; a marker-only run uses historical defaults.
-        inputBudget: DEFAULT_INPUT_BUDGET,
-        readingPlan: opts.readingPlan,
-        focus: opts.focus,
-        signal: opts.signal,
-        onModelStage: stage => { activeStage = stage; recordStage(stage) },
-        onProgress: (p) => mainWindow?.webContents.send('distill:progress', runId, p),
-        checkpoint
-      }
-    )
-  } else {
-    result = figureOnlyResult()
-  }
-  // meta.json stores a flat map of numbers, so the drop reasons are
-  // spread out of their nested shape here.
-  opts.signal.throwIfAborted()
-  const { droppedByReason: why, ...flatStats } = result.stats
-  const stats = {
-    ...flatStats,
-    failedReadingSteps: result.failedReadingSteps,
-    droppedNoEvidence: why.noEvidence,
-    droppedNotFound: why.notFound,
-    droppedAmbiguous: why.ambiguous
-  }
-  runs.create(
-    runId,
-    source,
-    result.notes,
-    stats,
-    result.themes,
-    opts.focus
-  )
-  return {
-    runId,
-    stats: result.stats,
-    reading: readingOutcome({ readingPlan: opts.readingPlan, pdf: source.pdf }, stats),
-    pdf: source.pdf,
-    figures: source.figures,
-    figureCoverage: source.figureCoverage
   }
 }
 
@@ -1175,12 +971,9 @@ function registerIpc(): void {
     index?.talkSemanticEdges(paths, k, readSettings().talk.relatedMinScore) ?? []
   )
 
-  // --- Distill a document -------------------------------------------------
-  // Pick a document to distill. The renderer gets an OPAQUE id, never the path:
-  // main keeps the path→id map, so `distill:run` can only ever run a document
-  // the user actually picked in the dialog.
+  // Distill keeps the picked path private and hands the renderer an opaque ID.
   ipcMain.handle('distill:pick', async (): Promise<DistillDocument | null> => {
-    const owner = distillRuns
+    const owner = distillCommands
     const res = await dialog.showOpenDialog(mainWindow ?? undefined!, {
       title: 'Distill a document',
       properties: ['openFile'],
@@ -1191,232 +984,35 @@ function registerIpc(): void {
         }
       ]
     })
-    if (res.canceled || res.filePaths.length === 0 || owner !== distillRuns) return null
-    const path = res.filePaths[0]
-    const id = randomUUID()
-    pickedDocs.set(id, { path, file: bindPickedSource(path) })
-    return {
-      id,
-      name: basename(path),
-      encodingOptions: supportsImportTextEncoding(path) ? distillEncodingOptions : undefined
-    }
+    if (res.canceled || res.filePaths.length === 0 || owner !== distillCommands) return null
+    return owner?.pickDocument(res.filePaths[0]) ?? null
   })
 
-  ipcMain.handle('distill:pickVault', async (): Promise<DistillDocument> => {
-    const root = vaultRoot
-    const owner = distillRuns
-    const target = index
-    if (!root || !owner || !target) throw new Error('Open a vault first.')
-    if (activeDistill) throw new Error('Pause the active distill run before preparing another.')
-    const rootIdentity = checkVaultRoot(root)
-    capturingVault?.abort()
-    const controller = new AbortController()
-    capturingVault = controller
-    try {
-      const listing = await scanVault(root, controller.signal)
-      if (owner !== distillRuns) throw new Error('The vault changed. Open the vault snapshot again.')
-      checkVaultRoot(root, rootIdentity)
-      const snapshot = await captureVaultNotes(root, listing.files, controller.signal,
-        previousVaultOutputs(root), target.graphRows().triples)
-      controller.signal.throwIfAborted()
-      checkVaultRoot(root, rootIdentity)
-      if (owner !== distillRuns) throw new Error('The vault changed. Open the vault snapshot again.')
-      for (const [id, picked] of pickedDocs) {
-        if (!picked.vault) continue
-        picked.estimateRequest?.abort()
-        pickedDocs.delete(id)
-      }
-      const id = randomUUID()
-      pickedDocs.set(id, { path: VAULT_SNAPSHOT_FILE, file: null, vault: { ...snapshot, rootIdentity } })
-      return { id, name: sourceNoteName(VAULT_SNAPSHOT_FILE), vaultNotes: snapshot.reading.notes.length }
-    } finally {
-      if (capturingVault === controller) capturingVault = undefined
-    }
-  })
+  function openDistillCommands(): DistillCommands {
+    if (!distillCommands) throw new Error('Open a vault first.')
+    return distillCommands
+  }
+
+  ipcMain.handle('distill:pickVault', () => openDistillCommands().pickVault())
 
   ipcMain.handle('distill:vaultEvidence', (_e, selector: string, start: number, end: number, quote: string): DistillVaultEvidence | null =>
     vaultRoot ? readVaultCitation(vaultRoot, selector, start, end, quote) : null)
 
-  ipcMain.handle('distill:discardPick', (_e, docId: string): void => {
-    pickedDocs.get(docId)?.estimateRequest?.abort()
-    pickedDocs.delete(docId)
-  })
+  ipcMain.handle('distill:discardPick', (_e, docId: string) => distillCommands?.discardPick(docId))
 
   // e2e only: the native dialog can't be driven from a spec, so tests register
   // a path directly. Guarded by NODEBOOK_E2E so a shipped build has no such door.
   ipcMain.handle('distill:registerPath', (_e, absPath: string): string => {
     if (!process.env.NODEBOOK_E2E) throw new Error('Not available.')
-    const id = randomUUID()
-    pickedDocs.set(id, { path: absPath, file: bindPickedSource(absPath) })
-    return id
+    return openDistillCommands().pickDocument(absPath).id
   })
 
-  // What a run would cost, before committing to it: the document is converted
-  // (once — the run reuses this copy) and handed to the same pure planner.
-  ipcMain.handle(
-    'distill:estimate',
-    async (_e, docId: string, focus?: string, encoding?: string, fromPreparedId?: string, sampleCalls?: number): Promise<DistillEstimate> => {
-      if (!vaultRoot) throw new Error('Open a vault first.')
-      const picked = pickedDocs.get(docId)
-      if (!picked) throw new Error('Unknown document — pick it again.')
-      validateEncodingChoice(picked, encoding)
-      const asked = normalizeFocus(focus)
-      const previous = picked.estimated
-      if (fromPreparedId !== undefined && (previous?.id !== fromPreparedId || previous.choice !== encoding)) {
-        throw new Error('The preview changed. Review the document again before distilling.')
-      }
-      const request = randomUUID()
-      picked.estimateRequest?.abort()
-      const controller = new AbortController()
-      picked.estimateRequest = controller
-      // The focus rides in every prompt, so it costs window room — the estimate
-      // has to be made against the same budget the run will have.
-      let source: PreparedSource | undefined
-      const snapshot = picked.vault
-      const cfg = snapshot ? chatProviderConfig() : null
-      const providerKey = snapshot ? vaultProviderKey(cfg) : undefined
-      try {
-        if (snapshot && fromPreparedId !== undefined && previous?.providerKey !== providerKey)
-          throw new Error('The chat destination or model changed. Review the vault again.')
-        if (!snapshot) source = fromPreparedId !== undefined && previous ? previous.source :
-          await preparePicked(picked, encoding, controller.signal)
-        controller.signal.throwIfAborted()
-      } finally {
-        if (picked.estimateRequest === controller) picked.estimateRequest = undefined
-      }
-      if (pickedDocs.get(docId) !== picked) throw new Error('The import is no longer available. Pick the document again.')
-      const text = snapshot?.text ?? source!.text
-      const record = source?.record
-      const budget = fromPreparedId !== undefined && previous ? previous.budget : distillBudget()
-      const reading = previewDistillReading(text, { ...budget, focus: asked }, record?.figures, sampleCalls, snapshot?.reading)
-      const full = { calls: reading.full.windows.length, coverage: reading.full.coverage }
-      const sample = { calls: reading.sample.windows.length, coverage: reading.sample.coverage }
-      const decoded = record?.encoding
-      picked.estimated = { id: request, focus: asked, choice: encoding, source, providerKey, reading, budget }
-      return {
-        ...(reading.requiresChoice ? sample : full),
-        chunks: reading.chunks,
-        totalWindows: full.calls,
-        maxCalls: reading.maxCalls,
-        requiresChoice: reading.requiresChoice,
-        full,
-        sample,
-        pdf: record?.pdf,
-        figures: record?.figures,
-        figureCoverage: record?.figureCoverage,
-        ...(snapshot && reading.vaultCounts ? {
-          vault: { notes: snapshot.reading.notes.length, destination: vaultProviderDestination(cfg), ...reading.vaultCounts }
-        } : {}),
-        preparedId: request,
-        encoding: decoded && {
-          ...decoded,
-          label: importTextEncodingLabel(decoded.name),
-          preview: encodingSample(text),
-          options: distillEncodingOptions
-        }
-      }
-    }
-  )
-
-  // Run the distill pipeline on a document → a staged, cited run-artifact. The
-  // chunks are embedded via the renderer bridge; extraction uses the chat model;
-  // output lands in the run's own db (never the canonical index).
-  ipcMain.handle(
-    'distill:run',
-    async (_e, docId: string, focus?: string, encoding?: string, preparedId?: string, readingMode?: DistillReadingMode): Promise<DistillRunResult> => {
-      if (!index || !vaultRoot || !distillRuns) throw new Error('Open a vault first.')
-      const picked = pickedDocs.get(docId)
-      if (!picked) throw new Error('Unknown document — pick it again.')
-      validateEncodingChoice(picked, encoding)
-      const filePath = picked.path
-      // Normalised (and capped) here, before the id is spent: an over-long
-      // focus must cost the user nothing but the message that says so.
-      const asked = normalizeFocus(focus)
-      const previous = picked.estimated
-      const estimated = previous && previous.choice === encoding && previous.focus === asked
-        ? previous : undefined
-      if ((preparedId !== undefined && estimated?.id !== preparedId) || (picked.vault && !preparedId)) {
-        throw new Error('The preview changed. Review the document again before distilling.')
-      }
-      // Claim the slot before any await so two clicks cannot start a run.
-      const runId = uniqueRunId(distillRunId(filePath), [
-        ...distillRuns.list(),
-        ...archivedFigureRunIds(vaultRoot),
-        ...archivedVaultRunIds(vaultRoot),
-        ...RESERVED_RUN_IDS
-      ])
-      const root = vaultRoot
-      const owner = distillRuns
-      return withDistillRun(runId, async (signal) => {
-        picked.estimateRequest?.abort()
-        if (picked.vault) {
-          const providerKey = estimated?.providerKey
-          if (!estimated || !providerKey || providerKey !== vaultProviderKey(chatProviderConfig()))
-            throw new Error('Review the vault with the current chat settings before distilling.')
-          if (owner !== distillRuns || pickedDocs.get(docId) !== picked)
-            throw new Error('The vault preview changed. Review the vault again.')
-          checkVaultRoot(root, picked.vault.rootIdentity)
-          const readingPlan = approveDistillReading(estimated.reading, readingMode, true)
-          const { text, reading: { notes } } = picked.vault
-          const args = {
-            file: VAULT_SNAPSHOT_FILE,
-            sourceKind: 'vault' as const,
-            text,
-            hash: contentHash(text),
-            vaultSnapshot: { id: runId, providerKey, notes }
-          }
-          pickedDocs.delete(docId)
-          return runDistillPipeline(runId, args, { resume: false, signal, focus: asked || undefined, readingPlan })
-        }
-        const source = estimated?.source ?? await preparePicked(picked, encoding, signal)
-        if (source.record.encoding?.uncertain && preparedId === undefined) {
-          throw new Error('Review and confirm the text encoding before distilling.')
-        }
-        signal.throwIfAborted()
-        if (owner !== distillRuns) throw new Error('The vault changed. Pick the document again.')
-        if (pickedDocs.get(docId) !== picked) throw new Error('The import was discarded. Pick it again.')
-        const preview = estimated?.reading ??
-          previewDistillReading(source.text, { ...distillBudget(), focus: asked }, source.record.figures)
-        const readingPlan = approveDistillReading(preview, readingMode, preparedId !== undefined)
-        publishSource(root, source)
-        pickedDocs.delete(docId)
-        return await runDistillPipeline(runId, {
-          file: basename(filePath),
-          text: source.text,
-          pdf: source.record.pdf,
-          figures: source.record.figures,
-          figureCoverage: source.record.figureCoverage,
-          hash: source.hash,
-          originalPath: source.record.originalPath
-        }, {
-          resume: false,
-          signal,
-          focus: asked || undefined,
-          readingPlan
-        })
-      })
-    }
-  )
-
-  // Continue a run that was cancelled or interrupted. Everything it needs is in
-  // its own folder — the converted text and the windows already extracted — so
-  // the original document does not have to be anywhere near.
-  ipcMain.handle('distill:resume', async (_e, runId: string): Promise<DistillRunResult> => {
-    if (!index || !vaultRoot || !distillRuns) throw new Error('Open a vault first.')
-    checkVaultRoot(vaultRoot)
-    if (!isUnfinishedRun(vaultRoot, runId)) throw new Error('That run has already finished.')
-    const root = vaultRoot
-    return withDistillRun(runId, async (signal) => {
-      const source = readRunSource(root, runId)
-      if (!source) throw new Error("That run can't be resumed — its saved text is missing.")
-      const run = readRunJson(root, runId)
-      return runDistillPipeline(runId, source, { resume: true, focus: run?.focus, readingPlan: run?.readingPlan, signal })
-    })
-  })
-
-  ipcMain.handle('distill:cancel', (_e, runId: string) => {
-    if (activeDistill?.id === runId) activeDistill.controller.abort()
-  })
+  ipcMain.handle('distill:estimate', (_e, docId: string, focus?: string, encoding?: string, fromPreparedId?: string, sampleCalls?: number) =>
+    openDistillCommands().estimate(docId, { focus, encoding, fromPreparedId, sampleCalls }))
+  ipcMain.handle('distill:run', (_e, docId: string, focus?: string, encoding?: string, preparedId?: string, readingMode?: DistillReadingMode) =>
+    openDistillCommands().run(docId, { focus, encoding, preparedId, readingMode }))
+  ipcMain.handle('distill:resume', (_e, runId: string) => openDistillCommands().resume(runId))
+  ipcMain.handle('distill:cancel', (_e, runId: string) => distillCommands?.cancel(runId))
 
   // Distill views default to SHOWING the source-document node (the vault map
   // hides it): the book is a run's anchor, and a fresh run's notes may have no
@@ -1480,40 +1076,7 @@ function registerIpc(): void {
     }
   )
 
-  // Staged runs with enough context to render a list: note count and theme
-  // names (from the run's meta.json), and whether the run is already merged.
-  ipcMain.handle('distill:listRuns', (): DistillRunInfo[] => {
-    if (!distillRuns || !vaultRoot) return []
-    const root = vaultRoot
-    const out: DistillRunInfo[] = []
-    for (const id of distillRuns.list()) {
-      // Per entry, not per list: `.distill/` is a real directory a user can put
-      // things in, and one unreadable run must not take the whole sidebar down.
-      try {
-        const meta = readRunMeta(root, id)
-        // `meta.json` only exists once a run has FINISHED, so a paused run's
-        // focus comes from the start marker instead — which is exactly the
-        // moment the user needs to know which reading they would resume.
-        const run = readRunJson(root, id)
-        const focus = meta?.focus ?? run?.focus
-        const imported = meta ? readBookExchange(root, id) : null
-        out.push({
-          id,
-          ...(run?.sourceKind === 'vault' ? { sourceKind: 'vault' as const } : {}),
-          ...(imported ? { title: imported.title, gallery: imported.gallery ? stagedNotePath(root, id, imported.gallery) ?? undefined : undefined } : {}),
-          notes: meta?.notes ?? 0,
-          themes: meta?.themes ?? [],
-          ...(focus ? { focus } : {}),
-          ...(meta ? { reading: imported?.provenance.reading ?? readingOutcome(run, meta.stats) } : {}),
-          merged: readMergeManifest(root, id)?.complete === true,
-          unfinished: isUnfinishedRun(root, id)
-        })
-      } catch {
-        /* not a run we can describe — leave it out of the list */
-      }
-    }
-    return out
-  })
+  ipcMain.handle('distill:listRuns', () => distillCommands?.listRuns() ?? [])
 
   ipcMain.handle('distill:remove', (_e, runId: string) => {
     const root = vaultRoot
@@ -1521,7 +1084,7 @@ function registerIpc(): void {
     if (!root || !owner) return
     return queueDistillWrite(root, () => {
       if (owner !== distillRuns) throw new Error('The vault changed.')
-      if (activeDistill?.id === runId) throw new Error('Pause this run before discarding it.')
+      if (distillCommands?.activeRunId === runId) throw new Error('Pause this run before discarding it.')
       owner.remove(runId)
     })
   })

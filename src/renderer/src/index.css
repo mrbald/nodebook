@@ -29,14 +29,14 @@ body {
 
 .app {
   display: grid;
-  grid-template-columns: 260px 1fr 260px;
+  grid-template-columns: clamp(200px, 24vw, 260px) minmax(0, 1fr) clamp(185px, 24vw, 260px);
   grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
 }
 /* No right panel (map / settings / help / empty): drop the third column so the
    centre fills the width instead of leaving a blank gap. */
 .app--no-right {
-  grid-template-columns: 260px 1fr;
+  grid-template-columns: 260px minmax(0, 1fr);
 }
 
 .app > :is(.sidebar, .editor-pane, .backlinks) { grid-row: 2; }
@@ -71,64 +71,120 @@ body {
   overflow: hidden;
 }
 
-.vault-actions {
-  display: flex;
-  gap: 8px;
-  margin: 12px;
-}
-.vault-actions .open-btn {
-  flex: 1;
-  margin: 0;
-}
-
-.open-btn {
-  margin: 12px;
-  padding: 8px 12px;
-  background: var(--accent-bg);
-  color: var(--accent);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 13px;
-}
-.open-btn:hover {
-  background: rgba(122, 162, 247, 0.24);
-}
-
-.vault-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  justify-content: space-between;
-  padding: 0 14px 8px;
-}
-.vault-actions {
-  display: grid;
-  justify-items: end;
-  gap: 2px;
-}
-.vault-map-link:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.vault-map-link,
-.search-hit-map {
-  color: var(--accent);
-  font: inherit;
-  font-size: 11px;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.vault-map-link {
+/* Let the controls scroll on short windows and when staged runs accumulate,
+   leaving room for the independently scrollable notes and search results. */
+.sidebar-controls {
   flex: none;
+  max-height: 75%;
+  overflow: auto;
+  padding: 12px 12px 8px;
 }
+
 .vault-path {
-  color: var(--muted);
-  font-size: 12px;
+  margin: 0 0 8px;
+  padding: 0 9px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.vault-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.open-btn,
+.vault-map-link,
+.ask-open-btn,
+.ask-cta,
+.talk-cta,
+.import-book-button {
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+.vault-actions {
+  display: grid;
+  margin: 6px 0 8px;
+}
+
+.vault-map-link {
+  position: relative;
+  border-color: transparent;
+  padding-inline-end: 24px;
+  text-align: left;
+}
+.vault-map-link::after {
+  content: '';
+  position: absolute;
+  inset: 10px 10px auto auto;
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+
+.ask-open-btn,
+.ask-cta,
+.talk-cta,
+.import-book-button {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+
+.ask-open-btn,
+.ask-cta,
+.talk-cta {
+  margin: 0 0 6px;
+}
+
+.ask-open-btn {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.talk-cta-note {
+  color: color-mix(in srgb, var(--text) 65%, var(--muted));
+  font-size: 12px;
+}
+
+.import-book-button {
+  margin-bottom: 4px;
+}
+
+.sidebar-controls :is(.open-btn, .vault-map-link, .ask-open-btn, .ask-cta, .talk-cta, .import-book-button):hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.sidebar-controls button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.vault-map-link:is(:disabled, [aria-disabled='true']),
+.import-book-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sidebar-controls .search-box {
+  width: 100%;
+  margin: 0 0 6px;
+  min-height: 30px;
 }
 
 /* --- File tree ----------------------------------------------------------- */
@@ -1188,42 +1244,13 @@ body {
   font-size: 13px;
 }
 
-/* Talk to docs — the "search by meaning" affordance under the search box.
-   .ask-cta (the "set up a chat provider" sibling) shares the styling but has
-   its own class so e2e locators stay unambiguous. */
-.talk-cta,
-.ask-cta {
-  display: block;
-  width: calc(100% - 24px);
-  margin: 0 12px 8px;
-  padding: 5px 8px;
-  text-align: left;
-  background: none;
-  border: 1px dashed var(--border);
-  border-radius: 6px;
-  color: var(--muted);
-  font-size: 12px;
-  cursor: pointer;
-}
-.talk-cta:hover,
-.ask-cta:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.talk-cta-note {
-  opacity: 0.7;
-}
-
-/* Distilled runs — staged (not-yet-merged) distill results in the sidebar. */
-.runs-section {
-  margin: 0 12px 8px;
-}
+/* Distilled notes — staged (not-yet-merged) distill results in the sidebar. */
 .runs-header {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
-  margin: 4px 0;
+  margin: 10px 9px 4px;
 }
 .run-item {
   display: flex;
@@ -1331,8 +1358,8 @@ body {
   background: rgba(127, 127, 127, 0.2);
 }
 .talk-setup {
-  margin: 0 12px 8px;
-  padding: 10px;
+  margin: 0 0 6px;
+  padding: 8px;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1354,6 +1381,7 @@ body {
 }
 .talk-enable,
 .talk-cancel {
+  min-height: 28px;
   padding: 4px 10px;
   font-size: 12px;
   border-radius: 5px;
@@ -1374,8 +1402,11 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 0 12px 8px;
-  padding: 4px 8px;
+  min-height: 30px;
+  margin: 0 0 6px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -1418,7 +1449,8 @@ body {
   font-size: 12px;
   cursor: pointer;
   text-decoration: underline;
-  padding: 0;
+  min-height: 28px;
+  padding: 0 4px;
 }
 .talk-link:hover {
   color: var(--accent);
@@ -1455,8 +1487,16 @@ body {
   background: transparent;
   cursor: pointer;
 }
-.search-hit-map { padding: 2px; }
-.search-hit-map:hover, .vault-map-link:hover { text-decoration: underline; }
+.search-hit-map {
+  padding: 2px;
+  color: var(--accent);
+  font: inherit;
+  font-size: 11px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.search-hit-map:hover { text-decoration: underline; }
 .search-result-title, .search-result-path { display: block; }
 .search-results li:hover {
   background: rgba(255, 255, 255, 0.04);
@@ -1614,23 +1654,7 @@ body {
   outline: none;
 }
 
-/* "Ask" — sidebar entry + the center-pane chat panel. */
-.ask-open-btn {
-  display: block;
-  width: 100%;
-  margin: 8px 0;
-  padding: 6px 10px;
-  background: var(--accent-bg);
-  color: var(--accent);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 13px;
-  cursor: pointer;
-  text-align: left;
-}
-.ask-open-btn:hover {
-  border-color: var(--accent);
-}
+/* Ask chat panel. */
 .ask-pane {
   display: flex;
   flex-direction: column;
@@ -1805,7 +1829,8 @@ body {
   font-size: 12px;
   color: var(--muted);
 }
-.distill-undo {
+.distill-undo,
+.command-notice-action {
   background: none;
   border: 1px solid var(--border);
   color: var(--text);
@@ -1814,7 +1839,9 @@ body {
   padding: 2px 8px;
   border-radius: 4px;
 }
-.distill-undo:hover {
+.command-notice-action { flex: none; }
+.distill-undo:hover,
+.command-notice-action:hover {
   border-color: var(--muted);
 }
 .distill-merged-close {
@@ -2318,22 +2345,6 @@ body {
   cursor: default;
 }
 
-.import-book-button {
-  display: block;
-  padding: 4px 6px;
-  margin-bottom: 4px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  color: var(--text);
-  background: var(--bg-elev);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.import-book-button:hover {
-  border-color: var(--accent);
-}
-
 .book-export-dialog {
   width: min(46rem, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
@@ -2355,8 +2366,7 @@ body {
   flex-basis: 100%;
 }
 
-.book-export-dialog button:disabled,
-.import-book-button:disabled {
+.book-export-dialog button:disabled {
   opacity: .55;
   cursor: default;
 }

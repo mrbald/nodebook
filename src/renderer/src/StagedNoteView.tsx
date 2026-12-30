@@ -29,6 +29,7 @@ export function StagedNoteView({
   backLabel,
   onBack,
   onOpenBook,
+  openBookLabel,
   onOpenTheme
 }: {
   runId: string
@@ -37,6 +38,7 @@ export function StagedNoteView({
   backLabel: string
   onBack: () => void
   onOpenBook: (trigger: HTMLButtonElement) => void
+  openBookLabel: string
   onOpenTheme: (theme: { id: string; label: string }, trigger: HTMLButtonElement) => void
 }): React.JSX.Element {
   const [file, setFile] = useState<Awaited<ReturnType<typeof window.nodebook.distillReadNote>> | undefined>(undefined)
@@ -63,7 +65,7 @@ export function StagedNoteView({
       .then((r) => {
         if (!live) return
         setFile(r)
-        if (!r) setMessage(`This run has no note called “${name}”.`)
+        if (!r) setMessage(`Couldn’t find the distilled note “${name}”.`)
       })
       .catch(() => {
         if (!live) return
@@ -125,7 +127,7 @@ export function StagedNoteView({
       const source = await window.nodebook.distillReadNote(runId, c.source)
       if (requests.revision !== request) return
       if (!source) {
-        setMessage(`This run has no copy of “${c.source}” to check the quote against.`)
+        setMessage(`Couldn’t verify the quote because there is no saved copy of “${c.source}”.`)
         return
       }
       const location = resolveCitationSpan(source.content, c)
@@ -146,7 +148,7 @@ export function StagedNoteView({
         damaged: source.reading?.kind === 'source'
       })
     } catch {
-      if (requests.revision === request) setMessage('Couldn’t read the run’s copy of the document.')
+      if (requests.revision === request) setMessage('Couldn’t read the saved source document.')
     }
   }
 
@@ -164,7 +166,7 @@ export function StagedNoteView({
         </span>
         {!passage && (
           <div className="staged-note-jumps">
-            <button className="graph-ctl" onClick={(event) => onOpenBook(event.currentTarget)}>Go to book</button>
+            <button className="graph-ctl" onClick={(event) => onOpenBook(event.currentTarget)}>{openBookLabel}</button>
             {file?.themeId && file.themeLabel && (
               <button
                 className="graph-ctl"
@@ -189,7 +191,7 @@ export function StagedNoteView({
           <button className="graph-ctl staged-note-back-note" ref={passageBack} onClick={() => setPassage(null)} data-book-entry>
             ← Back to “{name}”
           </button>
-          {passage.damaged && <p className="staged-reading-notice">This passage comes from the damaged source saved with the run.</p>}
+          {passage.damaged && <p className="staged-reading-notice">This passage comes from damaged text in the saved source document.</p>}
           {!passage.exact && <div className="staged-note-msg">The passage moved. The match is highlighted below.</div>}
           {passage.evidenceKind && <p className="staged-reading-notice">
             {passage.evidenceKind === 'note' ? 'Verified original note' : 'Saved vault snapshot. The original note has changed or is unavailable.'}
@@ -213,7 +215,7 @@ export function StagedNoteView({
           />
         )}
         {reading?.kind === 'historical-note' && (
-          <p className="staged-reading-notice">This note was extracted from damaged text. Its citations point to the source saved with the run.</p>
+          <p className="staged-reading-notice">This note was extracted from damaged text. Its citations point to the saved source document.</p>
         )}
         {file === undefined ? (
           <p className="staged-note-msg">Loading…</p>
@@ -251,7 +253,7 @@ export function StagedNoteView({
               key={i}
               className="outbound-item is-link source-cite"
               type="button"
-              title={c.vaultSnapshot ? 'Show verified vault evidence' : `Show this quote in the run's copy of ${c.source}`}
+              title={c.vaultSnapshot ? 'Show verified vault evidence' : `Show this quote in the saved source document “${c.source}”`}
               onClick={(event) => { void openCitation(c, event.currentTarget) }}
             >
               <span>
@@ -368,14 +370,14 @@ function ReadingCopyControls({
       <div className="staged-reading-toolbar">
         <p className="staged-reading-notice">
           {copy ? (
-            <>{showHistorical ? 'Showing damaged run text.' : `Reading copy from ${importTextEncodingLabel(copy.encoding)}.`}{' '}
-              The run’s notes and citations use the damaged source.</>
+            <>{showHistorical ? 'Showing the saved source text, which is damaged.' : `Reading copy from ${importTextEncodingLabel(copy.encoding)}.`}{' '}
+              The distilled notes and citations use the damaged source.</>
           ) : 'This staged source contains damaged text. Locate the original to make a reading copy.'}
         </p>
         <div className="staged-reading-actions">
           {copy && (
             <button type="button" className="graph-ctl" ref={toggleButton} onClick={onToggle}>
-              {showHistorical ? 'Show reading copy' : 'Show run text'}
+              {showHistorical ? 'Show reading copy' : 'Show saved source text'}
             </button>
           )}
           {!preview && (

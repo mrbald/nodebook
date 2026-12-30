@@ -99,9 +99,9 @@ export function BookExportDialog({ runId, vaultDistill = false, onClose }: {
     <div ref={modal} className="modal book-export-dialog" role="dialog" aria-modal="true"
       aria-labelledby="book-export-title" onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => { if (event.key === 'Escape') close() }}>
-      <h2 className="modal-title" id="book-export-title">Export a distilled book</h2>
+      <h2 className="modal-title" id="book-export-title">Export distilled notes</h2>
       <div className="book-export-options">
-        <label className="book-export-name">Book title
+        <label className="book-export-name">Title
           <input className="modal-input" value={options.title ?? preview?.title ?? ''}
             onChange={(event) => update({ ...options, title: event.target.value })} disabled={saving} />
         </label>
@@ -137,7 +137,7 @@ export function BookExportDialog({ runId, vaultDistill = false, onClose }: {
             <ProvenanceDetails provenance={preview.provenance} />
           </details>
           <h3>Notes and quotes</h3>
-          {preview.notes.length === 0 && <p>No notes in this book.</p>}
+          {preview.notes.length === 0 && <p>This export contains no notes.</p>}
           {preview.notes.map((note) => <details key={note.id}>
             <summary>{note.title}</summary>
             <pre>{preview.bodies[note.id]}</pre>
@@ -166,7 +166,7 @@ export function BookExportDialog({ runId, vaultDistill = false, onClose }: {
         <button type="button" className="modal-btn" disabled={saving} onClick={close}>Cancel</button>
         <button type="button" className="modal-btn modal-btn-primary"
           disabled={!preview || !upToDate || !reviewed || saving} onClick={() => void save()}>
-          {saving ? 'Saving…' : 'Save book…'}
+          {saving ? 'Saving…' : 'Save notes…'}
         </button>
       </div>
     </div>

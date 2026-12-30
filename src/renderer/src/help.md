@@ -53,7 +53,7 @@ You can also record a plain value such as `status:: draft`. Put fields in the bo
 
 Choose **File → Find Note…**, type a few words from a note, then select a result. Use Down and Up to move through results and Enter to open one. **Show on map** opens the note's neighbours. Clear the search box to see the file tree again.
 
-If search misses a file you added in another editor, reopen the vault from **File → Open Recent**. Nodebook checks the folder for changes when it opens. If a book import is running, let it finish first.
+If search misses a file you added in another editor, reopen the vault from **File → Open Recent**. Nodebook checks the folder for changes when it opens. If distillation is running, let it finish first.
 
 For words with a similar meaning, choose **Search by meaning** beneath the box, then **Enable**. The default multilingual model downloads on first use (about 285 MB). It indexes text on your computer. Use the same box to search in another language or for an idea expressed in different words. A sparkle marks a result found by meaning. **Turn off** removes the current vault's semantic index.
 
@@ -65,8 +65,14 @@ Choose **Settings** at the bottom of the sidebar and find `[talk.chat]`. Ask and
 
 - For a model on your computer, install Ollama, run `ollama pull llama3.2`, and set `provider = "ollama"` and `model = "llama3.2"`. The default address is local. If you set `baseUrl` to another host, it receives the requests.
 - For an OpenAI-compatible server, set `provider = "openai-compat"`, `baseUrl` and `model`. Use `OPENAI_API_KEY` if the server requires a key. For the Anthropic API, set `provider = "anthropic"` and `ANTHROPIC_API_KEY`. Keys placed directly in Settings are stored as plain text.
-- To use your signed-in Codex or Claude Code app, set `provider = "codex-cli"` or `provider = "claude-cli"`. The command runs on your machine, uses its provider service and counts against the account's limits. With `provider = "cli"`, your configured command receives the prompt on standard input.
+- With `provider = "cli"`, your configured command receives the prompt on standard input and returns the answer on standard output.
 - `provider = "none"` is the default. Keyword search and local search by meaning remain available.
+
+### Use Codex or Claude Code
+
+For Codex, run `codex login` in a terminal and sign in with ChatGPT. In the existing `[talk.chat]` section, set `provider = "codex-cli"`. For Claude Code, run `claude auth login`, sign in with your Claude account and set `provider = "claude-cli"`.
+
+Leave `model` and `command` empty for the defaults. Save with **⌘S** on Mac or **Ctrl+S** on Windows or Linux. Open a saved note and use **Ask your notes** to ask about a fact it contains. Select the citation to check the passage. [Setup examples and troubleshooting](https://github.com/mrbald/nodebook/blob/main/docs/cli-providers.md)
 
 ## Explore the knowledge map
 
@@ -78,7 +84,7 @@ To follow a connection, select a note and point to one of its lines. The map hig
 - Drag the background to move around. Scroll or use **−** and **+** to zoom. Drag a dot to move it or choose **Pin** to keep it in place. **Fit view** brings the notes back into view. **Clear placements** removes manual positions and pins.
 - **Layout** changes the arrangement. Each layout shows fewer titles when the map gets crowded. Point to a note for its title, or zoom in for more detail. **Routed (ELK)** shows the notes as cards when there is room to read them. Nodebook remembers your choice of layout.
 - Select a relationship in the legend to hide or show its links. Right-click a dot to hide it. **show all** restores hidden items. On a local vault map, **Related** adds suggested connections based on meaning when semantic search is ready. To record a relationship on an ordinary outgoing link, choose **+ name**. This writes a field into the note.
-- On the whole-vault map, choose **Themes** for groups based on your links and any local semantic index. Open a group or **Notes without a theme** to browse its notes. **Back to note map** restores the map. Turn **Source** on to include the source documents of merged books.
+- On the whole-vault map, choose **Themes** for groups based on your links and any local semantic index. Open a group or **Notes without a theme** to browse its notes. **Back to note map** restores the map. Turn **Source** on to include the source documents of merged notes.
 
 To keep your own outline as a map, write it in an ordinary note first. Save the note, then use **Rename** in the sidebar to give it a name ending in `.map.md`. Nodebook opens it as a collapsible tree. Indent bullets to put one item inside another. An optional **Edges** section names relationships.
 
@@ -95,20 +101,20 @@ To keep your own outline as a map, write it in an ordinary note first. Save the 
 
 **Whole vault map** shows the links your notes already contain and can group related notes into themes. Choose **Distill vault…** next to it to ask a model for draft notes and factual relations with source quotes. Nodebook prepares a local snapshot of saved Markdown note text and skips hidden files, maps, converted source documents and prior vault-distill notes.
 
-Choose a focus and select **Review reading plan**. Check how many notes will be read and which provider will receive passages. **Cancel** stops before any model call. Open the result marked **Vault** under **Distilled runs**. Select a quote under **Sources** to check it in the original note or, if the passage can no longer be verified there, the saved snapshot. Select **Merge notes…** and confirm when you want to add the drafts to your vault. Merge saves the full captured snapshot under `Sources/`, including text outside the reading sample. You can review and merge a finished run without a provider.
+Choose a focus and select **Review reading plan**. Check how many notes will be read and which provider will receive passages. **Cancel** stops before any model call. Open the result marked **Vault** under **Distilled notes**. Select a quote under **Sources** to check it in the original note or, if the passage can no longer be verified there, the saved snapshot. Select **Merge notes…** and confirm when you want to add the drafts to your vault. Merge saves the full captured snapshot under `Sources/`, including text outside the reading sample. You can review and merge a finished run without a provider.
 
 ## Distill a document into notes
 
 1. Open a vault and choose **File → Distill a Document…**. Select a PDF, EPUB, Word `.docx`, HTML, Markdown or text file. Convert older `.doc` files to `.docx` first.
 2. For text, Markdown and HTML, check the encoding preview. If the letters look wrong, choose another encoding. You can leave the focus blank, choose **Arguments**, **Timeline** or **People**, or enter your own. Select **Distill**. The provider receives passages of the converted document and your focus.
-3. Check any warnings. For a PDF with missing text, continue with the extracted pages or cancel and use a text or OCR edition. Nodebook reads the full extracted text when it fits your budget. Over budget, compare **Read in full** and **Read sample** by step count and share of extracted text. Change the step count and choose **Update sample** to adjust this book’s sample. **Cancel** stops before any model call. A source containing only preserved figures can be staged without a model call.
-4. When the run finishes, read the coverage message. Open its name under **Distilled runs**. Choose **Reading coverage** to see how much extracted text the model read, how many steps failed and the count of pages without usable text. In **Scope → Standalone**, choose a note on the book map and press Enter to read it. Under **Sources**, select a quote to see the surrounding passage. Use the back buttons to return. A matching quote tells you where to check the model's interpretation.
+3. Check any warnings. For a PDF with missing text, continue with the extracted pages or cancel and use a text or OCR edition. Nodebook reads the full extracted text when it fits your budget. Over budget, compare **Read in full** and **Read sample** by step count and share of extracted text. Change the step count and choose **Update sample** to adjust the sample for this document. **Cancel** stops before any model call. A source containing only preserved figures can be staged without a model call.
+4. When the run finishes, read the coverage message. Open its name under **Distilled notes**. Choose **Reading coverage** to see how much extracted text the model read, how many steps failed and the count of pages without usable text. In **Scope → Standalone**, choose a note on the map and press Enter to read it. Under **Sources**, select a quote to see the surrounding passage. Use the back buttons to return. A matching quote tells you where to check the model's interpretation.
 
-**Pause** keeps the approved plan, extracted source and completed steps, even if global reading settings change. Switching to another vault also pauses the run. Open the original vault and choose **Resume** under **Distilled runs** to continue. A second import of the same document creates a separate run.
+**Pause** keeps the approved plan, extracted source and completed steps, even if global reading settings change. Switching to another vault also pauses the run. Open the original vault and choose **Resume** under **Distilled notes** to continue. A second import of the same document creates a separate run.
 
-Choose **View → Themes** when the book has at least two themes and at least one note clearly belongs to a single theme. Select a theme and choose **Explore** to see its notes. Select a connection count to see which notes connect two themes. Use the path above the map to go back. **View → Note map** shows individual notes. **Scope → Overlay** shows the book alongside your vault. A dotted line between two notes with the same name marks a possible clash to review at merge.
+Choose **View → Themes** when the distilled notes have at least two themes and at least one note clearly belongs to a single theme. Select a theme and choose **Explore** to see its notes. Select a connection count to see which notes connect two themes. Use the path above the map to go back. **View → Note map** shows individual notes. **Scope → Overlay** shows the distilled notes alongside your vault notes. A dotted line between two notes with the same name marks a possible clash to review at merge.
 
-**Export book…** saves a finished run as a `.nbbook` file. You can include source text and figures. For a vault run, including the source shares all captured text, even outside the reading sample. Preview and review everything that will travel before you save. **Open distilled book…** under **Distilled runs** opens a shared book without a provider. Inspect its notes, reading coverage and provenance, then choose whether to merge it into the vault.
+**Export notes…** saves your distilled notes as a `.nbbook` file. You can include source text and figures. For a vault run, including the source shares all captured text, even outside the reading sample. Preview and review everything that will travel before you save. **Open distilled notes…** under **Distilled notes** opens a shared `.nbbook` file without a provider. Inspect the notes, reading coverage and provenance, then choose whether to merge the notes into your vault.
 
 ## Inspect a figure
 
@@ -118,13 +124,13 @@ Open a picture in a source, or select **Figures** beside a note that cites its p
 
 ## Merge, undo or recover a document
 
-Choose **Merge book…** on a book's map. The preview lists new notes, identical notes it will skip, and name clashes. A clash gets a new filename. Tick a proposed match only if the notes describe the same thing. This adds a `same_as::` link to the new copy. The map then groups them, and each note's panel shows both sets of sources. Delete that link to separate them again.
+Choose **Merge notes…** on the note map. The preview lists new notes, identical notes it will skip, and name clashes. A clash gets a new filename. Tick a proposed match only if the notes describe the same thing. This adds a `same_as::` link to the new copy. The map then groups them, and each note's panel shows both sets of sources. Delete that link to separate them again.
 
 Choose **Merge** to add editable notes under `Distilled/` and a converted source under `Sources/`. Open the source note and choose **Open original** to read the original file if it is still at its recorded location.
 
-- To undo a merge, reopen the run and choose **Undo** in the banner. If you dismissed the banner, choose **Undo merge** in the book toolbar. Nodebook removes unchanged files added by the merge. Edited merged files go to the system Trash. A converted source shared by another merged run stays in use. You can reopen the staged book and merge again.
+- To undo a merge, reopen the run and choose **Undo** in the banner. If you dismissed the banner, choose **Undo merge** in the map toolbar. Nodebook removes unchanged files added by the merge. Edited merged files go to the system Trash. A converted source shared by another merged run stays in use. You can reopen the staged notes and merge them again.
 - **Discard** beside a run deletes its staged copy. For a paused run this loses its progress. For a merged run the vault copies stay, but you lose **Undo merge**. Include the hidden `.distill/` folder in vault backups to keep staged runs and their undo records. Keep the original documents separately.
-- If an older staged text or Markdown source shows damaged characters, choose **Standalone** and open the book’s **Note map**. Open its source document and choose **Locate original…**. Select the original bytes, check the preview and choose **Use reading copy**. This copy is for reading in this app profile. The existing notes, citations and merge still use the historical text. Import the original again for notes based on the corrected text.
+- If an older staged text or Markdown source shows damaged characters, choose **Standalone** and open the **Note map**. Open its source document and choose **Locate original…**. Select the original bytes, check the preview and choose **Use reading copy**. This copy is for reading in this app profile. The existing notes, citations and merge still use the historical text. Import the original again for notes based on the corrected text.
 
 ## Keyboard shortcuts
 

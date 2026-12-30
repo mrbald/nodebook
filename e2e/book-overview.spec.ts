@@ -111,7 +111,7 @@ async function openRun(name: string): Promise<void> {
   await page.locator('.run-item', { has: page.getByText(name, { exact: true }) }).press('Enter')
 }
 
-const scopeTrigger = () => page.getByTitle('Book map scope')
+const scopeTrigger = () => page.getByTitle('Note map scope')
 const scopeOption = (name: 'Standalone' | 'Overlay') => page.getByRole('menuitemradio', { name, exact: true })
 type BookView = 'Note map' | 'Themes'
 const viewTrigger = (name: BookView) => page.getByRole('button', { name: `View: ${name}`, exact: true })
@@ -165,11 +165,11 @@ async function expectPopupInsideToolbarColumn(trigger: Locator, toolbar: Locator
 
 test('a large book shows its themes, strongest links and selected link counts', async () => {
   await openRun('The large book')
-  const overview = page.getByRole('region', { name: 'Book overview' })
+  const overview = page.getByRole('region', { name: 'Overview', exact: true })
   await expect(viewTrigger('Themes')).toBeVisible()
   await expect(overview.getByRole('heading', { name: 'The large book' })).toBeVisible()
   await expect(overview).toContainText('7 themes · 218 notes')
-  const canvas = overview.getByRole('group', { name: 'Themes in this book' })
+  const canvas = overview.getByRole('group', { name: 'Themes in these notes' })
   const themes = canvas.getByRole('button')
   await expect(themes).toHaveCount(THEMES.length)
   await expect(themes.first()).toBeVisible()
@@ -205,12 +205,12 @@ test('a large book shows its themes, strongest links and selected link counts', 
 
 test('theme members open in Force and return from a staged note with camera and focus', async () => {
   await openRun('The large book')
-  const overview = page.getByRole('region', { name: 'Book overview' })
+  const overview = page.getByRole('region', { name: 'Overview', exact: true })
   const theme = overview.getByRole('button', { name: `${THEMES[0][0]} 36 notes` })
   await theme.press('Enter')
   const scene = overview.locator('.book-theme-scene')
   const beforeZoom = await scene.evaluate((el) => el.style.transform)
-  const viewport = overview.getByRole('group', { name: 'Themes in this book' })
+  const viewport = overview.getByRole('group', { name: 'Themes in these notes' })
   await viewport.hover({ position: { x: 3, y: 3 } })
   await page.mouse.wheel(0, -300)
   await expect.poll(() => scene.evaluate((el) => el.style.transform)).not.toBe(beforeZoom)
@@ -260,13 +260,13 @@ test('theme members open in Force and return from a staged note with camera and 
 
 test('pair evidence opens both notes and a connected theme, then returns focus at each level', async () => {
   await openRun('The split book')
-  const overview = page.getByRole('region', { name: 'Book overview' })
+  const overview = page.getByRole('region', { name: 'Overview', exact: true })
   const rights = overview.getByRole('button', { name: `${THEMES[0][0]} 36 notes`, exact: true })
   await rights.press('Enter')
   const pairCount = overview.getByRole('button', { name: `2 pairs with ${THEMES[1][0]}`, exact: true })
   await pairCount.press('Enter')
   const pairs = page.getByRole('region', { name: 'Linked note pairs' })
-  const path = page.getByRole('navigation', { name: 'Book path' })
+  const path = page.getByRole('navigation', { name: 'Note map path' })
   await expect(anyViewTrigger()).toHaveCount(0)
   await expect(path).toContainText(THEMES[0][0])
   await expect(path.locator('[aria-current="page"]')).toHaveText(`Links to ${THEMES[1][0]}`)
@@ -329,7 +329,7 @@ test('pair evidence opens both notes and a connected theme, then returns focus a
 
 test('an overlay note returns to the overlay opened from pairs, then Standalone restores the evidence', async () => {
   await openRun('The split book')
-  const overview = page.getByRole('region', { name: 'Book overview' })
+  const overview = page.getByRole('region', { name: 'Overview', exact: true })
   await overview.getByRole('button', { name: `${THEMES[0][0]} 36 notes`, exact: true }).press('Enter')
   const pairsEntry = overview.getByRole('button', { name: `2 pairs with ${THEMES[1][0]}`, exact: true })
   await pairsEntry.press('Enter')
@@ -368,14 +368,14 @@ test('a small-book reader can jump to its theme and book and return to the origi
   const theme = reader.getByRole('button', { name: `Go to theme: ${THEMES[0][0]}` })
   await theme.press('Enter')
   await expect(map.getByRole('button')).toHaveCount(2)
-  await expect(page.getByRole('navigation', { name: 'Book path' })).toContainText(THEMES[0][0])
+  await expect(page.getByRole('navigation', { name: 'Note map path' })).toContainText(THEMES[0][0])
   await page.getByRole('button', { name: '← Back to note', exact: true }).press('Enter')
   await expect(theme).toBeFocused()
 
-  const book = reader.getByRole('button', { name: 'Go to book', exact: true })
+  const book = reader.getByRole('button', { name: 'Go to map', exact: true })
   await book.press('Enter')
   await expect(note).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('region', { name: 'Book overview' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Overview', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '← Back to note', exact: true }).press('Enter')
   await expect(book).toBeFocused()
   await reader.getByRole('button', { name: '← Back to map', exact: true }).press('Enter')
@@ -385,7 +385,7 @@ test('a small-book reader can jump to its theme and book and return to the origi
 
 test('unassigned notes, the full map and overlay remain reachable', async () => {
   await openRun('The large book')
-  const overview = page.getByRole('region', { name: 'Book overview' })
+  const overview = page.getByRole('region', { name: 'Overview', exact: true })
   const unassigned = overview.getByRole('button', { name: 'Unassigned notes (2)' })
   await unassigned.click()
   const canvas = page.getByRole('group', { name: 'Knowledge map notes' })
@@ -414,7 +414,7 @@ test('unassigned notes, the full map and overlay remain reachable', async () => 
   await selectedTheme.press('Enter')
   const scene = overview.locator('.book-theme-scene')
   const originalCamera = await scene.evaluate((el) => el.style.transform)
-  await overview.getByRole('group', { name: 'Themes in this book' }).hover({ position: { x: 3, y: 3 } })
+  await overview.getByRole('group', { name: 'Themes in these notes' }).hover({ position: { x: 3, y: 3 } })
   await page.mouse.wheel(0, -300)
   await expect.poll(() => scene.evaluate((el) => el.style.transform)).not.toBe(originalCamera)
   const overviewCamera = await scene.evaluate((el) => el.style.transform)
@@ -426,7 +426,7 @@ test('unassigned notes, the full map and overlay remain reachable', async () => 
   await expect(scopeOption('Standalone')).toHaveAttribute('aria-checked', 'true')
   await expect(scopeOption('Standalone')).toBeFocused()
   await expect(scopeOption('Overlay')).toHaveAttribute('aria-checked', 'false')
-  await expect(scopeOption('Overlay')).toHaveAccessibleDescription('This book and your vault notes')
+  await expect(scopeOption('Overlay')).toHaveAccessibleDescription('Distilled notes and vault notes')
   await page.keyboard.press('Enter')
   await expect(overview).toBeVisible()
   await expect(scope).toBeFocused()
@@ -470,12 +470,12 @@ test('small books and large unthemed books open in the note map by default', asy
   const canvas = page.getByRole('group', { name: 'Knowledge map notes' })
   await expect(canvas).toHaveAttribute('data-layout', 'force')
   await expect(viewTrigger('Note map')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Book overview' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Overview', exact: true })).toHaveCount(0)
 
   await openRun('The legacy book')
   await expect(canvas).toHaveAttribute('data-layout', 'force')
   await expect(anyViewTrigger()).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Book overview' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Overview', exact: true })).toHaveCount(0)
 })
 
 test('the book view menu supports keyboard selection and preserves each map', async () => {
@@ -513,13 +513,13 @@ test('the book view menu supports keyboard selection and preserves each map', as
   await page.keyboard.press('Space')
   await expect(themes).toBeFocused()
   await expect(anyViewTrigger()).toHaveCount(1)
-  const overview = page.getByRole('region', { name: 'Book overview' })
+  const overview = page.getByRole('region', { name: 'Overview', exact: true })
   const theme = overview.getByRole('button', { name: `${THEMES[0][0]} 2 notes`, exact: true })
   await theme.press('Enter')
   await expect(theme).toHaveAttribute('aria-pressed', 'true')
   const scene = overview.locator('.book-theme-scene')
   const beforeThemeZoom = await scene.evaluate((element) => element.style.transform)
-  await overview.getByRole('group', { name: 'Themes in this book' }).hover({ position: { x: 3, y: 3 } })
+  await overview.getByRole('group', { name: 'Themes in these notes' }).hover({ position: { x: 3, y: 3 } })
   await page.mouse.wheel(0, -300)
   await expect.poll(() => scene.evaluate((element) => element.style.transform)).not.toBe(beforeThemeZoom)
   const themeCamera = await scene.evaluate((element) => element.style.transform)
@@ -573,14 +573,14 @@ test('the threshold applies when opening a themed book and zero opens its themes
     await openRun('The large book')
     await expect(viewTrigger('Note map')).toBeVisible()
     await chooseView('Themes')
-    await expect(page.getByRole('region', { name: 'Book overview' })).toContainText('7 themes · 218 notes')
+    await expect(page.getByRole('region', { name: 'Overview', exact: true })).toContainText('7 themes · 218 notes')
     await chooseView('Note map')
 
     await editSettings(replaceThreshold(0))
     await expect(viewTrigger('Note map')).toBeVisible()
     await openRun('The small book')
     await expect(viewTrigger('Themes')).toBeVisible()
-    await expect(page.getByRole('region', { name: 'Book overview' })).toContainText('7 themes · 14 notes')
+    await expect(page.getByRole('region', { name: 'Overview', exact: true })).toContainText('7 themes · 14 notes')
     await chooseView('Note map')
     await openRun('The small book')
     await expect(viewTrigger('Themes')).toBeVisible()
@@ -645,7 +645,7 @@ for (const [width, height] of [[1100, 700], [720, 460]]) {
 
 test('a layout choice follows the user across maps and an app restart', async () => {
   await openRun('The large book')
-  const overview = page.getByRole('region', { name: 'Book overview' })
+  const overview = page.getByRole('region', { name: 'Overview', exact: true })
   const canvas = page.getByRole('group', { name: 'Knowledge map notes' })
   const back = page.getByRole('button', { name: '← Back to themes' })
   const chooseLayout = async (name: string): Promise<void> => {
@@ -699,7 +699,7 @@ test('a narrow theme overview keeps its full labels readable with keyboard focus
   const size = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize())
   try {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(550, 420))
-    const overview = page.getByRole('region', { name: 'Book overview' })
+    const overview = page.getByRole('region', { name: 'Overview', exact: true })
     await expect(overview).toBeVisible()
     await expect.poll(() => overview.evaluate((element) => element.clientWidth)).toBeLessThan(350)
     await overview.getByRole('button', { name: 'Fit view', exact: true }).click()
@@ -710,7 +710,7 @@ test('a narrow theme overview keeps its full labels readable with keyboard focus
         scene.top >= view.top - 1 && scene.bottom <= view.bottom + 1
     })).toBe(true)
     await expect(overview.getByRole('button', { name: 'Clear placements', exact: true })).toHaveCount(0)
-    const themes = overview.getByRole('group', { name: 'Themes in this book' }).getByRole('button')
+    const themes = overview.getByRole('group', { name: 'Themes in these notes' }).getByRole('button')
     await expect(themes).toHaveCount(THEMES.length)
     for (const theme of await themes.all()) {
       await theme.focus()
@@ -825,7 +825,7 @@ test('sidebar note navigation leaves the book, theme, staged note and overlay', 
   const rights = tree.getByRole('button', { name: 'Rights 1', exact: true })
   const vaultNote = tree.getByRole('button', { name: 'Vault note', exact: true })
   const editor = page.locator('.cm-content')
-  const overview = page.getByRole('region', { name: 'Book overview' })
+  const overview = page.getByRole('region', { name: 'Overview', exact: true })
   const map = page.getByRole('group', { name: 'Knowledge map notes' })
 
   await openRun('The large book')
@@ -869,7 +869,7 @@ test('book mode keeps Find Note available and disables hidden editor commands', 
   await page.locator('.file-tree').getByRole('button', { name: 'Vault note', exact: true }).click()
   await expect.poll(nativeMenuStates).toMatchObject({ Save: true, 'Export PDF…': true, 'Knowledge Map': true })
   await openRun('The large book')
-  await expect(page.getByRole('region', { name: 'Book overview' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Overview', exact: true })).toBeVisible()
   await expect.poll(nativeMenuStates).toEqual({
     'Find Note…': true,
     'New Note': true,
@@ -897,7 +897,7 @@ test('a vault draft stays put when opening a book is cancelled at a save conflic
   const rights = page.locator('.file-tree').getByRole('button', { name: 'Rights 1', exact: true })
   const editor = page.locator('.cm-content')
   const dialog = page.getByRole('dialog')
-  const overview = page.getByRole('region', { name: 'Book overview' })
+  const overview = page.getByRole('region', { name: 'Overview', exact: true })
   const path = join(fixture, 'vault', 'Vault note.md')
 
   await vaultNote.click()
@@ -926,7 +926,7 @@ test('a vault draft stays put when opening a book is cancelled at a save conflic
 
 test('dismissing the merge banner keeps the current book merged and its undo available', async () => {
   await openRun('The small book')
-  const merge = page.getByRole('button', { name: 'Merge book…', exact: true })
+  const merge = page.getByRole('button', { name: 'Merge notes…', exact: true })
   await merge.click()
   await page.getByRole('dialog').locator('.merge-confirm').click()
   const banner = page.locator('.distill-merged-banner')
@@ -944,5 +944,5 @@ test('dismissing the merge banner keeps the current book merged and its undo ava
   await undo.click()
   await expect(merge).toBeVisible()
   await page.getByRole('button', { name: '✕ Close', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Open run The small book', exact: true })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Open notes for The small book', exact: true })).toBeFocused()
 })

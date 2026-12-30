@@ -1,6 +1,6 @@
 # Connect notes from several sources
 
-Merge a distilled book when you want its notes to appear in vault search, Ask and the knowledge map. Keep the run staged if you want to explore one reading on its own. You can import the same source with a different focus and compare the readings before merging. [Import, merge and undo](distill-documents.md)
+Merge distilled notes when you want them to appear in vault search, Ask and the knowledge map. Keep the run staged if you want to explore one reading on its own. You can import the same source with a different focus and compare the readings before merging. [Import, merge and undo](distill-documents.md)
 
 ## Decide whether two notes describe the same thing
 

@@ -1,6 +1,6 @@
 # How Nodebook finds related notes and themes
 
-A line on a note map can represent a link someone wrote or a suggestion based on similar wording and meaning. Vault themes are groups you can browse. Book imports can save themes as Markdown notes.
+A line on a note map can represent a link someone wrote or a suggestion based on similar wording and meaning. Vault themes are groups you can browse. Distillation can save themes as Markdown notes.
 
 | What do you want to find? | Where to look | What the result means |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ A line on a note map can represent a link someone wrote or a suggestion based on
 | Which notes discuss a similar topic? | Enable local search by meaning. On a local vault map, use **Related**. For topic colors, choose **Colour → Meaning**. | A dashed Related line suggests an unlinked note. It writes nothing to either file. |
 | Which groups can I browse across the vault? | Open **Whole vault map**, then **Themes**. | Browse groups or **Notes without a theme**. Each group's label comes from a representative note. Vault themes are read-only. |
 | What claims or factual relationships can I find across my own notes? | Choose **Distill vault…** beside **Whole vault map**, then review the reading plan. | The selected model reads a snapshot and proposes cited notes and relationships in a separate graph. You can inspect the evidence before merging. |
-| How is one imported book organized? | Open the run, choose **Scope → Standalone** and, when available, **View → Themes**. | The overview uses the book's stored theme notes and membership links. Inspect a connection between themes to see the notes and relationships behind it. |
+| How are my distilled notes organized? | Open the run, choose **Scope → Standalone** and, when available, **View → Themes**. | The overview uses the stored theme notes and membership links. Inspect a connection between themes to see the notes and relationships behind it. |
 
 ## What determines a group?
 
@@ -16,7 +16,7 @@ A line on a note map can represent a link someone wrote or a suggestion based on
 
 **Vault themes** use links and any local note vectors already available. Strong links within a group help distinguish it from the rest of the vault. A single chain of weak links may leave notes ungrouped. Confirmed aliases count together. The calculation runs without a chat provider and never creates theme notes. Adding notes can change a group's members or representative title. [Vault theme calculation](../src/main/vaultThemes.ts)
 
-**Distilled themes** group the run's generated notes by meaning. For a run with at least six notes, the importer can group their vectors using k-means. It asks the configured chat provider for names in a single batch, using member titles and summary excerpts. If naming fails, each unnamed group uses the title of the note closest to its center. The importer writes a theme note and a `part_of:: [[Theme]]` field in its members. A book overview derives its connections from links between those members. [Theme generation](../src/main/distill/themes.ts) · [Book overview](../src/main/distill/bookOverview.ts)
+**Distilled themes** group the run's generated notes by meaning. For a run with at least six notes, the importer can group their vectors using k-means. It asks the configured chat provider for names in a single batch, using member titles and summary excerpts. If naming fails, each unnamed group uses the title of the note closest to its center. The importer writes a theme note and a `part_of:: [[Theme]]` field in its members. The theme overview derives its connections from links between those members. [Theme generation](../src/main/distill/themes.ts) · [Theme overview](../src/main/distill/bookOverview.ts)
 
 ## Design options
 

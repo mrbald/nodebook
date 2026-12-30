@@ -1,6 +1,6 @@
 # Turn a document into cited notes
 
-Open a vault and choose **File → Distill a Document…**. Nodebook asks a model to draft notes from the document. You can open each note beside its source passage, check the quote, and decide whether to add the notes to your vault. Each import gets its own saved run, so you can read the same book with a different focus.
+Open a vault and choose **File → Distill a Document…**. Nodebook asks a model to draft notes from the document. You can open each note beside its source passage, check the quote, and decide whether to add the notes to your vault. Each import gets its own saved run, so you can distill the same document with a different focus.
 
 ## Choose a file and a provider
 
@@ -11,9 +11,9 @@ For a document with text, open **Settings**, set a provider under `[talk.chat]`,
 1. Select the file. For text, Markdown or HTML, read the encoding preview. If the letters look wrong, select another encoding and check again. Nodebook reads the original bytes locally.
 2. Leave the focus blank for a general reading, select **Arguments**, **Timeline** or **People**, or enter your own request. For example, enter “Which conclusions do the authors support with experiments?” Select **Distill**.
 3. Read any warnings about missing PDF text, skipped figures or pages the importer could not inspect for figures. Continue if the available material is enough. Otherwise cancel and choose a more complete edition. An OCR edition can supply searchable page text for a scanned PDF. When a file has preserved figures but no usable authored passages, Nodebook can stage the source and images without calling a model.
-4. A document within your saved budget is read in full. Over budget, compare **Read in full** and **Read sample**. The dialog shows each plan’s steps and percentage of extracted text. To change the evenly spaced sample for this book, enter a new step count and choose **Update sample**. **Cancel** closes the import before any model call. The saved budget defaults to 120 planned steps and can be changed under `[distill] maxCalls` in Settings. Retries, splitting a long step, and naming themes can add provider calls.
+4. A document within your saved budget is read in full. Over budget, compare **Read in full** and **Read sample**. The dialog shows each plan’s steps and percentage of extracted text. To change the evenly spaced sample for this document, enter a new step count and choose **Update sample**. **Cancel** closes the import before any model call. The saved budget defaults to 120 planned steps and can be changed under `[distill] maxCalls` in Settings. Retries, splitting a long step, and naming themes can add provider calls.
 
-A run reads the selected passages in document order. The completion message reports how much extracted text received a usable answer, how many steps failed, and any PDF pages without usable text. It also counts missing or ambiguous quotes. Open **Reading coverage** on a reopened book to see the recorded outcome. Unavailable readings or page counts are shown as unknown. A PDF can have missing pages even when the model reads 100% of the extracted text.
+A run reads the selected passages in document order. The completion message reports how much extracted text received a usable answer, how many steps failed, and any PDF pages without usable text. It also counts missing or ambiguous quotes. Reopen the distilled notes and choose **Reading coverage** to see the recorded outcome. Unavailable readings or page counts are shown as unknown. A PDF can have missing pages even when the model reads 100% of the extracted text.
 
 ## Distill the open vault
 
@@ -21,20 +21,20 @@ A run reads the selected passages in document order. The completion message repo
 
 1. Nodebook prepares a local snapshot of readable Markdown note text. It skips hidden files, map files, converted source documents and notes produced by earlier vault distills. The snapshot uses saved text, so save any edits you want included before starting.
 2. Choose a focus or leave it blank. Under **Review reading plan**, check the number of notes covered and where their passages will go. If there is a choice of full reading or sampling, check the count for the plan you select. Your focus, earlier draft titles and text used for theme naming can also go to the same provider. Choose **Cancel** to stop before any model call.
-3. Open the result under **Distilled runs**, where it is marked **Vault**. Read the claims and check the direction of their links. Under **Sources**, select a quote to see it highlighted in the verified original note. If Nodebook cannot verify the passage there, it opens the saved snapshot. The vault-relative path distinguishes notes with the same name.
+3. Open the result under **Distilled notes**, where it is marked **Vault**. Read the claims and check the direction of their links. Under **Sources**, select a quote to see it highlighted in the verified original note. If Nodebook cannot verify the passage there, it opens the saved snapshot. The vault-relative path distinguishes notes with the same name.
 4. Choose **Merge notes…**, then review and confirm **Merge** to add the drafts as editable notes. Merge also saves the entire captured snapshot under `Sources/`, including text outside the reading sample. Opening the staged result, checking its sources and merging work offline.
 
 ## Pause or resume a run
 
-Choose **Pause** in the progress indicator. The approved reading plan, extracted source and completed steps stay in the vault. Changing the global budget or step size leaves that run’s reading plan intact. Switching to a different vault also pauses the run. Open the same vault and choose **Resume** under **Distilled runs** to continue. If the provider stopped responding, check its address, credentials or CLI sign-in in Settings before resuming. Only one run can be active at a time.
+Choose **Pause** in the progress indicator. The approved reading plan, extracted source and completed steps stay in the vault. Changing the global budget or step size leaves that run’s reading plan intact. Switching to a different vault also pauses the run. Open the same vault and choose **Resume** under **Distilled notes** to continue. If the provider stopped responding, check its address, credentials or CLI sign-in in Settings before resuming. Only one run can be active at a time.
 
 ## Check a claim against its source
 
-1. Under **Distilled runs**, open the run. Choose **Scope → Standalone** to see its book. On a note map, double-click a content note or focus it and press Enter. In a theme overview, select a theme and open a note from its list.
+1. Under **Distilled notes**, select a title. Choose **Scope → Standalone** to explore those notes on their own. On a note map, double-click a content note or focus it and press Enter. In a theme overview, select a theme and open a note from its list.
 2. Under **Sources**, choose a page or section and its quote. Read the highlighted passage in context. Check whether the summary follows from it and whether relationships point in the right direction. Each extracted concept, claim or entity needs a matching quote. Theme names and links are suggestions to review.
-3. Return to the note using the button with its name, then go back to the map. **Scope → Overlay** puts the staged book and your existing notes in the same view. The **Origin** colour key identifies the two sets. A dotted line joins notes with the same name for review.
+3. Return to the note using the button with its name, then go back to the map. **Scope → Overlay** puts the distilled notes and your existing vault notes in the same view. The **Origin** colour key identifies the two sets. A dotted line joins notes with the same name for review.
 
-**View → Themes** is available when the book has at least two themes and at least one note clearly belongs to a single theme. Select a theme to see its members. Choose **Explore** for the member map or a list of subthemes. Select a link count between two themes to see the note pairs behind it. **Unassigned notes** lists notes outside these groups when there are any. Choose **View → Note map** for the whole book. By default, eligible books with more than 200 content notes open on Themes. Change `[distill] themeOverviewThreshold` in Settings and reopen the book to use a different threshold. Use `0` to start on Themes whenever available.
+**View → Themes** is available when the distilled notes have at least two themes and at least one note clearly belongs to a single theme. Select a theme to see its members. Choose **Explore** for the member map or a list of subthemes. Select a link count between two themes to see the note pairs behind it. **Unassigned notes** lists notes outside these groups when there are any. Choose **View → Note map** to see all the individual notes. By default, eligible sets with more than 200 content notes open on Themes. Change `[distill] themeOverviewThreshold` in Settings and reopen the distilled notes to use a different threshold. Use `0` to start on Themes whenever available.
 
 ### Read charts and illustrations
 
@@ -46,7 +46,7 @@ Choose **Analyze figure** to send that image, its label, location, caption and a
 
 ## Merge the notes you reviewed
 
-Choose **Merge book…** on the run's toolbar. Read the preview before choosing **Merge**.
+Choose **Merge notes…** on the run's toolbar. Read the preview before choosing **Merge**.
 
 | What the preview finds | What Merge does |
 | --- | --- |
@@ -59,27 +59,33 @@ For any suggested match, tick the checkbox only when both notes describe the sam
 
 The converted document goes into `Sources/`, with its figure files under `Sources/figures/`. Runs can share an identical source. Open a merged note's **Sources** to read a citation. Open the source note itself and choose **Open original** to launch the file in its usual app if it is still at the recorded path. The **Source** toggle shows source documents on a vault map.
 
-## Share or open a distilled book
+## Share or open distilled notes
 
-Open a finished run and choose **Export book…**. The `.nbbook` file contains the book’s notes, links, themes, source quotes and recorded provenance. You can change its title and include the full converted source text or figures. You can also include the exact custom focus if it is available. Custom focus starts unchecked each time you export, including when you export a book someone shared with you. Choose **Update preview** after editing these options, then review the text, quotes, custom focus and any pictures. Names, watermarks and private details in the book itself can travel with it. Vault runs export the saved quotes. If you select **Include source text** and the run has its saved source, the archive includes the entire captured snapshot, including text outside the reading sample. The archive omits the local note paths used to verify originals. Names and paths written in notes may still appear in the exported text. Confirm your review and choose **Save book…**.
+Open a finished run and choose **Export notes…**. The `.nbbook` file contains the distilled notes, links, themes, source quotes and recorded provenance. You can change its title and include the full converted source text or figures. You can also include the exact custom focus if it is available. Custom focus starts unchecked each time you export, including when you re-export notes someone shared with you. Choose **Update preview** after editing these options, then review the text, quotes, custom focus and any pictures. Names, watermarks and private details in the included content can travel with it. Vault runs export the saved quotes. If you select **Include source text** and the run has its saved source, the archive includes the entire captured snapshot, including text outside the reading sample. The archive omits the local note paths used to verify originals. Names and paths written in notes may still appear in the exported text. Confirm your review and choose **Save notes…**.
 
-On another machine, open a vault and choose **Open distilled book…** under **Distilled runs**. The book opens as a new staged run and can be read offline without setting up a provider. **Reading coverage** shows what the original run achieved. **Provenance** shows the recorded reading plan, focus and model stages when available. Expand a stage’s **Prompt template** to see the built-in instructions and the slots for book passages, earlier notes or retry text. If the source was left out, the notes still show their excerpts and known page or section references. **Open book details** shows any figures shared with the book. Use **Merge book…** separately to add the notes to the vault.
+On another machine, open a vault and choose **Open distilled notes…** under **Distilled notes**. The notes open in a separate map that you can explore offline without setting up a provider. **Reading coverage** shows what the original run achieved. **Provenance** shows the recorded reading plan, focus and model stages when available. Expand a stage’s **Prompt template** to see the built-in instructions and the slots for source passages, earlier notes or retry text. If the source was left out, the notes still show their excerpts and known page or section references. **Open details** shows any figures shared with the notes. Use **Merge notes…** separately to add the notes to the vault.
 
 ## Undo, discard or restore
 
 | What you want to do | What happens |
 | --- | --- |
-| Remove a merge | Open the merged run and choose **Undo** in the banner. If you dismissed it, choose **Undo merge** in the book toolbar. Nodebook removes unchanged files added by the merge. It sends edited merged files to the system Trash for recovery. It keeps sources shared by other recorded merges and figure assets still in use. You can merge the staged run again. |
+| Remove a merge | Open the merged run and choose **Undo** in the banner. If you dismissed it, choose **Undo merge** in the map toolbar. Nodebook removes unchanged files added by the merge. It sends edited merged files to the system Trash for recovery. It keeps sources shared by other recorded merges and figure assets still in use. You can merge the staged run again. |
 | Remove a staged run | Choose the discard button beside the run and confirm **Discard**. This deletes its staged notes and its checkpoint. A paused run loses its progress. Discarding a merged run leaves the vault copies in place **and removes the Undo merge action**. Undo first if you want to remove those copies too. |
 | Restore a vault from backup | Restore the vault folder with `Distilled/`, `Sources/`, their figure files and the hidden `.distill/` folder, then use **File → Open Vault…**. `.distill/` holds unmerged work and undo records. The vault index in `.nodebook/` can be rebuilt. For **Open original**, keep the original document at its recorded path. To recover saved reading copies and figure interpretations, restore the app profile too and open the vault at its original path. |
 
 ### Recover readable text from an older import
 
-For an older staged plain-text or Markdown source with damaged characters, choose **Scope → Standalone**, then **View → Note map** if the book opens on its themes. Open the source document node. Choose **Locate original…** and select the original text or Markdown file. Nodebook checks that its bytes reproduce the damaged text. A newly saved copy containing only replacement characters cannot restore the missing letters.
+For an older staged plain-text or Markdown source with damaged characters, choose **Scope → Standalone**, then **View → Note map** if it opens on its themes. Open the source document node. Choose **Locate original…** and select the original text or Markdown file. Nodebook checks that its bytes reproduce the damaged text. A newly saved copy containing only replacement characters cannot restore the missing letters.
 
-Check the encoding preview and choose **Use reading copy**. **Show run text** lets you see the earlier text. Nodebook saves the corrected display copy in this app profile. The old notes, their citations and the merged source still use the historical text. To generate corrected notes and citations, distill the original file as a new run with the right encoding.
+Check the encoding preview and choose **Use reading copy**. **Show saved source text** lets you see the earlier text. Nodebook saves the corrected display copy in this app profile. The old notes, their citations and the merged source still use the historical text. To generate corrected notes and citations, distill the original file as a new run with the right encoding.
 
 ## Maintainer reference
+
+### Test the command workflow
+
+The desktop app creates a `DistillCommands` session for each open vault. A headless caller uses the same methods. Use `pickVault()` to capture the source and `estimate(id)` to obtain the reading plans. Start with `run(id, { preparedId, readingMode })` after the reader approves one. For a vault reading, the prepared ID binds the source, focus, provider and budget. `cancel(runId)` pauses the run; `resume(runId)` reads its durable checkpoint. Call `close()` when leaving the vault. One run can own a given vault at a time within the process.
+
+Run `npm test -- src/main/distill/commands.test.ts` for the workflow gate. It uses deterministic model adapters and a real staged index in a temporary vault. Electron owns the native picker, the renderer embedding bridge and delivery of progress to the UI. The desktop smoke test exercises those connections and follows a citation in the editor. [Command API](../src/main/distill/commands.ts) · [Headless tests](../src/main/distill/commands.test.ts) · [Desktop smoke](../e2e/distill-vault.spec.ts)
 
 ### Files and recovery contracts
 
@@ -87,7 +93,7 @@ Check the encoding preview and choose **Use reading copy**. **Show run text** le
 | --- | --- |
 | `.distill/sources/<sha1>.md`, `.distill/sources.json` | The converted text is identified by its hash. The source record tracks the original file and its revision, conversion details and figure inventory. Validated images use `sources/figures/<sha256>.<ext>` within `.distill/`. A preview can read a prior conversion. Starting the run publishes a new one. |
 | `.distill/<run>/run.json`, `source.md`, `progress.jsonl` | The run records its source, start time, provider/model and optional focus. Resume uses the saved text, window plan and completed steps. A different focus starts a separate run. |
-| `.distill/<run>/notes/`, `meta.json`, `run.db` | The Markdown files and referenced figures are the staged book. `meta.json` marks completion and records the source, note count and available hash, focus, themes and statistics. `run.db` is a rebuildable index for this run. Staged notes stay outside vault search and backlinks until merge. |
+| `.distill/<run>/notes/`, `meta.json`, `run.db` | The Markdown files and referenced figures make up the staged notes. `meta.json` marks completion and records the source, note count and available hash, focus, themes and statistics. `run.db` is a rebuildable index for this run. Staged notes stay outside vault search and backlinks until merge. |
 | `.distill/<run>/merge.json` | Merge records destination paths and hashes before copying. Writes use temporary files and rename. Undo uses the record to remove unchanged files and send edited or unverifiable files to Trash. Merge rechecks a proposed `same_as` against the named target before writing it. |
 
 Citations use single-colon frontmatter fields for source, chunk, offsets, quote and page or section. The Markdown body has `source:: [[Book]]` and other `key:: value` relationships for the index. A citation resolves against the converted source note, including its generated header. Conversion retains page headings and preserves fixed-pitch PDF code listings where recognized. [Note format](../src/main/distill/emit.ts) · [Source storage](../src/main/distill/sources.ts) · [Run files and merge](../src/main/distill/artifact.ts)

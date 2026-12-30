@@ -96,7 +96,7 @@ export function BookOverviewView({
   }
 
   return (
-    <section className="book-overview" aria-label="Book overview">
+    <section className="book-overview" aria-label="Overview">
       <header className="book-overview-header">
         <div>
           <h1>{title}</h1>
@@ -118,7 +118,7 @@ export function BookOverviewView({
           className="book-theme-viewport"
           ref={viewportRef}
           role="group"
-          aria-label="Themes in this book"
+          aria-label="Themes in these notes"
           onWheel={(event) => {
             const bounds = event.currentTarget.getBoundingClientRect()
             const x = event.clientX - bounds.left
@@ -238,7 +238,7 @@ export function BookOverviewView({
             </>
           ) : (
             <>
-              <h2>Book themes</h2>
+              <h2>Themes</h2>
               <p>Choose a theme to see its links and explore its notes.</p>
               {shownLinks.length > 0 && <p>The overview shows a selection of the strongest links.</p>}
             </>

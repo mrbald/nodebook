@@ -434,6 +434,7 @@ export interface DistillRunResult {
   figures?: FigureRef[]
   figureCoverage?: FigureCoverage
   runId: string
+  sourceName: string
   stats: DistillStats
   reading: DistillReadingOutcome
 }
@@ -458,7 +459,7 @@ export interface DistillReadingOutcome {
   missingTextPages: number | null
 }
 
-/** A staged run as shown in the "Distilled runs" list. */
+/** A staged run as shown in the "Distilled notes" list. */
 export interface DistillRunInfo {
   id: string
   sourceKind?: 'vault'

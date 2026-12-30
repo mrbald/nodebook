@@ -144,9 +144,9 @@ export function encodeBook({ book, images }: BookBundle): Uint8Array {
   payload['manifest.json'] = strToU8(JSON.stringify(manifest))
   const all = Object.values(payload)
   requireField(all.length <= 20000 && all.every(b => b.length <= MEMBER_LIMIT) &&
-    all.reduce((sum, b) => sum + b.length, 0) <= EXPANDED_LIMIT, 'book exceeds the package size limit')
+    all.reduce((sum, b) => sum + b.length, 0) <= EXPANDED_LIMIT, 'contents exceed the package size limit')
   const bytes = zipSync(payload, { level: 6, mtime: new Date(1980, 0, 1), os: 0, attrs: 0 })
-  requireField(bytes.length <= BOOK_ARCHIVE_LIMIT, 'book exceeds the download size limit')
+  requireField(bytes.length <= BOOK_ARCHIVE_LIMIT, 'file exceeds the download size limit')
   return bytes
 }
 export function decodeBook(bytes: Uint8Array): BookBundle {

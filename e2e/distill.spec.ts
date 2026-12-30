@@ -180,7 +180,7 @@ async function pickRoutedLayout(): Promise<void> {
   await page.getByRole('menuitemradio', { name: 'Routed (ELK)', exact: true }).click()
 }
 
-test('File ▸ Distill a document… runs from the menu and shows the run map', async () => {
+test('File ▸ Distill a Document… runs from the menu and shows the map', async () => {
   // Point the file dialog at the book, then fire the menu command.
   await app.evaluate(async ({ dialog }, p) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] })
@@ -217,14 +217,14 @@ test('File ▸ Distill a document… runs from the menu and shows the run map', 
   expect(runs.every((r) => r.focus === undefined)).toBe(true)
 })
 
-test('a closed run map is reachable again from the sidebar "Distilled runs" list', async () => {
+test('a closed map is reachable again from the sidebar "Distilled notes" list', async () => {
   // Close the run map opened by the previous test — the run must NOT be lost.
   await page.locator('.graph-close:visible').click()
   await expect(page.locator('.graph-view:visible')).toHaveCount(0)
 
   const section = page.locator('.runs-section')
   await expect(section).toBeVisible()
-  await expect(section.locator('.runs-header')).toHaveText('Distilled runs')
+  await expect(section.locator('.runs-header')).toHaveText('Distilled notes')
   const row = section.locator('.run-item').first()
   await expect(row.locator('.run-item-meta')).toContainText(/\d+ notes?/)
 
@@ -303,7 +303,7 @@ test('distills an EPUB (unzip + HTML→markdown) → cited notes', async () => {
 
 test('the run map scope selects Standalone or Overlay (overlay adds the vault notes)', async () => {
   // The run map is open from the previous test.
-  const scope = page.getByTitle('Book map scope')
+  const scope = page.getByTitle('Note map scope')
   await expect(scope).toHaveAccessibleName(/^Scope: Standalone/)
   await expect(page.locator('.graph-node:visible').first()).toBeVisible()
   const standalone = await page.locator('.graph-node:visible').count()
@@ -700,7 +700,7 @@ test('a legacy .nodebook/distill run migrates to .distill, and a lost run.db reb
 
   await app.evaluate(({ BrowserWindow }, dir) =>
     BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'open-vault', dir), root)
-  const legacyRun = page.getByRole('button', { name: 'Open run legacy-run', exact: true })
+  const legacyRun = page.getByRole('button', { name: 'Open notes for legacy-run', exact: true })
   await expect(legacyRun).toBeVisible()
 
   const after = await page.evaluate(() => window.nodebook.distillListRuns())
@@ -772,7 +772,7 @@ test('a mixed PDF shows its missing page before spending a call and again after 
 
   const completed = (await page.evaluate(() => window.nodebook.distillListRuns()))[0]
   await page.locator('.graph-close:visible').click()
-  await page.getByRole('button', { name: `Open run ${completed.id}`, exact: true }).click()
+  await page.getByRole('button', { name: `Open notes for ${completed.id}`, exact: true }).click()
   await page.getByText('Reading coverage', { exact: true }).click()
   const savedCoverage = page.locator('.book-reading-summary')
   await expect(savedCoverage).toContainText('The model read all of the extracted text.')
@@ -876,7 +876,7 @@ test('an over-budget book can be cancelled, sampled at an edited size or read in
     await openPlan()
     const sample = plan.getByRole('region', { name: 'Sample reading' })
     await expect(sample.getByRole('status')).toContainText(/^1 step · .*% of extracted text$/)
-    await plan.getByLabel('Sample steps for this book').fill('2')
+    await plan.getByLabel('Sample steps for this document').fill('2')
     await expect(plan.getByRole('button', { name: 'Read sample' })).toBeDisabled()
     await plan.getByRole('button', { name: 'Update sample' }).click()
     await expect(sample.getByRole('status')).toContainText(/^2 steps · .*% of extracted text$/)
@@ -888,8 +888,8 @@ test('an over-budget book can be cancelled, sampled at an edited size or read in
     expect(await page.evaluate(() => window.nodebook.distillListRuns())).toEqual(initialRuns)
 
     await openPlan()
-    await expect(plan.getByLabel('Sample steps for this book')).toHaveValue('1')
-    await plan.getByLabel('Sample steps for this book').fill('2')
+    await expect(plan.getByLabel('Sample steps for this document')).toHaveValue('1')
+    await plan.getByLabel('Sample steps for this document').fill('2')
     await plan.getByRole('button', { name: 'Update sample' }).click()
     await plan.getByRole('button', { name: 'Read sample' }).click()
     const banner = page.locator('.distill-coverage-banner')

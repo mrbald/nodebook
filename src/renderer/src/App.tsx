@@ -34,6 +34,7 @@ import { FileTree, type ContextTarget } from './FileTree'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { Prompt, type PromptPreset } from './Prompt'
 import { ImportPrompt } from './ImportPrompt'
+import { CommandNotice, CommandPreview, CommandProgress } from './CommandControls'
 import { ReadingPlanDialog, vaultReadingDisclosure } from './ReadingPlanDialog'
 import { VaultEvidenceDialog } from './VaultEvidenceDialog'
 import { BookExportDialog } from './BookExportDialog'
@@ -45,6 +46,7 @@ import { renderMarkdown } from './markdownRender'
 import { useDirtyDoc } from './useDirtyDoc'
 import { describePdfExtraction } from '@shared/pdfExtraction'
 import { targetResolver } from '@shared/markdown/resolveTarget'
+import { useCommandRun } from './useCommandRun'
 import { useTalk } from './talk/useTalk'
 import { getEmbedder } from './talk/embedder'
 import { TalkPanel } from './talk/TalkPanel'
@@ -77,12 +79,6 @@ interface PromptRequest {
   maxLength?: number
   allowEmpty?: boolean
   onConfirm: (value: string) => void
-}
-
-interface ActiveDistill {
-  runId?: string
-  pausing: boolean
-  settled: boolean
 }
 
 function figureCoverageText(kept = 0, skipped = 0, uninspected = 0): string {
@@ -212,22 +208,17 @@ export default function App() {
   // What just happened to the last distill run: how many notes were staged (and
   // why zero, when zero) plus the sampling-coverage honesty note — or that the
   // run was cancelled, or its merge undone.
-  const [distillDoneNote, setDistillDoneNote] = useState<string | null>(null)
+  const [distillDoneNote, setDistillDoneNote] = useState<{
+    message: string
+    staged?: { runId: string; owner: NonNullable<typeof currentVault.current>; canMerge: boolean }
+  } | null>(null)
   // Staged (unmerged or merged) distill runs, listed in the sidebar so a run
   // is never lost once its map is closed.
   const [stagedRuns, setStagedRuns] = useState<DistillRunInfo[]>([])
   const currentRuns = useRef<DistillRunInfo[]>([])
   const runListRequest = useRef(0)
   const discardingRuns = useRef(new Set<string>())
-  const activeDistill = useRef<ActiveDistill | null>(null)
-  const [distilling, setDistilling] = useState<{
-    runId?: string
-    phase: string
-    done: number
-    total: number
-    pausing?: boolean
-    settled?: boolean
-  } | null>(null)
+  const { active: activeDistill, progress: distilling, run: runCommand, pause: pauseCommand } = useCommandRun()
   // What the run ahead will cost, worked out from the document before it starts
   // (shown on the progress toast, so "reading a book" is never a black box).
   const pendingImport = useRef<string | null>(null)
@@ -556,7 +547,7 @@ export default function App() {
       const runs = await window.nodebook.distillListRuns()
       if (isCurrent()) replaceRuns(runs)
     } catch (err) {
-      if (isCurrent()) setError(`Couldn't list distilled runs: ${String(err)}`)
+      if (isCurrent()) setError(`Couldn't list distilled notes: ${String(err)}`)
     }
   }, [replaceRuns])
 
@@ -683,6 +674,7 @@ export default function App() {
         setSettingsOpen(false)
         setHelpOpen(false)
         setAskOpen(false)
+        setDistillDoneNote(notice => notice?.staged ? null : notice)
         setError(null)
         return content
       } catch {
@@ -1194,105 +1186,79 @@ export default function App() {
     }) => {
       const owner = currentVault.current
       if (!owner || switchingVault.current || activeDistill.current) return
-      const claim: ActiveDistill = { runId: options.runId, pausing: false, settled: false }
       const startView = navigationVersion.current
-      const inCurrentVault = (): boolean => currentVault.current === owner && !switchingVault.current
-      // Disable all start paths before React commits the busy state.
-      activeDistill.current = claim
-      setDistilling({ runId: claim.runId, phase: claim.runId ? 'resuming' : 'starting', done: 0, total: 0 })
       setDistillEstimate(options.estimate ?? null)
       setDistillDoneNote(null)
-      let off: (() => void) | undefined
-      try {
-        off = window.nodebook.onDistillProgress((runId, p) => {
-          if (activeDistill.current !== claim || claim.settled || !inCurrentVault()) return
-          if (claim.runId && claim.runId !== runId) return
-          claim.runId = runId
-          const phase = options.runId && p.phase === 'starting' ? 'resuming' : p.phase
-          setDistilling({ runId, phase, done: p.done, total: p.total, pausing: claim.pausing })
-        })
-        const res = await start()
-        if (!inCurrentVault()) return
-        // A delayed or failed list refresh must never make a completed run resumable again.
-        replaceRuns(currentRuns.current.map((run) => run.id === res.runId
-          ? { ...run, notes: res.stats.notes, unfinished: false, reading: res.reading }
-          : run))
-        if (navigationVersion.current === startView && !navigation.current && !noteHasChanges() && !configHasChanges()) {
-          setGraphOpen(false)
-          setAskOpen(false)
-          setReaderOrigin(null)
-          setDistillRun({ runId: res.runId, opening: ++bookOpening.current })
-        }
-        // Always say what happened: the run is STAGED, not in the vault — and a
-        // zero-note run must explain itself instead of showing a blank map.
-        const s = res.stats
-        // What the quote check did, in plain words — the same list explains a
-        // zero-note run and annotates a good one, so a drop is never silent.
-        const why: string[] = []
-        const d = s.droppedByReason
-        if (d.noEvidence > 0) why.push(`${d.noEvidence} point${d.noEvidence === 1 ? '' : 's'} had no quote`)
-        if (d.notFound > 0)
-          why.push(
-            `${d.notFound} quote${d.notFound === 1 ? " wasn't" : "s weren't"} found in the document`
-          )
-        if (d.ambiguous > 0)
-          why.push(
-            `${d.ambiguous} quote${d.ambiguous === 1 ? '' : 's'} matched in more than one place`
-          )
-        if (s.recovered > 0)
-          why.push(
-            `${s.recovered} quote${s.recovered === 1 ? ' was' : 's were'} found under a different passage and kept`
-          )
-        const preserved = res.figures?.length ?? 0
-        const onlyFigures = preserved > 0 && s.chunks === 0
-        const summary = s.notes === 0
-          ? 'No notes were staged with matching source quotes.'
-          : `Staged ${s.notes} note${s.notes === 1 ? '' : 's'}. Choose Merge to add them to your vault.`
-        setDistillDoneNote([
-          onlyFigures ? 'Staged the source document and its figures. Choose Merge to add them to your vault.' : summary,
-          figureCoverageText(preserved, res.figureCoverage?.skipped, res.figureCoverage?.uninspectedPages),
-          readingCoverageText(res.reading, onlyFigures),
-          ...why
-        ].filter(Boolean).join(' '))
-      } catch (e) {
-        if (!inCurrentVault()) return
-        // Cancelling is a choice, not a fault — say what happened, don't alarm.
-        // A cancelled run is PAUSED, not lost: what it already read is kept.
-        if (claim.pausing) {
-          setDistillDoneNote(
-            'Distilling paused. Completed steps are saved. Choose Resume under “Distilled runs” to continue.'
-          )
-        } else setError(e instanceof Error ? e.message : String(e))
-      } finally {
-        claim.settled = true
-        off?.()
-        if (activeDistill.current === claim) {
-          setDistilling((progress) => progress && { ...progress, settled: true })
-          // Keep the controls locked until the sidebar knows which runs can resume.
-          await refreshRuns(owner)
-          activeDistill.current = null
-          setDistilling(null)
-          setDistillEstimate(null)
-        }
-      }
+      await runCommand({
+        initial: { runId: options.runId, phase: options.runId ? 'resuming' : 'starting', done: 0, total: 0 },
+        isCurrent: () => currentVault.current === owner && !switchingVault.current,
+        subscribe: (report) => window.nodebook.onDistillProgress((id, progress) => {
+          report(id, options.runId && progress.phase === 'starting' ? { ...progress, phase: 'resuming' } : progress)
+        }),
+        execute: start,
+        onComplete: (res) => {
+          // A delayed or failed list refresh must never make a completed run resumable again.
+          replaceRuns(currentRuns.current.map((run) => run.id === res.runId
+            ? { ...run, notes: res.stats.notes, unfinished: false, reading: res.reading }
+            : run))
+          if (navigationVersion.current === startView && !navigation.current &&
+              !noteHasChanges() && !configHasChanges()) {
+            setGraphOpen(false)
+            setAskOpen(false)
+            setReaderOrigin(null)
+            setDistillRun({ runId: res.runId, opening: ++bookOpening.current })
+          }
+          // Always say what happened: the run is STAGED, not in the vault — and a
+          // zero-note run must explain itself instead of showing a blank map.
+          const s = res.stats
+          // What the quote check did, in plain words — the same list explains a
+          // zero-note run and annotates a good one, so a drop is never silent.
+          const why: string[] = []
+          const d = s.droppedByReason
+          if (d.noEvidence > 0) why.push(`${d.noEvidence} point${d.noEvidence === 1 ? '' : 's'} had no quote`)
+          if (d.notFound > 0)
+            why.push(
+              `${d.notFound} quote${d.notFound === 1 ? " wasn't" : "s weren't"} found in the document`
+            )
+          if (d.ambiguous > 0)
+            why.push(
+              `${d.ambiguous} quote${d.ambiguous === 1 ? '' : 's'} matched in more than one place`
+            )
+          if (s.recovered > 0)
+            why.push(
+              `${s.recovered} quote${s.recovered === 1 ? ' was' : 's were'} found under a different passage and kept`
+            )
+          const preserved = res.figures?.length ?? 0
+          const onlyFigures = preserved > 0 && s.chunks === 0
+          const summary = s.notes === 0
+            ? `No notes were staged with matching source quotes from “${res.sourceName}”.`
+            : `Staged ${s.notes} note${s.notes === 1 ? '' : 's'} from “${res.sourceName}”.`
+          setDistillDoneNote({
+            message: [
+              onlyFigures ? `Staged the source document and figures from “${res.sourceName}”.` : summary,
+              figureCoverageText(preserved, res.figureCoverage?.skipped, res.figureCoverage?.uninspectedPages),
+              readingCoverageText(res.reading, onlyFigures),
+              ...why
+            ].filter(Boolean).join(' '),
+            staged: { runId: res.runId, owner, canMerge: s.notes > 0 || onlyFigures }
+          })
+        },
+        onError: (reason, pauseRequested) => {
+          if (pauseRequested) {
+            setDistillDoneNote({
+              message: 'Distilling paused. Completed steps are saved. Choose Resume under “Distilled notes” to continue.'
+            })
+          } else setError(reason instanceof Error ? reason.message : String(reason))
+        },
+        afterRun: () => refreshRuns(owner)
+      })
     },
-    [configHasChanges, noteHasChanges, refreshRuns, replaceRuns]
+    [activeDistill, configHasChanges, noteHasChanges, refreshRuns, replaceRuns, runCommand]
   )
 
-  const pauseDistilling = useCallback(async () => {
-    const claim = activeDistill.current
-    if (!claim?.runId || claim.pausing || claim.settled || switchingVault.current) return
-    claim.pausing = true
-    setDistilling((progress) => progress && { ...progress, pausing: true })
-    try {
-      await window.nodebook.distillCancel(claim.runId)
-    } catch (err) {
-      if (activeDistill.current !== claim || claim.settled || switchingVault.current) return
-      claim.pausing = false
-      setDistilling((progress) => progress && { ...progress, pausing: false })
-      setError(`Couldn't pause distilling: ${String(err)}`)
-    }
-  }, [])
+  const pauseDistilling = (): Promise<void> => pauseCommand(
+    window.nodebook.distillCancel, (err) => setError(`Couldn't pause distilling: ${String(err)}`)
+  )
 
   const discardImport = useCallback((id: string) => {
     if (pendingImport.current === id) pendingImport.current = null
@@ -1310,7 +1276,7 @@ export default function App() {
     setReadingPlan(null)
     try {
       if (activeDistill.current) {
-        setError('A run is already in progress. Try again after it finishes or pauses.')
+        setError('Distilling is already in progress. Try again after it finishes or pauses.')
         return
       }
       await startDistilling(() => window.nodebook.distillRun(docId, focus, encoding, estimate.preparedId, mode), {
@@ -1319,7 +1285,7 @@ export default function App() {
     } finally {
       discardImport(docId)
     }
-  }, [discardImport, startDistilling])
+  }, [activeDistill, discardImport, startDistilling])
 
   const estimateThenRun = useCallback(
     async (docId: string, focus: string, encoding?: string, previewed?: DistillEstimate) => {
@@ -1375,7 +1341,7 @@ export default function App() {
     } finally {
       pickingImport.current = false
     }
-  }, [discardImport])
+  }, [activeDistill, discardImport])
 
   // Carry on a run that was cancelled or interrupted, from its own checkpoint.
   const resumeStagedRun = useCallback(
@@ -1389,9 +1355,8 @@ export default function App() {
   // Reopen a staged run's map from the sidebar list (a closed run map used to
   // be unreachable — the run looked lost even though it was staged on disk).
   const openStagedRun = useCallback(
-    (id: string) => {
-      const owner = currentVault.current
-      const canOpen = (): boolean => currentVault.current === owner && !switchingVault.current &&
+    (id: string, owner = currentVault.current) => {
+      const canOpen = (): boolean => owner !== null && currentVault.current === owner && !switchingVault.current &&
         activeDistill.current?.runId !== id && !discardingRuns.current.has(id) &&
         currentRuns.current.some((run) => run.id === id && !run.unfinished)
       if (!canOpen()) return
@@ -1405,7 +1370,7 @@ export default function App() {
         setDistillRun({ runId: id, opening: ++bookOpening.current })
       })
     },
-    [navigate]
+    [activeDistill, navigate]
   )
 
   const importBook = useCallback(() => {
@@ -1424,12 +1389,12 @@ export default function App() {
         setDistillRun({ runId: id, opening: ++bookOpening.current })
       } catch (err) {
         if (currentVault.current === owner && !switchingVault.current) {
-          setError(`Couldn’t open this book. ${err instanceof Error ? err.message : String(err)}`)
+          setError(`Couldn’t open these distilled notes. ${err instanceof Error ? err.message : String(err)}`)
         }
         return null
       }
     })
-  }, [navigate, refreshRuns])
+  }, [activeDistill, navigate, refreshRuns])
 
   const discardStagedRun = useCallback(
     (run: DistillRunInfo) => {
@@ -1442,8 +1407,8 @@ export default function App() {
       setConfirm({
         discardRunId: run.id,
         message: run.unfinished
-          ? `Discard the paused run “${run.id}”? What it has read so far is lost, and it can't be resumed.`
-          : `Discard the distilled run “${run.id}”? Its staged notes are deleted${
+          ? `Discard the paused distillation “${run.id}”? What it has read so far is lost, and it can't be resumed.`
+          : `Discard the distilled notes “${run.id}”? The staged notes are deleted${
               run.merged
                 ? ' (notes already merged into your vault stay, but Undo stops working)'
                 : ''
@@ -1459,6 +1424,7 @@ export default function App() {
               await window.nodebook.distillRemove(run.id)
               if (currentVault.current !== owner || switchingVault.current) return
               replaceRuns(currentRuns.current.filter(({ id }) => id !== run.id))
+              setDistillDoneNote((notice) => notice?.staged?.runId === run.id ? null : notice)
               setDistillRun((cur) => (cur?.runId === run.id ? null : cur))
               setReaderOrigin((cur) => cur?.book?.runId === run.id ? null : cur)
               await refreshRuns(owner)
@@ -1473,7 +1439,7 @@ export default function App() {
         }
       })
     },
-    [refreshRuns, replaceRuns]
+    [activeDistill, refreshRuns, replaceRuns]
   )
 
   // Merge a run into the vault (an explicit, confirmed, reversible write). The
@@ -1512,6 +1478,7 @@ export default function App() {
       const res = await window.nodebook.distillMerge(runId, { sameAs })
       if (currentVault.current !== owner || switchingVault.current) return
       applyMergeStatus(runId, { merged: true, folder: res.folder, count: res.count })
+      setDistillDoneNote((notice) => notice?.staged?.runId === runId ? null : notice)
       void refreshRuns(owner)
     } catch (err) {
       if (currentVault.current === owner && !switchingVault.current) setError(String(err))
@@ -1529,10 +1496,10 @@ export default function App() {
       if (currentVault.current !== owner || switchingVault.current) return
       applyMergeStatus(distillRun.runId, { merged: false })
       if (currentDistillRun.current?.runId === distillRun.runId) {
-        setDistillDoneNote(
-          `Undone — ${r.removed} note${r.removed === 1 ? '' : 's'} removed` +
-          (r.trashed > 0 ? `, ${r.trashed} edited note${r.trashed === 1 ? '' : 's'} moved to the Trash.` : '.')
-        )
+        setDistillDoneNote({
+          message: `Undone — ${r.removed} note${r.removed === 1 ? '' : 's'} removed` +
+            (r.trashed > 0 ? `, ${r.trashed} edited note${r.trashed === 1 ? '' : 's'} moved to the Trash.` : '.')
+        })
       }
       void refreshRuns(owner)
     } catch (err) {
@@ -1555,7 +1522,7 @@ export default function App() {
         dismissed: previous?.run === distillRun && previous.status.merged && status.merged && previous.dismissed
       }))
     }).catch((err) => {
-      if (isCurrent()) setError(`Couldn't read the run's merge status: ${String(err)}`)
+      if (isCurrent()) setError(`Couldn't check whether these notes were merged: ${String(err)}`)
     })
   }, [distillRun])
 
@@ -1632,6 +1599,12 @@ export default function App() {
   const showRightPanel = noteVisible
   const mapPaneVisible = !askOpen && !helpOpen && !settingsOpen
   const bookVisible = mapPaneVisible && !!distillRun
+  const stagedNotice = distillDoneNote?.staged
+  const openNoticeBook = stagedNotice && bookVisible && distillRun.runId === stagedNotice.runId
+  const canOpenNoticeBook = stagedNotice && stagedNotice.owner === currentVault.current &&
+    !openNoticeBook && !navigating && !discardingRuns.current.has(stagedNotice.runId) &&
+    activeDistill.current?.runId !== stagedNotice.runId &&
+    stagedRuns.some((run) => run.id === stagedNotice.runId && !run.unfinished)
   const graphVisible = mapPaneVisible && graphOpen && !distillRun
   const mountedBook = distillRun ?? readerOrigin?.book
   const bookInfo = stagedRuns.find((run) => run.id === mountedBook?.runId)
@@ -1655,17 +1628,17 @@ export default function App() {
     <OpenFigure.Provider value={setViewFigure}>
     <div className={`app${showRightPanel ? '' : ' app--no-right'}`}>
       <aside className="sidebar">
-        <div className="vault-actions">
-          <button className="open-btn" onClick={openVault}>
-            Open vault
-          </button>
-          <button className="open-btn" onClick={newVault}>
-            New vault
-          </button>
-        </div>
-        {vault && (
-          <div className="vault-heading">
-            <div className="vault-path" title={vault}>{vault.split('/').pop()}</div>
+        <div className="sidebar-controls">
+          {vault && <div className="vault-path" title={vault}>{vault.split('/').pop()}</div>}
+          <div className="vault-switcher">
+            <button className="open-btn" onClick={openVault}>
+              Open vault
+            </button>
+            <button className="open-btn" onClick={newVault}>
+              New vault
+            </button>
+          </div>
+          {vault && (
             <div className="vault-actions">
               <button className="vault-map-link" type="button" onClick={() => showActiveMap(true)}>
                 Whole vault map
@@ -1675,140 +1648,140 @@ export default function App() {
                 Distill vault…
               </button>
             </div>
-          </div>
-        )}
-        {vault && (
-          <input
-            ref={searchRef}
-            className="search-box"
-            placeholder={`Search notes…  ${navigator.platform.startsWith('Mac') ? '⌘K' : 'Ctrl+K'}`}
-            value={query}
-            aria-label="Search notes"
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setResults([])
-              setFigureHits([])
-            }}
-            onKeyDown={(e) => {
-              if (!results.length && !figureHits.length) return
-              const first = searchList.current?.querySelector<HTMLButtonElement>('.search-hit')
-              if (e.key === 'ArrowDown' && first) {
-                e.preventDefault()
-                first.focus()
-              } else if (e.key === 'Enter') {
-                e.preventDefault()
-                first?.click()
-              }
-            }}
-          />
-        )}
-        {vault && <TalkPanel talk={talk} distilling={distillBusy} />}
-        {vault &&
-          (talk.canAsk ? (
-            <button className="ask-open-btn" onClick={openAsk}>
-              💬 Ask your notes
-            </button>
-          ) : (
-            // Same setup-CTA pattern as semantic search (shared styling, own
-            // class): the feature is real but needs a provider — route to
-            // Settings instead of hiding it.
-            <button className="ask-cta" onClick={openSettings}>
-              💬 Ask your notes — set up a chat provider{' '}
-              <span className="talk-cta-note">
-                (Ollama or your ChatGPT plan's Codex app work)
-              </span>
-            </button>
-          ))}
-        {vault && (
-          <div className="runs-section">
-            <div className="runs-header">Distilled runs</div>
-            <button type="button" className="import-book-button" onClick={importBook} disabled={navigating || distillBusy}>
-              Open distilled book…
-            </button>
-            {stagedRuns.map((r) => {
-              const label = r.title ?? r.id
-              const activity = distilling?.runId === r.id ? distilling : null
-              const discardDisabled = !!activity || discardingRuns.current.has(r.id)
-              const openDisabled = discardDisabled || (r.unfinished && distillBusy)
-              let status = r.merged ? 'merged' : `${r.notes} note${r.notes === 1 ? '' : 's'}`
-              if (r.unfinished) status = 'paused'
-              if (activity) {
-                status = activity.phase === 'resuming' ? 'resuming' : 'distilling'
-                if (activity.settled) status = 'finishing'
-                if (activity.pausing) status = 'pausing'
-              }
-              const open = (): void => {
-                if (openDisabled) return
-                if (r.unfinished) resumeStagedRun(r.id)
-                else openStagedRun(r.id)
-              }
-              return (
-                <div
-                  key={r.id}
-                  className="run-item" data-run-id={r.id}
-                  role="group"
-                  aria-label={`Distilled run ${label}`}
-                  data-open-disabled={openDisabled}
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    if (e.detail <= 1 && !(e.target as HTMLElement).closest('button')) open()
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.target !== e.currentTarget || e.repeat || (e.key !== 'Enter' && e.key !== ' ')) return
-                    e.preventDefault()
-                    open()
-                  }}
-                >
-                  <button
-                    className="run-item-open"
-                    type="button"
-                    aria-label={activity ? `${label}, ${status}` : `${r.unfinished ? 'Resume' : 'Open'} run ${label}`}
-                    disabled={openDisabled}
+          )}
+          {vault && (
+            <input
+              ref={searchRef}
+              className="search-box"
+              placeholder={`Search notes…  ${navigator.platform.startsWith('Mac') ? '⌘K' : 'Ctrl+K'}`}
+              value={query}
+              aria-label="Search notes"
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setResults([])
+                setFigureHits([])
+              }}
+              onKeyDown={(e) => {
+                if (!results.length && !figureHits.length) return
+                const first = searchList.current?.querySelector<HTMLButtonElement>('.search-hit')
+                if (e.key === 'ArrowDown' && first) {
+                  e.preventDefault()
+                  first.focus()
+                } else if (e.key === 'Enter') {
+                  e.preventDefault()
+                  first?.click()
+                }
+              }}
+            />
+          )}
+          {vault && <TalkPanel talk={talk} distilling={distillBusy} />}
+          {vault &&
+            (talk.canAsk ? (
+              <button className="ask-open-btn" onClick={openAsk}>
+                💬 Ask your notes
+              </button>
+            ) : (
+              // Same setup-CTA pattern as semantic search (shared styling, own
+              // class): the feature is real but needs a provider — route to
+              // Settings instead of hiding it.
+              <button className="ask-cta" onClick={openSettings}>
+                💬 Ask your notes — set up a chat provider{' '}
+                <span className="talk-cta-note">
+                  (Ollama or your ChatGPT plan's Codex app work)
+                </span>
+              </button>
+            ))}
+          {vault && (
+            <div className="runs-section">
+              <div className="runs-header">Distilled notes</div>
+              <button type="button" className="import-book-button" onClick={importBook} disabled={navigating || distillBusy}>
+                Open distilled notes…
+              </button>
+              {stagedRuns.map((r) => {
+                const label = r.title ?? r.id
+                const activity = distilling?.runId === r.id ? distilling : null
+                const discardDisabled = !!activity || discardingRuns.current.has(r.id)
+                const openDisabled = discardDisabled || (r.unfinished && distillBusy)
+                let status = r.merged ? 'merged' : `${r.notes} note${r.notes === 1 ? '' : 's'}`
+                if (r.unfinished) status = 'paused'
+                if (activity) {
+                  status = activity.phase === 'resuming' ? 'resuming' : 'distilling'
+                  if (activity.settled) status = 'finishing'
+                  if (activity.pausing) status = 'pausing'
+                }
+                const open = (): void => {
+                  if (openDisabled) return
+                  if (r.unfinished) resumeStagedRun(r.id)
+                  else openStagedRun(r.id)
+                }
+                return (
+                  <div
+                    key={r.id}
+                    className="run-item" data-run-id={r.id}
+                    role="group"
+                    aria-label={`Distilled notes for ${label}`}
+                    data-open-disabled={openDisabled}
+                    tabIndex={-1}
                     onClick={(e) => {
-                      if (e.detail <= 1) open()
+                      if (e.detail <= 1 && !(e.target as HTMLElement).closest('button')) open()
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget || e.repeat || (e.key !== 'Enter' && e.key !== ' ')) return
+                      e.preventDefault()
+                      open()
                     }}
                   >
-                    <span className="run-item-name" title={label}>{label}</span>
-                    <span className="run-item-meta">{r.sourceKind === 'vault' ? `Vault · ${status}` : status}</span>
-                  </button>
-                  {r.unfinished && !activity && (
                     <button
-                      className="run-item-resume"
+                      className="run-item-open"
                       type="button"
-                      title="Carry on where this run stopped"
+                      aria-label={activity ? `${label}, ${status}` : `${r.unfinished ? 'Resume distilling' : 'Open notes for'} ${label}`}
                       disabled={openDisabled}
                       onClick={(e) => {
                         if (e.detail <= 1) open()
                       }}
                     >
-                      Resume
+                      <span className="run-item-name" title={label}>{label}</span>
+                      <span className="run-item-meta">{r.sourceKind === 'vault' ? `Vault · ${status}` : status}</span>
                     </button>
-                  )}
-                  <button
-                    className="run-item-del"
-                    type="button"
-                    aria-label={`Discard run ${label}`}
-                    title="Discard this staged run"
-                    disabled={discardDisabled}
-                    onClick={() => discardStagedRun(r)}
-                  >
-                    ✕
-                  </button>
-                  {r.focus && (
-                    <span className="run-item-focus" title={r.focus}>
-                      Focus: {r.focus}
-                    </span>
-                  )}
-                  {!!r.themes?.length && (
-                    <span className="run-item-themes" title={r.themes.join(' · ')}>
-                      {r.themes.join(' · ')}
-                    </span>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
+                    {r.unfinished && !activity && (
+                      <button
+                        className="run-item-resume"
+                        type="button"
+                        title="Resume distilling"
+                        disabled={openDisabled}
+                        onClick={(e) => {
+                          if (e.detail <= 1) open()
+                        }}
+                      >
+                        Resume
+                      </button>
+                    )}
+                    <button
+                      className="run-item-del"
+                      type="button"
+                      aria-label={`Discard ${r.unfinished ? 'paused distillation' : 'notes'} for ${label}`}
+                      title={r.unfinished ? 'Discard paused distillation' : 'Discard notes'}
+                      disabled={discardDisabled}
+                      onClick={() => discardStagedRun(r)}
+                    >
+                      ✕
+                    </button>
+                    {r.focus && (
+                      <span className="run-item-focus" title={r.focus}>
+                        Focus: {r.focus}
+                      </span>
+                    )}
+                    {!!r.themes?.length && (
+                      <span className="run-item-themes" title={r.themes.join(' · ')}>
+                        {r.themes.join(' · ')}
+                      </span>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
         {query.trim() ? (
           <ul className="search-results" ref={searchList}
             onKeyDown={(e) => {
@@ -1900,7 +1873,7 @@ export default function App() {
               vaultDistill={bookInfo?.sourceKind === 'vault'}
               readingSummary={bookInfo && !bookInfo.unfinished ? readingCoverageText(bookInfo.reading) : undefined}
               exportAction={bookVisible && bookInfo && !bookInfo.unfinished ? (
-                <button type="button" className="status-btn" onClick={() => setExportBook(mountedBook)}>Export book…</button>
+                <button type="button" className="status-btn" onClick={() => setExportBook(mountedBook)}>Export notes…</button>
               ) : undefined}
               themeOverviewThreshold={themeOverviewThreshold}
               active={bookVisible}
@@ -1914,7 +1887,7 @@ export default function App() {
                 <button type="button" className="status-btn distill-merge-btn"
                   onClick={mergeStatus.status.merged ? () => void undoMerge() : mergeDistillRun}
                   disabled={!!currentMergeWork}>
-                  {currentMergeWork?.label ?? (mergeStatus.status.merged ? 'Undo merge' : bookInfo?.sourceKind === 'vault' ? 'Merge notes…' : 'Merge book…')}
+                  {currentMergeWork?.label ?? (mergeStatus.status.merged ? 'Undo merge' : 'Merge notes…')}
                 </button>
               ) : undefined}
               statusSlot={bookVisible ? appControls : undefined}
@@ -1947,7 +1920,7 @@ export default function App() {
               ← Back to {citationOrigin.note.name}
             </button>}
             {readerOrigin && <button type="button" className="graph-ctl" onClick={backToMap}>
-              ← Back to {readerOrigin.book?.runId ?? 'map'}
+              ← Back to {readerOrigin.book ? (bookInfo?.title ?? readerOrigin.book.runId) : 'map'}
             </button>}
           </div>
         )}
@@ -2120,15 +2093,24 @@ export default function App() {
           )}
           onCancel={() => discardImport(readingPlan.docId)} />
       ) : (
-        <Confirm message={readingPlan.estimate.vault
-          ? `${vaultReadingDisclosure(readingPlan.estimate, 'full')} ${readingSteps(readingPlan.estimate.full.calls)} planned. Your focus and draft note text may also be sent. The result stays staged until you merge it.`
-          : readingWarnings}
-          confirmLabel={readingPlan.estimate.vault ? 'Distill vault' :
-            readingPlan.estimate.full.calls === 0 ? 'Save figures' : 'Continue with extracted text'}
-          onConfirm={() => void startPreparedReading(
-            readingPlan.docId, readingPlan.focus, readingPlan.encoding, readingPlan.estimate
-          )}
-          onCancel={() => discardImport(readingPlan.docId)} />
+        <CommandPreview
+          title="Review reading plan"
+          description={readingPlan.estimate.vault
+            ? `${vaultReadingDisclosure(readingPlan.estimate, 'full')} ${readingSteps(readingPlan.estimate.full.calls)} planned. Your focus and draft note text may also be sent. The result stays staged until you merge it.`
+            : readingWarnings}
+          onCancel={() => discardImport(readingPlan.docId)}
+          actions={<>
+            <button className="modal-btn" type="button" onClick={() => discardImport(readingPlan.docId)}>
+              Cancel
+            </button>
+            <button className="modal-btn modal-btn-primary" type="button" onClick={() => void startPreparedReading(
+              readingPlan.docId, readingPlan.focus, readingPlan.encoding, readingPlan.estimate
+            )}>
+              {readingPlan.estimate.vault ? 'Distill vault' :
+                readingPlan.estimate.full.calls === 0 ? 'Save figures' : 'Continue with extracted text'}
+            </button>
+          </>}
+        />
       ))}
       {prompt && (
         <Prompt
@@ -2177,50 +2159,37 @@ export default function App() {
       )}
       <div className="app-notices">
         {preparingImport && !distilling && (
-          <div className="distill-toast" role="status">
-            Preparing document…
-            <button className="distill-cancel" onClick={() => discardImport(preparingImport)}>Cancel</button>
-          </div>
+          <CommandProgress label="Preparing document…" action={{
+            label: 'Cancel',
+            onClick: () => discardImport(preparingImport)
+          }} />
         )}
         {distilling && (
-          <div className="distill-toast" role="status">
-            <span className="distill-spinner" aria-hidden="true" />
-            <span className="distill-toast-lines">
-              {distillEstimate && (
-                <span className="distill-toast-plan">
-                  {distillEstimate.calls === 0 ? 'Saving the source and figures.' :
-                    `Planned reading is ${readingSteps(distillEstimate.calls)} covering ${coveragePercent(distillEstimate.coverage)} of the extracted text.`}
-                </span>
-              )}
-              <span className="distill-toast-label">
-                {distilling.pausing ? 'Pausing…' : distilling.settled ? 'Updating distilled runs…' : (
-                  <>
-                    Distilling…{' '}
-                    {({
-                      resuming: 'resuming',
-                      chunking: 'reading',
-                      extracting: 'extracting concepts',
-                      finalizing: 'writing notes',
-                      themes: 'grouping into themes',
-                      done: 'done'
-                    } as Record<string, string>)[distilling.phase] ?? 'starting'}
-                    {distilling.total > 0 ? ` (${distilling.done}/${distilling.total})` : ''}
-                  </>
-                )}
-              </span>
-            </span>
-            {distilling.runId && (
-              <button
-                className="distill-cancel"
-                type="button"
-                title="Pause and keep reading progress"
-                disabled={distilling.pausing || distilling.settled}
-                onClick={() => void pauseDistilling()}
-              >
-                Pause
-              </button>
+          <CommandProgress
+            spinning
+            plan={distillEstimate && (distillEstimate.calls === 0 ? 'Saving the source and figures.' :
+              `Planned reading is ${readingSteps(distillEstimate.calls)} covering ${coveragePercent(distillEstimate.coverage)} of the extracted text.`)}
+            label={distilling.pausing ? 'Pausing…' : distilling.settled ? 'Updating distilled notes…' : (
+              <>
+                Distilling…{' '}
+                {({
+                  resuming: 'resuming',
+                  chunking: 'reading',
+                  extracting: 'extracting concepts',
+                  finalizing: 'writing notes',
+                  themes: 'grouping into themes',
+                  done: 'done'
+                } as Record<string, string>)[distilling.phase] ?? 'starting'}
+                {distilling.total > 0 ? ` (${distilling.done}/${distilling.total})` : ''}
+              </>
             )}
-          </div>
+            action={distilling.runId ? {
+              label: 'Pause',
+              title: 'Pause and keep reading progress',
+              disabled: distilling.pausing || distilling.settled,
+              onClick: () => void pauseDistilling()
+            } : undefined}
+          />
         )}
         {bookVisible && mergeStatus?.status.merged && !mergeStatus.dismissed && (
           <div className="distill-merged-banner" role="status">
@@ -2236,28 +2205,19 @@ export default function App() {
           </div>
         )}
         {distillDoneNote && (
-          <div className="distill-coverage-banner" role="status">
-            <span>{distillDoneNote}</span>
-            <button
-              className="distill-coverage-close"
-              aria-label="Dismiss"
-              onClick={() => setDistillDoneNote(null)}
-            >
-              ✕
-            </button>
-          </div>
+          <CommandNotice
+            onDismiss={() => setDistillDoneNote(null)}
+            action={canOpenNoticeBook ? {
+              label: 'Open staged notes',
+              onClick: () => openStagedRun(stagedNotice.runId, stagedNotice.owner)
+            } : undefined}
+          >
+            {distillDoneNote.message}
+            {openNoticeBook && stagedNotice.canMerge && mergeStatus?.status.merged === false && ' Choose Merge to add them to your vault.'}
+          </CommandNotice>
         )}
         {error && (
-          <div className="error-banner" role="alert">
-            <span>{error}</span>
-            <button
-              className="error-banner-close"
-              aria-label="Dismiss"
-              onClick={() => setError(null)}
-            >
-              ✕
-            </button>
-          </div>
+          <CommandNotice kind="error" onDismiss={() => setError(null)}>{error}</CommandNotice>
         )}
       </div>
       {viewFigure && <FigureDialog
