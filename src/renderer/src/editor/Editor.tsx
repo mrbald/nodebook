@@ -10,6 +10,7 @@ import { GFM } from '@lezer/markdown'
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete'
 import { searchKeymap } from '@codemirror/search'
 import { useCodeMirror } from './useCodeMirror'
+import { findInReading } from './findInReading'
 import { livePreview } from './livePreview'
 import { followLink, sourceLinks } from './sourceLinks'
 import { codeBlockFont } from './codeBlocks'
@@ -147,7 +148,7 @@ export function Editor({
       case 'live':
         return [highlightActiveLine(), preview(true)]
       case 'reading':
-        return [preview(false), EditorState.readOnly.of(true), EditorView.editable.of(false)]
+        return [preview(false), EditorState.readOnly.of(true), EditorView.editable.of(false), findInReading]
     }
   }, [mode, notePath, openFigure])
 

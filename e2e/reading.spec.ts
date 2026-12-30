@@ -70,3 +70,16 @@ test('external links are visually distinct (separate class from wikilinks)', asy
   await expect(page.locator('.cm-md-link', { hasText: 'site' })).toBeVisible()
   await expect(page.locator('.cm-wikilink')).toHaveText(['the real one', 'Missing']) // Real + Missing, not the external one
 })
+
+test('find opens in Reading, and the keyboard scrolls the note again after it closes', async () => {
+  await page.locator('.cm-content').getByText('const x').click()
+  await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+f`)
+  const find = page.locator('.cm-search input[name="search"]')
+  await expect(find).toBeFocused()
+  await expect(page.locator('.cm-search input[name="replace"]')).toHaveCount(0)
+  await page.keyboard.type('external')
+  await expect(page.locator('.cm-searchMatch')).toHaveText(['external'])
+  await page.keyboard.press('Escape')
+  await expect(find).toHaveCount(0)
+  await expect(page.locator('.cm-scroller')).toBeFocused()
+})
