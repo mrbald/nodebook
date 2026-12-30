@@ -62,7 +62,7 @@ import {
   type JudgeSheet
 } from '../src/main/distill/eval/judge'
 import { makeChatModel } from '../src/main/rag/chat'
-import type { ChatModel, ProviderConfig, ProviderKind } from '../src/main/rag/provider'
+import { environmentKey, type ChatModel, type ProviderConfig, type ProviderKind } from '../src/main/rag/provider'
 
 const FIXTURES_DIR = join(__dirname, '..', 'e2e', 'fixtures', 'distill')
 const OUT_DIR = join(__dirname, 'out')
@@ -191,20 +191,13 @@ function modelFromEnv(
 
   delete process.env.NODEBOOK_E2E
 
-  const isCli = kind === 'codex-cli' || kind === 'claude-cli' || kind === 'cli'
-  const apiKey = isCli
-    ? undefined
-    : kind === 'anthropic'
-      ? process.env.ANTHROPIC_API_KEY
-      : process.env.OPENAI_API_KEY
-
   const info: ModelInfo = { provider: kind, model: env('MODEL') }
   const chat = makeChatModel({
     kind: kind as ProviderKind,
     model: info.model,
     baseUrl: env('BASE_URL'),
     command: env('COMMAND'),
-    apiKey,
+    apiKey: environmentKey(kind),
     onModel: (model) => {
       info.reported = model
     },

@@ -1,11 +1,10 @@
-import {
-  closeSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, promises as fs, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
-} from 'fs'
+import { lstatSync, mkdirSync, promises as fs, readdirSync, renameSync } from 'fs'
 import { basename, dirname, join, resolve } from 'path'
 import { setImmediate as yieldToLoop } from 'timers/promises'
 import { headerAliases } from './harvest'
 import { occupied, reallyWithinRoot, validName } from './paths'
-import { hasTwin, renameHeading, settledPlanner } from './renameHeading'
+import { writeNew } from './diskWrite'
+import { followHeadings, hasTwin, headingsOf, renameHeading, type ChangedHeadings } from './renameHeading'
 import { renamePlanner, type LinkEdit } from './renameLinks'
 import type { HeadingRef } from '../shared/markdown/headings'
 import type { NoteAlias } from '../shared/markdown/resolveTarget'
@@ -27,29 +26,6 @@ function unlessTaken(make: () => void): boolean {
     if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false
     throw err
   }
-}
-
-/** Write a new file, unless something already has the name. A write that fails
- *  part-way, as on a full disk, leaves nothing behind. If another program put
- *  its own file or text there meanwhile, that stays. */
-export function writeNew(path: string, content: string): boolean {
-  return unlessTaken(() => {
-    const fd = openSync(path, 'wx')
-    const { ino, dev } = fstatSync(fd, { bigint: true })
-    let written = false
-    try {
-      writeFileSync(fd, content)
-      fsyncSync(fd)
-      written = true
-    } finally {
-      try {
-        closeSync(fd)
-      } finally {
-        const there = written ? undefined : lstatSync(path, { bigint: true, throwIfNoEntry: false })
-        if (there?.ino === ino && there.dev === dev && Buffer.from(content).indexOf(readFileSync(path)) === 0) rmSync(path)
-      }
-    }
-  })
 }
 
 /** Create a note, with any folders it needs. Null for a bad name or place, or
@@ -150,14 +126,37 @@ export async function planLinks(root: string, oldPath: string, newPath: string):
   const vault = await readVault(root)
   const { paths, contents, unread } = vault
   const plan: LinkPlan = { edits: [], broken: 0, unread: unread.map((path) => moves.get(path) ?? path) }
-  const planner = renamePlanner({ paths, moves, root, aliases: vaultAliases(vault) })
+  const aliases = vaultAliases(vault)
+  const planner = renamePlanner({ paths, moves, root, aliases })
+  const edits = new Map<string, LinkEdit>()
+  const after = new Map<string, string>()
+  const changed = new Map<string, ChangedHeadings>()
   let seen = 0
-  for (const [path, content] of contents) {
+  for (const [old, content] of contents) {
     if (++seen % 100 === 0) await yieldToLoop()
-    const { edit, broken } = planner.edit(path, content)
-    if (edit) plan.edits.push(edit)
+    const { edit, broken } = planner.edit(old, content)
     plan.broken += broken
+    const path = moves.get(old) ?? old
+    after.set(path, edit?.after ?? content)
+    if (!edit) continue
+    edits.set(path, edit)
+    const headings = { before: headingsOf(content), after: headingsOf(edit.after) }
+    if (headings.after.some(({ text }, i) => text !== headings.before[i]?.text)) changed.set(path, headings)
   }
+  // A heading that names the note has new words now, and links can lead to it.
+  if (changed.size) {
+    const moved = (path: string): string => moves.get(path) ?? path
+    const more = await followHeadings({
+      contents: after, changed, paths: paths.map(moved), pause: yieldToLoop,
+      aliases: aliases.map(({ alias, path }) => ({ alias, path: moved(path) }))
+    })
+    plan.broken += more.broken + more.wrong
+    for (const [path, edit] of more.edits) {
+      const first = edits.get(path)
+      edits.set(path, first ? { ...edit, before: first.before, links: first.links + edit.links } : edit)
+    }
+  }
+  plan.edits = [...edits.values()]
   return plan
 }
 
@@ -183,15 +182,13 @@ export async function planHeading(
   const renamed = renameHeading(path, before, heading, words)
   const note: LinkEdit = { path, before, after: renamed.content, links: 0 }
   const plan: HeadingPlan = { note, edits: [], broken: 0, wrong: 0, twin: hasTwin(renamed), unread: vault.unread }
-  const { planner, own } = settledPlanner({ path, renamed, paths: vault.paths, aliases: vaultAliases(vault) })
-  let seen = 0
-  for (const [file, content] of vault.contents) {
-    if (++seen % 100 === 0) await yieldToLoop()
-    const { edit, broken, wrong } = file === path ? own : planner.edit(file, content)
-    if (edit && file === path) plan.note = { ...edit, before }
-    else if (edit) plan.edits.push(edit)
-    plan.broken += broken
-    plan.wrong += wrong
-  }
-  return plan
+  const { from, to } = renamed
+  const { edits, broken, wrong } = await followHeadings({
+    contents: new Map(vault.contents).set(path, renamed.content),
+    changed: new Map([[path, { before: renamed.before, after: renamed.after, words: { from, to } }]]),
+    paths: vault.paths, aliases: vaultAliases(vault), pause: yieldToLoop
+  })
+  const own = edits.get(path)
+  edits.delete(path)
+  return { ...plan, note: own ? { ...own, before } : note, edits: [...edits.values()], broken, wrong }
 }

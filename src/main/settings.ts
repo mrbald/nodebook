@@ -1,10 +1,9 @@
 import { app } from 'electron'
 import { join } from 'path'
 import { existsSync, writeFileSync, readFileSync } from 'fs'
-import { parse as parseToml } from 'smol-toml'
 import { DEFAULT_EMBED_MODEL, type Settings } from '../shared/types'
-import { DEFAULTS, DEFAULT_TOML, parseSettings, settingsSyntaxError } from '../shared/settings'
-import type { ProviderConfig } from './rag/provider'
+import { DEFAULTS, DEFAULT_TOML, fileApiKey, parseSettings, settingsSyntaxError } from '../shared/settings'
+import { environmentKey, type ProviderConfig } from './rag/provider'
 
 export * from '../shared/settings'
 export { DEFAULT_EMBED_MODEL }
@@ -46,29 +45,21 @@ export function readSettings(): Settings {
 /**
  * The chat ProviderConfig for "Ask", including the API key — read from the
  * environment first (ANTHROPIC_API_KEY / OPENAI_API_KEY), then the settings file.
- * A key in the environment goes only to the provider it is named for. Ollama
- * needs none, and its address can be another computer.
+ * One in the file can name its provider in `apiKeyFor`, and then no other gets it.
  * Stays in main: the key is never returned to the renderer. `null` when chat is
  * off (`provider = "none"`).
  */
 export function chatProviderConfig(): ProviderConfig | null {
   const s = readSettings()
   if (s.talk.chat.provider === 'none') return null
-  let chatRaw: Record<string, unknown> = {}
+  let inFile: ReturnType<typeof fileApiKey> = null
   try {
-    const raw = parseToml(readFileSync(settingsPath(), 'utf8')) as Record<string, unknown>
-    const talkRaw = (raw.talk ?? {}) as Record<string, unknown>
-    chatRaw = (talkRaw.chat ?? {}) as Record<string, unknown>
+    inFile = fileApiKey(readFileSync(settingsPath(), 'utf8'))
   } catch {
     /* fall through to env-only */
   }
-  const tomlKey = typeof chatRaw.apiKey === 'string' ? chatRaw.apiKey : ''
-  const envKey =
-    s.talk.chat.provider === 'anthropic'
-      ? process.env.ANTHROPIC_API_KEY
-      : s.talk.chat.provider === 'openai-compat'
-        ? process.env.OPENAI_API_KEY
-        : undefined
+  const tomlKey = inFile && (!inFile.owner || inFile.owner === s.talk.chat.provider) ? inFile.key : ''
+  const envKey = environmentKey(s.talk.chat.provider)
   // API keys are only meaningful for HTTP providers — CLI backends authenticate
   // via the CLI's own sign-in (codex login, claude auth login), never a key.
   const isCli =

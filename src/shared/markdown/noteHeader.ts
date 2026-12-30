@@ -10,12 +10,6 @@ export function startsHeader(line: string): boolean | undefined {
   return /^\s*(?:#|$)/.test(line) ? undefined : KEY.test(line)
 }
 
-/** What a header line says after its key, or null when it has none. */
-export function headerValue(line: string): string | null {
-  const key = KEY.exec(line)
-  return key && line.slice(key[0].length)
-}
-
 /** Length of a real YAML header. A note can also open with a `---` rule. */
 export function headerLength(content: string): number {
   const match = HEADER.exec(content)

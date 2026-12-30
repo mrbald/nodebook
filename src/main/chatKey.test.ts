@@ -25,6 +25,12 @@ it('gives a key from the environment only to the provider it is named for', () =
   expect(key('anthropic')).toBe('anthropic')
   expect(key('openai-compat')).toBe('openai')
   for (const provider of ['ollama', 'codex-cli', 'claude-cli', 'cli']) expect(key(provider), provider).toBeUndefined()
-  // A key the reader wrote in the file is for the provider in the same file.
+  // One the reader wrote in the file is for the provider there, unless the file names another.
   expect(key('ollama', 'apiKey = "mine"\n')).toBe('mine')
+  const owned = 'apiKey = "mine"\napiKeyFor = "openai-compat"\n'
+  expect(key('ollama', owned)).toBeUndefined()
+  vi.stubEnv('OPENAI_API_KEY', '')
+  vi.stubEnv('ANTHROPIC_API_KEY', '')
+  expect(key('anthropic', owned)).toBeUndefined()
+  expect(key('openai-compat', owned)).toBe('mine')
 })

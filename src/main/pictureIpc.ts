@@ -3,7 +3,7 @@ import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import { statSync } from 'fs'
 import { basename } from 'path'
 import type { PictureTarget } from '../shared/types'
-import { atomicWrite } from './distill/artifact'
+import { atomicWrite, writeNew } from './diskWrite'
 import { pictureBytes, pictureFormat, pictureName, type PictureFormat } from './picture'
 
 /** What is at `path` now, to tell a later file from the one the reader agreed to replace. */
@@ -43,9 +43,8 @@ export function registerPictureIpc(window: () => BrowserWindow | null): void {
     if (!target || target.token !== token) throw new Error('Choose where to save the picture again.')
     chosen = null
     const bytes = pictureBytes(target.format, data)
-    if (version(target.path) !== target.replaces) {
-      throw new Error(`“${basename(target.path)}” changed after you chose it, so nothing was saved. Try again.`)
-    }
-    atomicWrite(target.path, bytes)
+    const { path, replaces } = target
+    const saved = replaces ? atomicWrite(path, bytes, () => version(path) === replaces) : writeNew(path, bytes)
+    if (!saved) throw new Error(`“${basename(path)}” changed after you chose it, so nothing was saved. Try again.`)
   })
 }

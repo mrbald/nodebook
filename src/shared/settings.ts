@@ -362,14 +362,17 @@ export function setSetting(
   }
 }
 
-/** Whether the file holds an API key of its own. The form never shows the key. */
-export function hasApiKey(raw: string): boolean {
+/** The API key in the file and the provider it is for, if the file says so. The
+ *  form writes `apiKeyFor` when the reader leaves a provider, so that the key of
+ *  one never goes to another. */
+export function fileApiKey(raw: string): { key: string; owner: string } | null {
   try {
     const { talk } = parse(raw)
     const chat = isTable(talk) ? talk.chat : undefined
-    return isTable(chat) && typeof chat.apiKey === 'string' && chat.apiKey !== ''
+    if (!isTable(chat) || typeof chat.apiKey !== 'string' || !chat.apiKey) return null
+    return { key: chat.apiKey, owner: typeof chat.apiKeyFor === 'string' ? chat.apiKeyFor : '' }
   } catch {
-    return false
+    return null
   }
 }
 

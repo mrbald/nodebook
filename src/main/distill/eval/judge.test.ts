@@ -98,7 +98,8 @@ describe('judgePrompt', () => {
 describe('readJudgement', () => {
   it('accepts a yes whose quote is in the source, across a line break', () => {
     const idea = readIdea({ verdict: 'yes', note: 'N1', quote: 'air is to fire, an aliment without which' })
-    expect(idea).toMatchObject({ outcome: 'yes', note: 'Liberty' })
+    // The report shows the words of the source, not the judge's copy of them.
+    expect(idea).toMatchObject({ outcome: 'yes', note: 'Liberty', quote: 'air is to fire, an\naliment without which' })
     expect(readLink({ verdict: 'Yes', quote: QUOTE }).outcome).toBe('yes')
   })
 

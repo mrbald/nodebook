@@ -5,6 +5,7 @@ import { isFieldName, type NoteQuery } from '../shared/properties'
 import { handleFigureRequest, searchFigureSources } from './figureProtocol'
 import { registerBookIpc } from './distill/bookIpc'
 import { registerPictureIpc } from './pictureIpc'
+import { atomicWrite } from './diskWrite'
 import { FigureAnalyses } from './distill/figureAnalysis'
 import { resolveNoteFigureBytes, resolveNoteFigures } from './distill/noteFigures'
 import type { FigureAnalysis, FigureAnalysisStatus, FigureContext } from '../shared/figures'
@@ -12,11 +13,6 @@ import { app, shell, BrowserWindow, ipcMain, dialog, crashReporter, protocol } f
 import { join, dirname, resolve, basename, relative } from 'path'
 import {
   promises as fs,
-  openSync,
-  fsyncSync,
-  closeSync,
-  renameSync,
-  rmSync,
   existsSync,
   realpathSync,
   statSync,
@@ -224,43 +220,16 @@ function isAccessibleFile(p: string): boolean {
   return withinVault(p) || resolve(p) === settingsFilePath()
 }
 
-// ---------------------------------------------------------------------------
-// Atomic write — the one place bytes hit disk. tmp + fsync + rename means a
-// crash mid-write can never truncate or corrupt the user's note: the rename is
-// atomic, so a reader sees either the old file or the complete new one.
-// ---------------------------------------------------------------------------
-
-function atomicWrite(filePath: string, content: string, canReplace?: () => boolean): boolean {
-  const tmp = join(dirname(filePath), `.nodebook-write-${randomUUID()}.tmp`)
-  const fd = openSync(tmp, 'wx')
-  let replaced = false
-  try {
-    try {
-      // Unlike writeSync, this carries on until every byte is written.
-      writeFileSync(fd, content)
-      fsyncSync(fd)
-    } finally {
-      closeSync(fd)
-    }
-    // Recheck after staging the write, immediately before replacing the file.
-    if (canReplace && !canReplace()) return false
-    renameSync(tmp, filePath)
-    replaced = true
-    return true
-  } finally {
-    if (!replaced) {
-      try {
-        rmSync(tmp, { force: true })
-      } catch {
-        // Keep the original save error if cleanup also fails.
-      }
-    }
-  }
-}
-
+/** The text of a file on disk, or null when there is none. Throws for bytes that
+ *  are not UTF-8 text: the window shows them as `\uFFFD`, and a save would keep that. */
 function readDiskVersion(path: string): string | null {
   try {
-    return readFileSync(path, 'utf8')
+    const bytes = readFileSync(path)
+    const text = bytes.toString('utf8')
+    if (!Buffer.from(text).equals(bytes)) {
+      throw new Error('This file is not saved as UTF-8 text, and saving it here would damage it. Convert it to UTF-8 first.')
+    }
+    return text
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw err
@@ -1091,9 +1060,9 @@ function registerIpc(): void {
   // Turn off + drop the derived embeddings/chunks (rebuildable by re-enabling).
   ipcMain.handle('talk:disable', (): TalkStatus => {
     const path = ensureSettingsFile()
-    const text = setTalkEnabled(readFileSync(path, 'utf8'), false) // throws before the vectors go
+    // Saved first: if that fails, the vectors are still there and search goes on.
+    atomicWrite(path, setTalkEnabled(readFileSync(path, 'utf8'), false))
     index?.disableTalk()
-    atomicWrite(path, text)
     notifyVaultThemesChanged()
     return talkStatus()
   })

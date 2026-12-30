@@ -12,7 +12,7 @@ import { encodeBook, decodeBook } from './bookArchive'
 import { exportReading, importReading } from './bookTransfer'
 import { approveDistillReading, distill, previewDistillReading } from './run'
 import {
-  captureVaultNotes, readVaultSnapshot, VAULT_SNAPSHOT_FILE, vaultChunkHash, vaultSourceChunks, vaultProviderDestination, vaultProviderKey
+  captureVaultNotes, readVaultSnapshot, VAULT_SNAPSHOT_FILE, vaultChunkHash, vaultSourceChunks, vaultProviderDestination, vaultProviderKey, resolveVaultEvidence
 } from './vaultSnapshot'
 import type { ChatModel } from '../rag/provider'
 
@@ -89,6 +89,15 @@ describe('vault snapshots through the distillation pipeline', () => {
     expect(preview.requiresChoice).toBe(true)
     expect(preview.vaultCounts).toEqual({ fullNotes: 3, sampleNotes: 1 })
     expect(() => approveDistillReading(preview, undefined, true)).toThrow('choose full reading or sampling')
+  })
+
+  it('leaves out what a map card holds, and keeps every citation in its place', async () => {
+    const text = `# Report\r\n\r\n> \`\`\`map\r\n> hide notes: [[Acquisition]]\r\n> \`\`\`\r\n\r\n${QUOTE_A}\r\n`
+    const taken = await captureVaultNotes(root, [file('Report.md', text)], new AbortController().signal, new Set(), [])
+    expect(taken.text).not.toMatch(/Acquisition|hide notes/)
+    const start = taken.text.indexOf(QUOTE_A)
+    expect(resolveVaultEvidence(root, taken.text, taken.reading.notes, start, start + QUOTE_A.length, QUOTE_A))
+      .toMatchObject({ kind: 'note', text, start: text.indexOf(QUOTE_A) })
   })
 
   it('grounds a directed edge across original notes and retains verified evidence through merge and export', async () => {

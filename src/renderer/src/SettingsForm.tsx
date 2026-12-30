@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { hasApiKey, parseSettings, setSetting } from '@shared/settings'
+import { fileApiKey, parseSettings, setSetting } from '@shared/settings'
 import type { Settings } from '@shared/types'
 import { chatDestination } from './chatDestination'
 import { getTheme, THEME_NAMES } from './editor/themes'
@@ -21,6 +21,9 @@ const PROVIDERS: { label: string; options: [Provider, string][] }[] = [
     options: [['openai-compat', 'OpenAI-compatible server'], ['cli', 'Your own command']]
   }
 ]
+
+/** The providers that can take an API key. */
+const KEYED = new Set<Provider>(['anthropic', 'openai-compat', 'ollama'])
 
 /** `solarized-light` as Solarized Light. */
 const themeLabel = (name: string): string =>
@@ -113,13 +116,17 @@ export function SettingsForm({ initialDoc, onChange, onSave }: {
    *  command of one means nothing to another, and could get the reader's text. */
   const had = useRef(new Map<Provider, Pick<typeof chat, 'model' | 'baseUrl' | 'command'>>())
   const last = useRef(chat.provider)
+  const inFile = fileApiKey(text)
   const chooseProvider = (provider: Provider): void => {
     if (chat.provider !== 'none') last.current = chat.provider
     const { model, baseUrl, command } = chat
     had.current.set(last.current, { model, baseUrl, command })
     let next = setSetting(text, 'talk.chat', 'provider', provider)
-    // Turning answers off, or the first choice in this form, leaves the rest of the file as it is.
-    if (provider !== 'none' && last.current !== 'none' && provider !== last.current) {
+    if (next !== null && provider !== last.current && KEYED.has(last.current) && inFile && !inFile.owner) {
+      next = setSetting(next, 'talk.chat', 'apiKeyFor', last.current)
+    }
+    // Turning answers off leaves the rest as it is. Nobody knows whose it was once the form has closed.
+    if (provider !== 'none' && provider !== last.current) {
       const own = had.current.get(provider) ?? { model: '', baseUrl: '', command: '' }
       for (const key of ['model', 'baseUrl', 'command'] as const) {
         if (next !== null && chat[key] !== own[key]) next = setSetting(next, 'talk.chat', key, own[key])
@@ -247,8 +254,12 @@ export function SettingsForm({ initialDoc, onChange, onSave }: {
             start Nodebook again.
           </p>
         )}
-        {(chat.provider === 'anthropic' || chat.provider === 'openai-compat' || chat.provider === 'ollama') && hasApiKey(text) && (
-          <p className="setting-note">The settings file has an API key. Nodebook can send it to this provider.</p>
+        {inFile && KEYED.has(chat.provider) && (
+          <p className="setting-note">
+            {!inFile.owner || inFile.owner === chat.provider
+              ? 'The settings file has an API key. Nodebook can send it to this provider.'
+              : 'The settings file has an API key for another provider. Nodebook does not send it to this one.'}
+          </p>
         )}
       </section>
 

@@ -100,6 +100,18 @@ describe('renderForPrint', () => {
     expect(await print('---\n\nNot a header\n\n---')).toContain('Not a header')
   })
 
+  it('never prints what a card hides, even where the two parsers disagree', async () => {
+    const ask = vi.fn(async () => answer)
+    const map = '```map\nhide notes: [[Secret]]\n```'
+    const odd = await print(`<!--\n\`\`\`\n-->\n\n${map}\n\n\`\`\`list\na:: 1\n\`\`\`\n`, ask)
+    expect(odd).not.toContain('Secret')
+    expect(odd).not.toMatch(/block\w*\d/)
+    expect(await print(map)).toContain('1 note hidden')
+    // A quoted block keeps its place, and the text around it stays.
+    const quoted = await print('> before\n>\n> ~~~list extra\n> a:: 1\n>\n> ~~~\n> after block1', ask)
+    expect(quoted).toMatch(/<blockquote>\s*<p>before<\/p>[^]*<table>[^]*<p>after block1<\/p>\s*<\/blockquote>/)
+  })
+
   it('says when a list could not be read', async () => {
     expect(await print('```list\na:: 1\n```', async () => 'failed')).toContain('This list could not be read.')
   })

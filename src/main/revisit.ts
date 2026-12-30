@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
-import { headerLength, headerValue } from '../shared/markdown/noteHeader'
+import { isDeepStrictEqual } from 'node:util'
+import { headerLength } from '../shared/markdown/noteHeader'
 import { headerProperties } from './harvest/yamlHeader'
+import { headerMeaning } from './headerCheck'
 
 /**
  * Which older notes to bring back, and the two header lines that keep an answer:
@@ -61,25 +63,17 @@ export const hasText = (content: string): boolean =>
 
 const QUOTED = `"(?:[^"\\\\]|\\\\.)*"|'(?:[^']|'')*'`
 
-/** Put a value on the line that has this key, or null for any other line. Quotes
- *  and a comment after the value stay. */
-function setValue(line: string, key: string, value: string): string | null {
+/** Put a value on the line that has this key. Quotes and a comment after it stay.
+ *  Null for any other line, and when the whole old value `was` is not on it. */
+function setValue(line: string, key: string, value: string, was: unknown): string | null {
   const m = new RegExp(
     `^((["']?)${key}\\2[ \\t]*:)(?![^ \\t\\r\\n])(?:([ \\t]+)(${QUOTED}|[^\\s#].*?)(?=[ \\t]*\\r?\\n|[ \\t]+#))?`, 'i'
   ).exec(line)
   if (!m) return null
   const [whole, name, , space = ' ', old = ''] = m
-  if (/^[&*!|>%@`[{]/.test(old)) return null // More than a plain value, and other lines may need it.
   const quote = new RegExp(`^(?:${QUOTED})$`).test(old) ? old[0] : ''
+  if ((quote ? old.slice(1, -1) : old) !== (was ?? '')) return null
   return `${name}${space}${quote}${value}${quote}${line.slice(whole.length)}`
-}
-
-/** A value that goes on below its line. What follows can look like a key and be text. */
-const goesOn = (line: string): boolean => {
-  const text = line.trim().replace(/^(?:-[ \t]+)+/, '')
-  const value = (headerValue(text) ?? text).trim()
-  if (!/^["'[{]/.test(value)) return false
-  return /^["']/.test(value) ? !new RegExp(`^(?:${QUOTED})[ \\t]*(?:#.*)?$`).test(value) : !/[\]}](?:[ \t]+#.*)?$/.test(value)
 }
 
 /**
@@ -89,6 +83,8 @@ const goesOn = (line: string): boolean => {
  */
 export function writeAnswer(content: string, answer: Answer): string | null {
   if (content.startsWith('\uFEFF')) return null
+  const says = headerMeaning(content)
+  if (!says) return null
   const eol = /\r?\n/.exec(content)?.[0] ?? '\n'
   const length = headerLength(content)
   // A second header above one that is there would hide its properties.
@@ -97,20 +93,23 @@ export function writeAnswer(content: string, answer: Answer): string | null {
   const lines = length ? content.slice(0, length).split(/(?<=\n)/) : [`---${eol}`, `---${eol}`]
   for (const key of ['revisited', 'revisit'] as const) {
     const value = answer[key] ?? ''
+    const name = Object.keys(says).find((name) => name.toLowerCase() === key) ?? key
+    const was = says[name]
+    says[name] = value
     const at = lines.findIndex((line) => new RegExp(`^(["']?)${key}\\1[ \\t]*:(?:\\s|$)`, 'i').test(line))
     if (at < 0) {
       lines.splice(-1, 0, `${key}: ${value}${eol}`)
       continue
     }
-    // A value can also start or go on below the line of its key.
-    const several = lines.slice(0, at + 1).some(goesOn) || /^[ \t]+[^\s#]/.test(lines[at + 1])
-    const line = several ? null : setValue(lines[at], key, value)
+    const line = setValue(lines[at], key, value, was)
     if (line === null) return null
     lines[at] = line
   }
   const after = lines.join('') + content.slice(length)
   const kept = readAnswer(after)
-  return kept.revisited === answer.revisited && kept.revisit === answer.revisit ? after : null
+  // A line can look like one of these and be part of another value.
+  return kept.revisited === answer.revisited && kept.revisit === answer.revisit &&
+    isDeepStrictEqual({ ...headerMeaning(after) }, { ...says }) ? after : null
 }
 
 export interface OlderNote {

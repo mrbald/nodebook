@@ -131,7 +131,7 @@ You can change or delete both lines yourself. With `revisit: never`, the note st
 
 ## Choose where questions and documents go
 
-Choose **Settings** at the bottom of the sidebar and find **Who answers questions**. Ask and text distillation use this provider. The form says where your text goes with each one. If you change from one provider to another, **Model**, **Address** and **Command** start empty again. Semantic search works without a provider. In **Edit the file**, these settings are under `[talk.chat]`, and **Reveal defaults** shows all the settings beside yours. **Reset to defaults** replaces your settings file.
+Choose **Settings** at the bottom of the sidebar and find **Who answers questions**. Ask and text distillation use this provider. The form says where your text goes with each one. If you change from one provider to another, **Model**, **Address** and **Command** start empty again, and an API key in the file stays with the first one. Semantic search works without a provider. In **Edit the file**, these settings are under `[talk.chat]`, and **Reveal defaults** shows all the settings beside yours. **Reset to defaults** replaces your settings file.
 
 - For a model on your computer, install Ollama and run `ollama pull llama3.2`. Then choose **Ollama** and enter `llama3.2` as the **Model**. The default address is local. If you enter the **Address** of another computer, it receives the requests.
 - For an **OpenAI-compatible server**, enter its **Address** and **Model**. If the server needs a key, put it in the environment variable `OPENAI_API_KEY`. The **Anthropic API** needs a key in `ANTHROPIC_API_KEY`. The form never asks for a key. A key that you write in the settings file is stored as plain text.
@@ -205,7 +205,7 @@ Saved research opens at **Overview** under the vault’s **Research** folder. Br
 
 ## Distill the open vault
 
-**Whole vault map** shows the links your notes already contain and can group related notes into themes. Choose **Distill vault…** next to it to ask a model for draft notes and factual relations with source quotes. Nodebook prepares a local snapshot of saved Markdown note text and skips hidden files, maps, converted source documents and prior vault-distill notes.
+**Whole vault map** shows the links your notes already contain and can group related notes into themes. Choose **Distill vault…** next to it to ask a model for draft notes and factual relations with source quotes. Nodebook prepares a local snapshot of saved Markdown note text and skips hidden files, outline maps, the map cards inside notes, converted source documents and prior vault-distill notes.
 
 Choose a focus and select **Review reading plan**. Check how many notes will be read and which provider will receive passages. **Cancel** stops before any model call. Open the result marked **Vault** under **Distilled notes**. Select a quote under **Sources** to check it in the original note or, if the passage can no longer be verified there, the saved snapshot. Select **Merge notes…** and confirm when you want to add the drafts to your vault. Merge saves the full captured snapshot under `Sources/`, including text outside the reading sample. You can review and merge a finished run without a provider.
 

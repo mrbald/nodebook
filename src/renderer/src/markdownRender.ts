@@ -149,7 +149,7 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
 
 const renderFence = md.renderer.rules.fence!
 md.renderer.rules.fence = (tokens, index, options, env, self) =>
-  (env?.blocks as Map<number, string> | undefined)?.get(tokens[index].map?.[0] ?? -1) ??
+  (env?.blocks as Map<string, string> | undefined)?.get(tokens[index].info.trim()) ??
     renderFence(tokens, index, options, env, self)
 
 interface FigureScope {
@@ -174,29 +174,37 @@ export function renderMarkdown(content: string, figureScope?: FigureScope): stri
 export async function renderForPrint(
   content: string, path: string, ask: (query: NoteQuery) => Promise<ListAnswer>
 ): Promise<string> {
-  const env = scopeEnv({ path, print: true })
   const text = content.replace(/\r\n?/g, '\n')
-  const start = propertiesEnd(text.split('\n'))
-  // By the line each starts on, so paper has a list or a map exactly where the screen has one.
-  const blocks = new Map<number, string>()
-  const lists = new Map<number, NoteList & { answer?: Promise<ListAnswer> }>()
+  let body = text
+  // Each list and map gives way to an empty block with a name of its own. So nothing
+  // that the screen does not show gets on paper, even where this parser and the
+  // editor's disagree about the text around it.
+  let name = 'block'
+  while (text.includes(name)) name += 'x'
+  const blocks = new Map<string, string>()
+  const lists: { key: string; list: NoteList; answer?: Promise<ListAnswer> }[] = []
   const { nodes, read } = shownBlocks(text)
-  for (const node of nodes) {
-    const line = text.slice(start, node.from).split('\n').length - 1
+  for (const node of nodes.reverse()) {
     const list = listBlockText(node, read)
     const map = mapBlock(node, read)
-    if (list) lists.set(line, readNoteList(list.text))
-    if (map) blocks.set(line, mapLineHtml(readNoteMap(map.text)))
+    if (!list && !map) continue
+    const key = `${name}${node.from}`
+    if (list) lists.unshift({ key, list: readNoteList(list.text) })
+    if (map) blocks.set(key, mapLineHtml(readNoteMap(map.text)))
+    const info = node.getChild('CodeInfo')!
+    const close = node.getChildren('CodeMark').at(-1)!
+    body = body.slice(0, info.from) + key + '\n' + body.slice(body.lastIndexOf('\n', close.from - 1) + 1)
   }
   const asked = new Map<string, Promise<ListAnswer>>()
-  for (const [line, list] of lists) {
-    const query = listQuery(list, path)
-    const key = JSON.stringify(query)
-    if (query && !asked.has(key)) asked.set(key, ask(query))
-    lists.set(line, { ...list, answer: asked.get(key) })
+  for (const entry of lists) {
+    const query = listQuery(entry.list, path)
+    const question = JSON.stringify(query)
+    if (query && !asked.has(question)) asked.set(question, ask(query))
+    entry.answer = asked.get(question)
   }
-  for (const [line, { answer, ...list }] of lists) blocks.set(line, listHtml(list, (await answer) ?? 'failed'))
-  return md.render(text.slice(start), { ...env, blocks })
+  for (const { key, list, answer } of lists) blocks.set(key, listHtml(list, (await answer) ?? 'failed'))
+  const html = md.render(body.slice(propertiesEnd(text.split('\n'))), { ...scopeEnv({ path, print: true }), blocks })
+  return html.replace(new RegExp(`${name}(\\d+)`, 'g'), (key) => lists.some((entry) => entry.key === key) ? 'list' : 'map')
 }
 
 /** How many lines the table at the start of a text covers, or 0 without one. */

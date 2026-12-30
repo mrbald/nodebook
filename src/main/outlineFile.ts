@@ -7,7 +7,8 @@ import { noteAliases, SAME_AS, type GraphRows } from './graph'
 import { frontmatterKind, harvest, headerAliases } from './harvest'
 import { addToOutline, PLAIN_LINK } from './outlineText'
 import { ignoredInVault, reallyWithinRoot, validName, withinRoot } from './paths'
-import { writeNew, type VaultText } from './vaultFiles'
+import { writeNew } from './diskWrite'
+import type { VaultText } from './vaultFiles'
 import { noteSpace } from './vaultThemes'
 
 /** Reading and saving `.map.md` files for the outline suggestions. */
