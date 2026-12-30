@@ -1,6 +1,7 @@
 import { linkable, segments, spellings } from '../shared/markdown/linkText'
 import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget'
 import { listBlockText, readNoteList } from '../shared/noteList'
+import { mapBlock, readNoteMap } from '../shared/noteMap'
 import { headerLength } from '../shared/markdown/noteHeader'
 import { noteParser } from '../shared/markdown/noteParser'
 import { wikilinkHeading, wikilinkTarget } from '../shared/markdown/wikilink'
@@ -146,6 +147,11 @@ function bodySites(content: string, map: boolean): Site[] {
         const list = listBlockText(node.node, (from, to) => text.slice(from, to))
         for (const { from, to } of list ? readNoteList(list.text).links : []) {
           const site = linkSite(content, start + list!.from + from, start + list!.from + to)
+          if (site && !shown.has(site.from)) sites.push(site)
+        }
+        const kept = mapBlock(node.node, (from, to) => content.slice(start + from, start + to))
+        for (const { from, to } of kept ? readNoteMap(kept.text).links : []) {
+          const site = linkSite(content, start + kept!.from + from, start + kept!.from + to)
           if (site && !shown.has(site.from)) sites.push(site)
         }
         return false

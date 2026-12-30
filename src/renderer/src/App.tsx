@@ -1,6 +1,7 @@
 import { FOCUS_LENSES } from '@shared/distillFocus'
 import type { FigureSearchHit } from '@shared/figureSearch'
 import { readNoteList } from '@shared/noteList'
+import { readNoteMap, updateMapBlock, writeNoteMap, type MapSource, type NoteMap } from '@shared/noteMap'
 import { parseProperty } from '@shared/properties'
 import { localDay } from '@shared/day'
 import { FigureDialog, OpenFigure, type FigureTarget } from './Figures'
@@ -50,6 +51,7 @@ import { coverNote, findStep, goToEntry, keepPlace, NO_HISTORY, renameInHistory,
 import { QuickOpen } from './QuickOpen'
 import type { QuickRow } from './quickRows'
 import { askIndex, searchFor as listSearch } from './noteList'
+import { keepMap, openKeptMap, type KeptMap } from './noteMap'
 import { propertyHits } from './propertySearch'
 import { OutlineDialog, type OutlineStart } from './OutlineDialog'
 import { getTheme } from './editor/themes'
@@ -192,6 +194,10 @@ export default function App() {
     setMapLayout(layout)
     saveMapLayout(layout)
   }
+  /** The kept map on screen, and the block it was opened from. */
+  const [openedMap, setOpenedMap] = useState<{
+    note: MarkdownFile; source: MapSource; was: NoteMap; initial: KeptMap; layout: MapLayout
+  } | null>(null)
   // A finished distill run, shown as its own map; and live progress while running.
   const [distillRun, setDistillRun] = useState<{
     runId: string
@@ -326,8 +332,8 @@ export default function App() {
   const [quickOpen, setQuickOpen] = useState(false)
   // The notes shown in this window, for Back, Forward and the ⌘K box.
   const [history, setHistory] = useState(NO_HISTORY)
-  // The place to show once the note being opened is on screen.
-  const placeToShow = useRef<{ path: string; place: NotePlace; focus: boolean } | null>(null)
+  // The place to show once the note being opened is on screen, and a block to put there.
+  const placeToShow = useRef<{ path: string; place: NotePlace; focus: boolean; block?: string } | null>(null)
   const navigation = useRef(false)
   const navigationVersion = useRef(0)
   const [navigating, setNavigating] = useState(false)
@@ -663,6 +669,7 @@ export default function App() {
         switchingVault.current = false
         setOutlineStart(null)
         setReaderOrigin(null)
+        setOpenedMap(null)
         setCitationOrigin(null)
         setFromRevisit(false)
         if (pendingImport.current) void window.nodebook.distillDiscardPick(pendingImport.current).catch(() => {})
@@ -818,6 +825,7 @@ export default function App() {
         setStartGlobal(false)
         if (destination === 'new-map') {
           mapLauncher.current = trigger ?? null
+          setOpenedMap(null)
           setGraphOpening((n) => n + 1)
         }
         setGraphOpen(true)
@@ -964,7 +972,9 @@ export default function App() {
       const next = placeToShow.current
       placeToShow.current = null
       // Another note may have opened meanwhile.
-      if (next?.path === shownPath) showNotePlace(next.place, next.focus)
+      if (next?.path !== shownPath) return
+      showNotePlace(next.place, next.focus)
+      if (next.block) insertInNote(next.block)
     })
     return () => cancelAnimationFrame(frame)
   }, [navigating, noteEpoch, shownPath])
@@ -988,16 +998,23 @@ export default function App() {
     (target: string) => noteByPath.get(resolveTarget(target, active?.path ?? '').id),
     [noteByPath, resolveTarget, active?.path]
   )
+  /** The id of the note a link in the open note names, or `ghost:…`. */
+  const resolveLink = useCallback(
+    (target: string) => resolveTarget(target, active?.path ?? '').id, [resolveTarget, active?.path])
+  /** `body` can depend on where the note is, as the links in it do. */
   const createNote = useCallback(
-    async (dir: string, name: string, body?: string): Promise<void> => {
+    async (dir: string, name: string, body?: string | ((path: string) => string)): Promise<boolean> => {
       try {
-        const path = await window.nodebook.createFile(
-          dir, name, body && `# ${name.trim().replace(/\.md$/i, '')}\n\n${body}\n`)
+        const title = name.trim().replace(/\.md$/i, '')
+        const text = typeof body === 'function' ? body(`${dir}/${title}.md`) : body
+        const path = await window.nodebook.createFile(dir, name, text && `# ${title}\n\n${text}\n`)
         const file = path && (await relist()).find((f) => f.path === path)
-        if (file) void openFile(file)
+        if (file) await openFile(file)
         else if (!path) setError(`Couldn't create “${name}”. The name may be taken or not allowed.`)
+        return path !== null
       } catch (err) {
         setError(`Couldn't create “${name}”: ${String(err)}`)
+        return false
       }
     },
     [relist, openFile]
@@ -1388,12 +1405,12 @@ export default function App() {
   }
 
   const newNoteIn = useCallback(
-    (dir: string, body?: string): void => {
+    (dir: string, body?: string | ((path: string) => string), then?: () => void): void => {
       openPrompt({
         title: 'New note name',
         onConfirm: (name) => {
           setPrompt(null)
-          void createNote(dir, name, body)
+          void createNote(dir, name, body).then((made) => { if (made) then?.() })
         }
       })
     },
@@ -1428,6 +1445,85 @@ export default function App() {
     const block = (text: string): string => `\`\`\`list\n${text}\n\`\`\``
     if (canKeepHere && insertInNote(block(listSearch(search, active.path, vault, resolveTarget)))) return
     newNoteIn(vault, block(search))
+  }
+
+  /** The open note has a text to put a map in, once the map on screen closes. */
+  const canKeepMapHere = active !== null && doc !== null && !isMap && noteMode !== 'reading'
+  const lostWords = (lost: number): string =>
+    `${count(lost, 'name')} could not be kept, because a link cannot hold ${lost === 1 ? 'it' : 'them'}.`
+  const unkept = 'This map cannot be kept, because a link cannot hold the name of its note.'
+  /** Put the map on screen into the open note as a card, or into a new note. */
+  const keepThisMap = (kept: KeptMap): void => {
+    if (!vault) return
+    let lost = 0
+    const blockFor = (path: string): string | null => {
+      // The new note counts: it can take a name that a shorter link meant.
+      const resolve = noteByPath.has(path) ? resolveTarget : targetResolver([...noteByPath.keys(), path], noteAliases)
+      const written = keepMap(kept, { file: path, root: vault, resolve })
+      lost = written?.lost ?? 0
+      return written && writeNoteMap(written.map)
+    }
+    const sayLost = (): void => { if (lost) setError(`The map is in the note, but ${lostWords(lost)}`) }
+    const block = blockFor(canKeepMapHere ? active.path : `${vault}/.md`)
+    if (block === null) return setError(unkept)
+    if (!canKeepMapHere) return newNoteIn(vault, (path) => blockFor(path) ?? '', sayLost)
+    void navigate(() => {
+      const entry = history.entries[history.index]
+      placeToShow.current = {
+        path: active.path, place: (entry?.path === active.path && entry.place) || NOTE_END, focus: true, block
+      }
+      setReaderOrigin({ book: null, trigger: visibleMapControl(), historyIndex: history.index })
+      setGraphOpen(false)
+      return true
+    }).then((done) => { if (done) sayLost() })
+  }
+
+  /** Open a map from its card in the open note. */
+  const openKept = (source: MapSource, text: string): void => {
+    if (!active) return
+    const was = readNoteMap(text)
+    const initial = openKeptMap(was, resolveLink)
+    const focus = initial.focus === null ? active : noteByPath.get(initial.focus)
+    if (!focus) return
+    void navigate(() => {
+      setReaderOrigin(null)
+      mapLauncher.current = null
+      setMapAnchor(focus)
+      setStartGlobal(initial.focus === null)
+      setOpenedMap({ note: active, source, was, initial, layout: initial.layout })
+      setGraphOpening((n) => n + 1)
+      setGraphOpen(true)
+    })
+  }
+
+  /** Write the map on screen back into the block it was opened from. */
+  const updateKept = async (kept: KeptMap): Promise<string> => {
+    if (!openedMap || !vault) throw new Error('This map is no longer open.')
+    const { note, source, was } = openedMap
+    const changed = `The map in “${note.name}” has changed since you opened it. Open it there again, or choose Keep this map.`
+    const written = keepMap(kept, { file: note.path, root: vault, resolve: resolveTarget, was })
+    if (!written) throw new Error(unkept)
+    const done = await navigate(async () => {
+      const content = await window.nodebook.readFile(note.path).catch(() => {
+        throw new Error(`“${note.name}” could not be read. It may have been moved or deleted.`)
+      })
+      const next = updateMapBlock(content, source, written.map)
+      if (!next) throw new Error(changed)
+      if (next.content !== content &&
+        (await window.nodebook.saveFile(note.path, next.content, content)).status !== 'saved') throw new Error(changed)
+      setOpenedMap((opened) => opened && { ...opened, source: next.source })
+      if (activeRef.current?.path === note.path) {
+        await refreshNote(activeRef.current).catch(() => { /* Gone since: the list will catch up. */ })
+        // Closing the map returns to the line below its card, as keeping one does. An
+        // older place could now be inside the block. The editor counts a line end as one.
+        const below = next.content.slice(0, next.end).replace(/\r\n?/g, '\n').length + 1
+        setHistory((h) => keepPlace(h, note.path, { anchor: below, head: below }))
+        covered.current = noteEpoch + (next.content === content ? 0 : 1)
+      }
+      return true
+    })
+    if (!done) throw new Error('The map was not updated. Try again.')
+    return `Updated the map in “${note.name}”.${written.lost ? ` ${lostWords(written.lost)}` : ''}`
   }
 
   const newFolderIn = (dir: string): void => {
@@ -1551,6 +1647,7 @@ export default function App() {
           return listed.find((f) => f.path === now)
         }
         setMapAnchor((file) => file && (renamedFile(file) ?? null))
+        setOpenedMap((opened) => opened && { ...opened, note: renamedFile(opened.note) ?? opened.note })
         followRename(oldPath, result.path)
         setCitationOrigin((origin) => {
           const note = origin && renamedFile(origin.note)
@@ -2040,6 +2137,7 @@ export default function App() {
       mapLauncher.current = wholeVault ? document.querySelector('.vault-map-link') : document.querySelector('.graph-open-btn')
       setMapAnchor(active)
       setStartGlobal(wholeVault)
+      setOpenedMap(null)
       setSettingsOpen(false)
       setHelpOpen(false)
       setAskOpen(false)
@@ -2511,8 +2609,12 @@ export default function App() {
           <div className="reader-map-host" hidden={!graphVisible}>
             <GraphView
               key={graphOpening}
-              layoutPreference={mapLayout}
-              onLayoutChange={pickMapLayout}
+              // A kept map brings its own layout, which is not a new preference.
+              layoutPreference={openedMap?.layout ?? mapLayout}
+              onLayoutChange={openedMap ? (layout) => setOpenedMap({ ...openedMap, layout }) : pickMapLayout}
+              initial={openedMap?.initial}
+              onKeep={keepThisMap}
+              onUpdateKept={openedMap ? updateKept : undefined}
               focusPath={mapAnchor?.path ?? null}
               focusName={mapAnchor?.name ?? 'Whole vault'}
               initialGlobal={startGlobal}
@@ -2657,6 +2759,8 @@ export default function App() {
                   onOpenLink={openLink}
                   onOpenUrl={(url) => void window.nodebook.openExternal(url)}
                   onOpenNote={openPathInEditor}
+                  onOpenMap={openKept}
+                  resolveLink={resolveLink}
                   linkExists={linkExists}
                   theme={editorTheme}
                   mode={editorMode}

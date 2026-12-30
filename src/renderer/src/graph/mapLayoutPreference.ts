@@ -13,6 +13,8 @@ export type MapLayout = keyof typeof labels
 
 export const MAP_LAYOUT_OPTIONS = Object.entries(labels).map(([value, label]) => ({ value, label }))
 
+export const layoutName = (layout: MapLayout): string => labels[layout]
+
 export function isMapLayout(value: string | null): value is MapLayout {
   return value !== null && Object.hasOwn(labels, value)
 }

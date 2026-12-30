@@ -12,23 +12,18 @@ This page tracks open product and engineering work, in order. For features you c
 | **Move around** | Quick open, Back and Forward, a list of headings, local map, vault map, themes. | A book with hundreds of notes is a long list in the sidebar. |
 | **Understand** | Themes, distilled notes, comparison notes, a suggested outline of a vault or a book. | Figures and table headings from a book import can appear among its topics. |
 | **Remember** | Older notes worth another look, a few at a time. | You must think to ask, unless a note is due when no other note is open. |
-| **Present** | Reading view, PDF, maps on screen and as pictures. | A map cannot be kept with its focus and filters and opened again. |
+| **Present** | Reading view, PDF, maps on screen, as pictures and kept in a note. | On paper, a map kept in a note is one line, not a picture. |
 
-## 1. Show the result
-
-- Save a map with its focus, filters and placements, in a format that can restore them after notes change. [Maps and saved outlines](docs/mindmap-mode.md)
-
-## 2. Evidence from several sources
+## 1. Evidence from several sources
 
 - **Combine books.** Decide how to consolidate citations from matched notes in one file, keep familiar groups stable after an update, and show what changed before a reader accepts it. Test on a vault with several sources and record its size. [Knowledge across sources](docs/body-of-knowledge.md)
 - **Paths.** Show what must come first, as a separate view over the evidence. Test prerequisite direction, all-required and any-one groups, conditional steps and cycle detection without a window. Keep personal progress separate from sourced requirements. The first case is getting a first car driving licence in Great Britain: find the next step, follow it to the passage from the responsible authority, and see which alternatives remain open.
 - **Commands for plugins.** Distill and web research are the two built-in commands. Use them to decide which operations a plugin needs. [Commands](src/main/distill/commands.ts)
 
-## 3. First use and upkeep
+## 2. First use and upkeep
 
 - Let the app install a new version by itself. It can only say that there is one and open the download page. On macOS this needs an Apple Developer signature.
 - Keep a merged vault summary's citation working when its source note is renamed. Without a snapshot, it finds the source by its old path.
-- Establish a repeatable real-provider quality check beside the offline distill evaluation: how many target concepts appear, and whether the sources support each relationship. [Book import measurements](docs/distill-documents.md) · [Quality trials](docs/quality-trials.md)
 
 ## Not now
 

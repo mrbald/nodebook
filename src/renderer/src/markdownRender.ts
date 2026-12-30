@@ -7,9 +7,11 @@ import MarkdownIt from 'markdown-it'
 // (a callable), so the type is imported under its own name.
 import type { MarkdownIt as MarkdownItInstance, StateInline, Token } from 'markdown-it'
 import { isListInfo, readNoteList } from '@shared/noteList'
+import { findMapBlocks, readNoteMap } from '@shared/noteMap'
 import type { NoteQuery } from '@shared/properties'
 import type { Citation } from '@shared/types'
 import { listHtml, listQuery, type ListAnswer } from './noteList'
+import { mapLineHtml } from './noteMap'
 
 interface AnswerContext {
   passages: Map<string, Citation>
@@ -142,6 +144,8 @@ function isNoteList({ type, info, content, map }: Token, lines: string[]): boole
 
 const renderFence = md.renderer.rules.fence!
 md.renderer.rules.fence = (tokens, index, options, env, self) => {
+  const map = (env?.maps as Map<number, string> | undefined)?.get(tokens[index].map?.[0] ?? -1)
+  if (map !== undefined) return map
   const answers = env?.lists as Map<string, ListAnswer> | undefined
   if (!env || !answers || !tokens[index].meta?.noteList) return renderFence(tokens, index, options, env, self)
   const list = readNoteList(tokens[index].content)
@@ -166,7 +170,8 @@ export function renderMarkdown(content: string, figureScope?: FigureScope): stri
 }
 
 /** The whole note at `path` for paper, without the properties at its top and with
- *  the notes that each of its `list` blocks finds now. `ask` gets each question once. */
+ *  the notes that each of its `list` blocks finds now, and a line for each map.
+ *  `ask` gets each question once. */
 export async function renderForPrint(
   content: string, path: string, ask: (query: NoteQuery) => Promise<ListAnswer>
 ): Promise<string> {
@@ -175,6 +180,9 @@ export async function renderForPrint(
   const body = text.slice(propertiesEnd(text.split('\n')))
   const lines = body.split('\n')
   const tokens = md.parse(body, env)
+  // By the line it starts on, so paper has a line exactly where the screen has a card.
+  env.maps = new Map(findMapBlocks(body).map(({ from, inside }) =>
+    [body.slice(0, from).split('\n').length - 1, mapLineHtml(readNoteMap(inside.text))]))
   const queries = new Map<string, NoteQuery>()
   for (const token of tokens) {
     if (!isNoteList(token, lines)) continue

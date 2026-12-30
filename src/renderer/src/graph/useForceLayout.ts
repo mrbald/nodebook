@@ -12,7 +12,10 @@ export function useForceLayout(
   height: number,
   dragged: Map<string, Point>,
   pinned: Map<string, Point>,
-  active: boolean
+  active: boolean,
+  /** A kept map was arranged on a layout that had no placements yet. Solving
+   *  around them would move the notes that the reader left alone. */
+  placementsCameLater = false
 ) {
   const [result, setResult] = useState<{
     topology: string
@@ -32,7 +35,7 @@ export function useForceLayout(
   // Pointer moves update manual positions immediately. Take them as fixed
   // anchors when a topology change or reset starts the solver.
   const snapshot = useEffectEvent(() => {
-    const placed = new Map([...dragged, ...pinned])
+    const placed = placementsCameLater ? new Map<string, Point>() : new Map([...dragged, ...pinned])
     return {
       graph,
       solved: previous?.topology === topology,

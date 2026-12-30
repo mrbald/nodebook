@@ -1,7 +1,13 @@
+.keep-map,
 .save-picture {
   position: relative;
 }
 
+.keep-map > button + button {
+  margin-left: 6px;
+}
+
+.keep-map > div,
 .save-picture > div {
   position: absolute;
   z-index: 5;
@@ -20,6 +26,7 @@
   line-height: 1.5;
 }
 
+.keep-map > div > span,
 .save-picture > div > span {
   flex: 1;
   overflow-wrap: anywhere;
