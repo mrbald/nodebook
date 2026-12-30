@@ -1,6 +1,7 @@
 import { FOCUS_LENSES } from '@shared/distillFocus'
 import type { FigureSearchHit } from '@shared/figureSearch'
 import { parseProperty } from '@shared/properties'
+import { localDay } from '@shared/day'
 import { FigureDialog, OpenFigure, type FigureTarget } from './Figures'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -18,6 +19,7 @@ import {
   type DistillVaultEvidence,
   type MarkdownFile,
   type MenuState,
+  type RevisitNote,
   type SearchHit,
   type Settings
 } from '@shared/types'
@@ -35,7 +37,7 @@ import {
 import { ipcMessage } from './ipcMessage'
 import { MapView } from './MapView'
 import { ConfigEditor } from './editor/ConfigEditor'
-import { NOTE_START, readNotePlace, showNotePlace, type NotePlace } from './editor/notePlace'
+import { NOTE_END, NOTE_START, readNotePlace, showNotePlace, type NotePlace } from './editor/notePlace'
 import { coverNote, findStep, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote } from './noteHistory'
 import { QuickOpen } from './QuickOpen'
 import type { QuickRow } from './quickRows'
@@ -65,6 +67,8 @@ import { useTalk } from './talk/useTalk'
 import { getEmbedder } from './talk/embedder'
 import { TalkPanel } from './talk/TalkPanel'
 import { AskPanel } from './AskPanel'
+import { RevisitDue, RevisitPanel } from './RevisitPanel'
+import { journalPage } from './journal'
 import { TelemetryWidget } from './telemetry/TelemetryWidget'
 import { BookMap, type BookMapHandle } from './graph/BookMap'
 import { GraphView } from './graph/GraphView'
@@ -268,6 +272,9 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
+  const [revisitOpen, setRevisitOpen] = useState(false)
+  /** The note on screen was opened from Revisit, which can be shown again. */
+  const [fromRevisit, setFromRevisit] = useState(false)
   const [settingsPath, setSettingsPath] = useState<string | null>(null)
   const [settingsDoc, setSettingsDoc] = useState<string | null>(null)
   // Bumped on "reset to defaults" to force the settings editor to remount with
@@ -500,7 +507,7 @@ export default function App() {
   const { hasChanges: configHasChanges } = configSaver
 
   const noteVisible =
-    active !== null && doc !== null && !settingsOpen && !helpOpen && !askOpen && !distillRun && !graphOpen
+    active !== null && doc !== null && !settingsOpen && !helpOpen && !askOpen && !revisitOpen && !distillRun && !graphOpen
   const shownPath = noteVisible ? active.path : null
   const canSave = noteVisible || (settingsOpen && settingsDoc !== null)
 
@@ -618,6 +625,7 @@ export default function App() {
         setOutlineStart(null)
         setReaderOrigin(null)
         setCitationOrigin(null)
+        setFromRevisit(false)
         if (pendingImport.current) void window.nodebook.distillDiscardPick(pendingImport.current).catch(() => {})
         pendingImport.current = null
         setImportDocument(null)
@@ -632,6 +640,7 @@ export default function App() {
         setSettingsOpen(false)
         setHelpOpen(false)
         setAskOpen(false)
+        setRevisitOpen(false)
         setGraphOpen(false)
         setQuery('')
         setFiles(listing.files)
@@ -733,10 +742,12 @@ export default function App() {
         setPendingReveal(null)
         setCodeMap(null)
         setCitationOrigin(null)
+        setFromRevisit(false)
         setNoteEpoch((e) => e + 1)
         setSettingsOpen(false)
         setHelpOpen(false)
         setAskOpen(false)
+        setRevisitOpen(false)
         setDistillDoneNote(notice => notice?.staged ? null : notice)
         setError(null)
         return content
@@ -751,9 +762,10 @@ export default function App() {
     [relist]
   )
 
-  const openFile = useCallback(
-    (f: MarkdownFile, destination: 'editor' | 'graph' | 'new-map' = 'editor',
-      trigger?: HTMLElement | SVGElement) => navigate(async () => {
+  /** Put a note on screen. Runs inside `navigate`. */
+  const showFile = useCallback(
+    async (f: MarkdownFile, destination: 'editor' | 'graph' | 'new-map' = 'editor',
+      trigger?: HTMLElement | SVGElement) => {
       const content = await readAndOpen(f)
       if (content === null) return null
       if (destination === 'editor') {
@@ -773,9 +785,11 @@ export default function App() {
       }
       setDistillRun(null)
       return content
-    }),
-    [navigate, readAndOpen, graphOpen, distillRun, history.index]
+    },
+    [readAndOpen, graphOpen, distillRun, history.index]
   )
+  const openFile = useCallback(
+    (...file: Parameters<typeof showFile>) => navigate(() => showFile(...file)), [navigate, showFile])
 
   const saveResearch = async (id: string): Promise<boolean> => {
     const owner = researchVault
@@ -876,7 +890,7 @@ export default function App() {
     // Only a change of what is on screen counts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownPath])
-  const backShowsMap = readerOrigin !== null && !askOpen && !helpOpen && !settingsOpen && !graphOpen && !distillRun
+  const backShowsMap = readerOrigin !== null && !askOpen && !revisitOpen && !helpOpen && !settingsOpen && !graphOpen && !distillRun
   const backStep = findStep(history, -1, shownPath, (path) => noteByPath.has(path))
   const forwardStep = findStep(history, 1, shownPath, (path) => noteByPath.has(path))
   const canGoBack = vault !== null && (backShowsMap || backStep !== null)
@@ -1142,6 +1156,7 @@ export default function App() {
         setHelpOpen(false)
         setGraphOpen(false)
         setAskOpen(false)
+        setRevisitOpen(false)
         return true
       } catch (err) {
         setError(`Couldn't open settings: ${String(err)}`)
@@ -1165,6 +1180,7 @@ export default function App() {
         setGraphOpen(false)
         setSettingsOpen(false)
         setAskOpen(false)
+        setRevisitOpen(false)
         // Help ▸ Keyboard Shortcuts opens the same doc scrolled to its section.
         if (section === 'shortcuts') {
           const at = HELP_DOC.indexOf('## Keyboard shortcuts')
@@ -1183,9 +1199,51 @@ export default function App() {
       setGraphOpen(false)
       setSettingsOpen(false)
       setHelpOpen(false)
+      setRevisitOpen(false)
       setAskOpen(true)
     })
   }, [navigate])
+
+  const openRevisit = (): void => {
+    void navigate(() => {
+      setGraphOpen(false)
+      setSettingsOpen(false)
+      setHelpOpen(false)
+      setAskOpen(false)
+      setRevisitOpen(true)
+    })
+  }
+
+  /** Open the note named after today's date, at its end. Make it first if needed. */
+  const openToday = async (): Promise<void> => {
+    if (!vault) return
+    const day = localDay(new Date())
+    const { folder } = (settingsRef.current ?? await window.nodebook.readSettings()).journal
+    const page = journalPage({ files, dirs }, folder, day)
+    if (!page) return setError(`“${folder}” can't be used as the journal folder. Change it under [journal] in Settings.`)
+    if (page.file && page.file.path === shownPath) return showNotePlace(NOTE_END, true)
+    await navigate(async () => {
+      let { file } = page
+      if (!file) {
+        try {
+          // Never replaces a file, so one made meanwhile is simply opened.
+          await window.nodebook.createFile(`${vault}/${page.dir}`, day)
+          file = journalPage({ files: await relist(), dirs }, folder, day)?.file
+        } catch (err) {
+          setError(`Couldn't create “${day}”: ${ipcMessage(err)}`)
+          return null
+        }
+      }
+      if (!file) {
+        setError(`Couldn't create “${day}” in “${folder}”.`)
+        return null
+      }
+      placeToShow.current = { path: file.path, place: NOTE_END, focus: true }
+      const content = await showFile(file)
+      if (content === null) placeToShow.current = null
+      return content
+    })
+  }
 
   const resetSettingsToDefaults = useCallback(() => {
     setConfirm({
@@ -1302,6 +1360,18 @@ export default function App() {
     setPendingReveal(null)
     setNoteEpoch((e) => e + 1)
   }
+
+  const answerRevisit = (note: RevisitNote, keep: boolean): Promise<unknown> => navigate(async () => {
+    try {
+      await window.nodebook.answerRevisit(note.path, localDay(new Date()), keep)
+    } catch (err) {
+      setError(`Couldn't write your answer to “${note.title}”: ${ipcMessage(err)}`)
+      return null
+    }
+    // The file watcher is ignored meanwhile, so show the new header here.
+    if (active?.path === note.path) await refreshNote(active).catch(() => { /* Gone since: the list will catch up. */ })
+    return true
+  })
 
   /** Keep Back, Forward and recent notes on a renamed note or folder. */
   const followRename = (oldPath: string, newPath: string): void =>
@@ -1484,6 +1554,7 @@ export default function App() {
               !noteHasChanges() && !configHasChanges()) {
             setGraphOpen(false)
             setAskOpen(false)
+            setRevisitOpen(false)
             setReaderOrigin(null)
             setDistillRun({ runId: res.runId, opening: ++bookOpening.current })
           }
@@ -1643,6 +1714,7 @@ export default function App() {
         if (!canOpen()) return null
         setGraphOpen(false)
         setAskOpen(false)
+        setRevisitOpen(false)
         setHelpOpen(false)
         setSettingsOpen(false)
         setReaderOrigin(null)
@@ -1662,6 +1734,7 @@ export default function App() {
         await refreshRuns(owner)
         setGraphOpen(false)
         setAskOpen(false)
+        setRevisitOpen(false)
         setHelpOpen(false)
         setSettingsOpen(false)
         setReaderOrigin(null)
@@ -1816,6 +1889,7 @@ export default function App() {
       setSettingsOpen(false)
       setHelpOpen(false)
       setAskOpen(false)
+      setRevisitOpen(false)
       setDistillRun(null)
       setGraphOpening((n) => n + 1)
       setGraphOpen(true)
@@ -1867,6 +1941,8 @@ export default function App() {
       if (cmd === 'suggest-outline') suggestOutlineHere()
       else if (cmd === 'find-note' && vault) setQuickOpen(true)
       else if (cmd === 'search-text') focusSearch()
+      else if (cmd === 'today') void openToday()
+      else if (cmd === 'revisit' && vault) openRevisit()
       else if (cmd === 'go-back') goBack()
       else if (cmd === 'go-forward') goForward()
     }
@@ -1949,7 +2025,7 @@ export default function App() {
   // to two columns otherwise (map / settings / help / empty) so the centre fills
   // the width instead of leaving a blank third column.
   const showRightPanel = noteVisible
-  const mapPaneVisible = !askOpen && !helpOpen && !settingsOpen
+  const mapPaneVisible = !askOpen && !revisitOpen && !helpOpen && !settingsOpen
   const bookVisible = mapPaneVisible && !!distillRun
   const stagedNotice = distillDoneNote?.staged
   const openNoticeBook = stagedNotice && bookVisible && distillRun.runId === stagedNotice.runId
@@ -1974,7 +2050,7 @@ export default function App() {
     </span>
   )
   const utilityFooter = !graphVisible && !bookVisible &&
-    (settingsOpen || helpOpen || askOpen || !active || doc === null)
+    (settingsOpen || helpOpen || askOpen || revisitOpen || !active || doc === null)
 
   return (
     <OpenFigure.Provider value={setViewFigure}>
@@ -2291,10 +2367,13 @@ export default function App() {
             />
           </div>
         )}
-        {(readerOrigin || citationOrigin) && mapPaneVisible && !graphOpen && !distillRun && (
+        {(readerOrigin || citationOrigin || fromRevisit) && mapPaneVisible && !graphOpen && !distillRun && (
           <div className="reader-return">
             {citationOrigin && <button type="button" className="graph-ctl" onClick={backToCitingNote}>
               ← Back to {citationOrigin.note.name}
+            </button>}
+            {fromRevisit && <button type="button" className="graph-ctl" onClick={openRevisit}>
+              ← Back to Revisit
             </button>}
             {readerOrigin && <button type="button" className="graph-ctl" onClick={backToMap}>
               ← Back to {readerOrigin.book ? (bookInfo?.title ?? readerOrigin.book.runId) : 'map'}
@@ -2308,6 +2387,18 @@ export default function App() {
             onOpenPassage={openAskPassage}
             openExternal={(url) => void window.nodebook.openExternal(url)}
             onClose={() => setAskOpen(false)}
+          />
+        ) : revisitOpen ? (
+          <RevisitPanel
+            key="revisit"
+            waiting={navigating}
+            reloadKey={graphEpoch}
+            onOpen={(path) => {
+              const file = noteByPath.get(path)
+              if (file) void openFile(file).then((content) => { if (content !== null) setFromRevisit(true) })
+            }}
+            onAnswer={answerRevisit}
+            onClose={() => setRevisitOpen(false)}
           />
         ) : helpOpen ? (
           /* The center pane is one big keyless ternary of look-alike <div>s;
@@ -2424,7 +2515,12 @@ export default function App() {
                 <p>This vault has no notes yet.</p>
                 <button className="open-btn" onClick={() => newNoteIn(vault)}>New note</button>
               </div>
-            ) : vault ? 'Select a note' : 'Open a vault to begin'}
+            ) : vault ? (
+              <div className="empty-vault">
+                <p>Select a note</p>
+                <RevisitDue key={vault} reloadKey={graphEpoch} onOpen={openRevisit} />
+              </div>
+            ) : 'Open a vault to begin'}
           </div>
         )}
         {utilityFooter && (!settingsOpen || telemetryOn) && (

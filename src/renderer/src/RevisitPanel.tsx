@@ -1,0 +1,83 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { localDay } from '@shared/day'
+import type { RevisitNote } from '@shared/types'
+
+/** Today's notes to revisit. Null until they arrive; read again when `reloadKey` changes. */
+function useRevisitNotes(reloadKey: number): { notes: RevisitNote[] | null; failed: boolean; reload: () => Promise<void> } {
+  const [notes, setNotes] = useState<RevisitNote[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  const latest = useRef(0)
+  const reload = useCallback(async () => {
+    const request = ++latest.current
+    const found = await window.nodebook.revisitNotes(localDay(new Date())).catch(() => null)
+    // A slower, older request must not bring back a note that was just answered.
+    if (request !== latest.current) return
+    setNotes(found)
+    setFailed(found === null)
+  }, [])
+  useEffect(() => { void reload() }, [reload, reloadKey])
+  return { notes, failed, reload }
+}
+
+interface Props {
+  /** The window ignores the keyboard while it opens this page or saves an answer. */
+  waiting: boolean
+  reloadKey: number
+  onOpen: (path: string) => void
+  /** Write the answer to the note. Resolves when it is saved, or was not. */
+  onAnswer: (note: RevisitNote, keep: boolean) => Promise<unknown>
+  onClose: () => void
+}
+
+/** A few older notes worth reading again, each with two answers. */
+export function RevisitPanel({ waiting, reloadKey, onOpen, onAnswer, onClose }: Props) {
+  const { notes, failed, reload } = useRevisitNotes(reloadKey)
+  const [busy, setBusy] = useState(false)
+  const heading = useRef<HTMLHeadingElement>(null)
+  // The button that had the focus is gone after an answer, as it is on arrival.
+  useEffect(() => { if (!waiting) heading.current?.focus() }, [waiting])
+
+  const answer = async (note: RevisitNote, keep: boolean): Promise<void> => {
+    setBusy(true)
+    await onAnswer(note, keep)
+    await reload()
+    setBusy(false)
+  }
+
+  return (
+    <div className="ask-pane">
+      <div className="ask-header">
+        <h2 className="ask-title" ref={heading} tabIndex={-1}>Revisit notes</h2>
+        <button type="button" className="settings-reset" onClick={onClose}>Close</button>
+      </div>
+      <div className="revisit-body">
+        {failed && <p className="ask-hint" role="alert">Couldn’t look for notes to revisit.</p>}
+        {notes?.length === 0 && <p className="ask-hint">Nothing to revisit today.</p>}
+        {!!notes?.length && (
+          <ul className="revisit-list">
+            {notes.map((note) => (
+              <li key={note.path}>
+                <button type="button" className="revisit-title" onClick={() => onOpen(note.path)}>{note.title}</button>
+                <span className="revisit-why">{note.why}</span>
+                {note.preview && <p>{note.preview}</p>}
+                <div className="revisit-answers">
+                  <button type="button" className="settings-reset" disabled={busy}
+                    aria-label={`Still useful: ${note.title}`} onClick={() => void answer(note, true)}>Still useful</button>
+                  <button type="button" className="settings-reset" disabled={busy}
+                    aria-label={`Not any more: ${note.title}`} onClick={() => void answer(note, false)}>Not any more</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** One line for the start screen, only when a note's day has come. */
+export function RevisitDue({ reloadKey, onOpen }: { reloadKey: number; onOpen: () => void }) {
+  const { notes } = useRevisitNotes(reloadKey)
+  if (!notes?.some((note) => note.due)) return null
+  return <button type="button" className="revisit-due" onClick={onOpen}>Some notes are due for another look</button>
+}

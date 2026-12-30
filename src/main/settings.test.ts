@@ -34,6 +34,7 @@ describe('parseSettings', () => {
       theme: { followSystem: false, dark: 'dracula', light: 'solarized-light', name: 'nord' },
       talk: DEFAULTS.talk,
       distill: DEFAULTS.distill,
+      journal: DEFAULTS.journal,
       telemetry: DEFAULTS.telemetry
     })
   })
@@ -63,6 +64,11 @@ describe('parseSettings', () => {
     )
   })
 
+  it('reads the journal folder, and falls back when it is not text', () => {
+    expect(parseSettings('[journal]\nfolder = "Notes/Daily"').journal.folder).toBe('Notes/Daily')
+    expect(parseSettings('[journal]\nfolder = 7').journal.folder).toBe('Journal')
+  })
+
   it('round-trips the shipped DEFAULT_TOML to the DEFAULTS object', () => {
     expect(parseSettings(DEFAULT_TOML)).toEqual(DEFAULTS)
   })
@@ -73,6 +79,7 @@ describe('parseSettings', () => {
       theme: { ...DEFAULTS.theme },
       talk: DEFAULTS.talk,
       distill: DEFAULTS.distill,
+      journal: DEFAULTS.journal,
       telemetry: DEFAULTS.telemetry
     })
     expect(parseSettings('')).toEqual(DEFAULTS)

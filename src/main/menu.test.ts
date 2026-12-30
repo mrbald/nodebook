@@ -55,6 +55,17 @@ describe('menuTemplate', () => {
     expect(item(go, 'Forward')).toMatchObject({ accelerator: 'CmdOrCtrl+Alt+Right', enabled: false })
   })
 
+  it('Go has Today and Revisit Notes, both off without a vault', () => {
+    const on = sub(menuTemplate(deps()), 'Go')
+    const off = sub(menuTemplate(deps({ state: { ...ALL_ON, hasVault: false } })), 'Go')
+    for (const label of ['Today', 'Revisit Notes']) {
+      expect(item(on, label)?.enabled).toBe(true)
+      expect(item(off, label)?.enabled).toBe(false)
+    }
+    // ⌘D selects the next match in the editor.
+    expect(item(on, 'Today')?.accelerator).toBeUndefined()
+  })
+
   it('places every shared command once', () => {
     const calls: string[] = []
     const click = (items: MenuItemConstructorOptions[]): void => items.forEach((entry) => {

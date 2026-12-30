@@ -6,35 +6,30 @@ This page tracks open product and engineering work, in order. For features you c
 
 | Job | What works | What gets in the way |
 | --- | --- | --- |
-| **Capture** | New notes, books and documents, the whole vault, web research. | You must name a note and pick a folder before you can write. There is no page for today. |
+| **Capture** | A page for today, new notes, books and documents, the whole vault, web research. | Nothing outside the app can send a thought to today's page. |
 | **Connect** | `[[links]]` to notes and headings that follow a rename of the note, named relationships, properties and aliases from a note's header, notes marked as the same. | Renaming a heading breaks the links to it. |
 | **Find** | Search by word, by meaning and by property, Ask with citations. | A search by property cannot be kept in a note. |
 | **Move around** | Quick open, Back and Forward, a list of headings, local map, vault map, themes. | The file tree does not follow the arrow keys. |
 | **Understand** | Themes, distilled notes, comparison notes, a suggested outline of a vault or a book. | Figures and table headings from a book import can appear among its topics. |
-| **Remember** | Nothing yet. | A note you do not open again is forgotten. |
+| **Remember** | Older notes worth another look, a few at a time. | You must think to ask, unless a note is due when no other note is open. |
 | **Present** | Reading view, PDF, maps on screen. | A map cannot leave the app as a picture. |
 
 ## 1. Lists from properties
 
 The search box finds notes with `status:: active` or a given relationship. Next, keep a useful query in a note as a `list` code block that shows the notes as a table, with chosen properties as columns, and stays current. A rename must update links inside that block.
 
-## 2. Remember
-
-- **Today.** One command opens a page for today, so a thought can be written before it is filed.
-- **Revisit.** Bring back up to five older notes at a time: notes that are due first, then ones the reader wrote that many notes link to. *Still useful* doubles the time to the next visit, starting at 30 days. *Not any more* stops it. The answer is stored in the note's own header as `revisited:` and `revisit:` dates, so deleting `.nodebook/` loses nothing. No badges, counts or streaks.
-
-## 3. Show the result
+## 2. Show the result
 
 - Save a map as a picture (PNG or SVG).
 - Save a map with its focus, filters and placements, in a format that can restore them after notes change. [Maps and saved outlines](docs/mindmap-mode.md)
 
-## 4. Evidence from several sources
+## 3. Evidence from several sources
 
 - **Combine books.** Decide how to consolidate citations from matched notes in one file, keep familiar groups stable after an update, and show what changed before a reader accepts it. Test on a vault with several sources and record its size. [Knowledge across sources](docs/body-of-knowledge.md)
 - **Paths.** Show what must come first, as a separate view over the evidence. Test prerequisite direction, all-required and any-one groups, conditional steps and cycle detection without a window. Keep personal progress separate from sourced requirements. The first case is getting a first car driving licence in Great Britain: find the next step, follow it to the passage from the responsible authority, and see which alternatives remain open.
 - **Commands for plugins.** Distill and web research are the two built-in commands. Use them to decide which operations a plugin needs. [Commands](src/main/distill/commands.ts)
 
-## 5. First use and upkeep
+## 4. First use and upkeep
 
 - Introduce links, properties, backlinks and maps in a new vault.
 - Give Settings a form for common changes while keeping the TOML editor.

@@ -31,6 +31,7 @@ import type {
   OutlineRequest,
   RenamePlan,
   RenameResult,
+  RevisitNote,
   SameAsTwin,
   SaveFileResult,
   SaveOutlineRequest,
@@ -102,6 +103,11 @@ const api = {
   search: (query: string): Promise<SearchHit[]> => ipcRenderer.invoke('index:search', query),
   /** Notes whose properties meet every condition, with the values asked for. */
   queryNotes: (query: NoteQuery): Promise<NoteQueryRow[]> => ipcRenderer.invoke('index:queryNotes', query),
+  /** Older notes worth reading again on `today`, the reader's own date. */
+  revisitNotes: (today: string): Promise<RevisitNote[]> => ipcRenderer.invoke('index:revisitNotes', today),
+  /** Write to the note's header when it comes back: later, or never. */
+  answerRevisit: (path: string, today: string, keep: boolean): Promise<void> =>
+    ipcRenderer.invoke('index:answerRevisit', path, today, keep),
   noteNames: (): Promise<string[]> => ipcRenderer.invoke('index:noteNames'),
   /** Other names notes answer to, from `aliases` in their YAML header. */
   noteAliases: (): Promise<NoteAlias[]> => ipcRenderer.invoke('index:noteAliases'),

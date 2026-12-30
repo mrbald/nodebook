@@ -13,6 +13,7 @@ export interface NotePlace {
 }
 
 export const NOTE_START: NotePlace = { anchor: 0, head: 0 }
+export const NOTE_END: NotePlace = { anchor: Infinity, head: Infinity }
 
 function noteView(): EditorView | null {
   const dom = document.querySelector<HTMLElement>('.note-content .cm-editor')
@@ -55,9 +56,10 @@ export function showNotePlace(place: NotePlace, focus: boolean): void {
   // If the note changed since, a selection could cover other words, and typing
   // would replace them. Then keep only the cursor.
   const anchor = place.doc?.eq(view.state.doc) ? place.anchor : place.head
+  const head = Math.min(place.head, end)
   view.dispatch({
-    selection: { anchor: Math.min(anchor, end), head: Math.min(place.head, end) },
-    effects: place.scroll ?? []
+    selection: { anchor: Math.min(anchor, end), head },
+    effects: place.scroll ?? (head ? EditorView.scrollIntoView(head) : [])
   })
   if (!focus) return
   // Reading view has no cursor, so let the keyboard scroll it instead.

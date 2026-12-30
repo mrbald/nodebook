@@ -31,6 +31,7 @@ export const DEFAULTS: Settings = {
     chat: { provider: 'none', model: '', baseUrl: '', command: '', args: [], contextTokens: 0 }
   },
   distill: { windowSize: 0, maxCalls: 120, themeOverviewThreshold: DEFAULT_THEME_OVERVIEW_THRESHOLD },
+  journal: { folder: 'Journal' },
   telemetry: { enabled: false }
 }
 
@@ -152,6 +153,11 @@ maxCalls = 120
 # Use 0 to start on Themes for every eligible set of distilled notes. Switch views in Standalone.
 themeOverviewThreshold = ${DEFAULT_THEME_OVERVIEW_THRESHOLD}
 
+[journal]
+# The folder in your vault for the notes that "Today" makes. It can be inside
+# another folder, as in "Notes/Journal". Pages you already have stay where they are.
+folder = "Journal"
+
 [telemetry]
 # Show a tiny status-bar widget with event-loop lag (a log-bucketed histogram),
 # plus rolling CPU and memory — "measure everything". Off by default.
@@ -185,6 +191,7 @@ export function parseSettings(raw: string): Settings {
   const embed = (talk.embed ?? {}) as Record<string, unknown>
   const chat = (talk.chat ?? {}) as Record<string, unknown>
   const distill = (data.distill ?? {}) as Record<string, unknown>
+  const journal = (data.journal ?? {}) as Record<string, unknown>
   const telemetry = (data.telemetry ?? {}) as Record<string, unknown>
   const runtime = RUNTIMES.includes(embed.runtime as (typeof RUNTIMES)[number])
     ? (embed.runtime as (typeof RUNTIMES)[number])
@@ -256,6 +263,7 @@ export function parseSettings(raw: string): Settings {
       maxCalls: Math.max(1, count(distill.maxCalls, DEFAULTS.distill.maxCalls)),
       themeOverviewThreshold: count(distill.themeOverviewThreshold, DEFAULT_THEME_OVERVIEW_THRESHOLD)
     },
+    journal: { folder: str(journal.folder, DEFAULTS.journal.folder) },
     telemetry: {
       enabled:
         typeof telemetry.enabled === 'boolean'

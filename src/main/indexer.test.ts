@@ -141,3 +141,35 @@ describe('opening an index an older build wrote', () => {
     expect(index.stats().triples).toBe(0) // not read a second time
   })
 })
+
+describe('notes to revisit', () => {
+  const DAY = 86_400_000
+  const old = Date.parse('2026-06-10T12:00:00')
+
+  it('reads answers from the header and leaves out maps, generated notes and unknown ages', () => {
+    index = new VaultIndex(dbPath)
+    index.indexFile('/v/Due.md', '---\nrevisited: 2026-11-03\nrevisit: 2026-12-03\n---\n# Due note\n\nFirst words.', old)
+    index.indexFile('/v/Never.md', '---\nrevisit: never\n---\n# Never', old)
+    index.indexFile('/v/Body.md', '# Body\n\nrevisit:: never\n\n[[Linked]] and [[Linked]]', old)
+    index.indexFile('/v/Linked.md', '# Linked', old)
+    index.indexFile('/v/Fresh.md', '# Fresh\n\n[[Linked]]', Date.parse('2026-12-29T12:00:00'))
+    index.indexFile('/v/Unknown.md', '# Unknown')
+    index.indexFile('/v/Plan.map.md', '# Plan\n- a', old)
+    index.indexFile('/v/Claim.md', '---\nkind: claim\n---\n# Claim', old)
+    index.indexFile('/v/Overview.md', '# Overview', old)
+    const notes = index.revisitNotes('2026-12-30', (path) => path.endsWith('/Overview.md'))
+    expect(notes.map(({ title, due, why }) => [title, due, why])).toEqual([
+      ['Due note', true, 'due since 3 December'],
+      ['Linked', false, '2 notes link here'],
+      ['Body', false, 'not changed since June']
+    ])
+    expect(notes[0].preview).toContain('First words.')
+  })
+
+  it('keeps the two dates off the maps, and in the note\'s own properties', () => {
+    index = new VaultIndex(dbPath)
+    index.indexFile(ADA, '---\nborn: 1815\nrevisited: 2026-12-30\nRevisit: never\n---\n# Ada', old + DAY)
+    expect(index.graph(ADA).edges.map((edge) => edge.relation)).toEqual(['born'])
+    expect(index.outbound(ADA).map((link) => link.relation)).toEqual(expect.arrayContaining(['revisited', 'Revisit']))
+  })
+})

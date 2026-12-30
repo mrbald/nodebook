@@ -44,6 +44,8 @@ import { MD_EXT, scanVault } from './vaultListing'
 import { linkText } from './renameLinks'
 import { NOT_MERGED, readOutlineFile, saveOutline } from './outlineFile'
 import { suggestOutline } from './outlineSuggest'
+import { nextAnswer, readAnswer, writeAnswer } from './revisit'
+import { isResearchPage } from './research/publish'
 import { createFolder, createNote, markdownUnder, moveUnlessTaken, notesAt, planLinks, type LinkPlan } from './vaultFiles'
 import { noteVector, sameAsCandidatesYielding, type NoteVec } from './distill/sameAs'
 import { chunkMarkdown, embedText } from './rag/chunk'
@@ -319,6 +321,23 @@ async function renameDestination(oldPath: string, newName: string): Promise<stri
   if (!stat) return null
   const newPath = join(dirname(oldPath), stat.isDirectory() || MD_EXT.test(name) ? name : `${name}.md`)
   return existsSync(newPath) ? null : newPath
+}
+
+/** Change a note the editor is not writing, unless it changes on disk meanwhile. */
+function editNote(path: string, edit: (current: string, root: string, owner: VaultIndex) => string): void {
+  const refused = 'Only a note in the open vault can be edited here.'
+  if (!vaultRoot || !index || !withinVault(path)) throw new Error(refused)
+  const file = realpathSync(path)
+  if (!withinRoot(vaultRoot, file) || !MD_EXT.test(file) || ignoredInVault(vaultRoot)(file)) throw new Error(refused)
+  const before = readFileSync(file)
+  const current = before.toString('utf8')
+  const unchanged = (): boolean => readFileSync(file).equals(before)
+  if (!Buffer.from(current).equals(before)) throw new Error('This note is not saved as UTF-8 text.')
+  const content = edit(current, vaultRoot, index)
+  if (!atomicWrite(file, content, unchanged)) throw new Error('This note just changed on disk. Try again.')
+  index.indexFile(file, content, Math.floor(statSync(file).mtimeMs))
+  notifyTalkDirty()
+  notifyIndexChanged()
 }
 
 /** Update the index for a file that already changed. The file is what matters
@@ -824,32 +843,31 @@ function registerIpc(): void {
   ipcMain.handle(
     'index:typeRelation',
     async (_e, sourcePath: string, relation: string, target: string) => {
-      if (!vaultRoot || !index || !withinVault(sourcePath)) {
-        throw new Error('Only a note in the open vault can be edited from the map.')
-      }
-      const file = realpathSync(sourcePath)
-      if (!withinRoot(vaultRoot, file) || !MD_EXT.test(file) || ignoredInVault(vaultRoot)(file)) {
-        throw new Error('Only a note in the open vault can be edited from the map.')
-      }
       const rel = relation.trim()
       if (!new RegExp(`^${FIELD_NAME}$`, 'u').test(rel)) throw new Error('Invalid relation name')
-      const link = withinVault(target) && existsSync(target)
-        ? linkText(target, sourcePath, vaultRoot, index.linkResolver()) : target
-      if (!link) throw new Error('No link can name that note.')
-      const before = readFileSync(file)
-      const current = before.toString('utf8')
-      const unchanged = (): boolean => readFileSync(file).equals(before)
-      if (!Buffer.from(current).equals(before)) throw new Error('This note is not saved as UTF-8 text.')
-      const end = current.includes('\r\n') ? '\r\n' : '\n'
-      const sep = current.length === 0 || current.endsWith('\n') ? '' : end
-      const content = `${current}${sep}${rel}:: [[${link}]]${end}`
-      if (!atomicWrite(file, content, unchanged)) throw new Error('This note just changed on disk. Try again.')
-      index.indexFile(file, content, Math.floor(statSync(file).mtimeMs))
-      notifyTalkDirty()
-      notifyIndexChanged()
+      editNote(sourcePath, (current, root, owner) => {
+        const link = withinVault(target) && existsSync(target)
+          ? linkText(target, sourcePath, root, owner.linkResolver()) : target
+        if (!link) throw new Error('No link can name that note.')
+        const end = current.includes('\r\n') ? '\r\n' : '\n'
+        const sep = current.length === 0 || current.endsWith('\n') ? '' : end
+        return `${current}${sep}${rel}:: [[${link}]]${end}`
+      })
       return true
     }
   )
+
+  // Older notes worth reading again. The window says which day it is.
+  ipcMain.handle('index:revisitNotes', (_e, today: string) => index?.revisitNotes(today, isResearchPage) ?? [])
+
+  // Keep an answer in the note's own header: bring it back later, or never.
+  ipcMain.handle('index:answerRevisit', (_e, path: string, today: string, keep: boolean) => {
+    editNote(path, (current) => {
+      const content = writeAnswer(current, nextAnswer(readAnswer(current), today, keep))
+      if (content === null) throw new Error('Nodebook cannot read the block of properties at the top of this note.')
+      return content
+    })
+  })
 
   ipcMain.handle('index:backlinks', (_e, target: string) => index?.backlinks(target) ?? [])
 

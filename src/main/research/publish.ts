@@ -1,5 +1,5 @@
-import { lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { RESEARCH_MODEL, type ResearchPreview, type ResearchRequest } from '../../shared/research'
 import { comparisonQuestions, coverageSummary } from '../../shared/researchNavigation'
 import { localDirectory } from '../distill/figureFiles'
@@ -23,6 +23,12 @@ function sourceHeader(title: string, url: string, capturedAt: string, text: stri
   const fence = '~'.repeat(runs.reduce((n, run) => Math.max(n, run.trimStart().length + 1), 3))
   const prefix = `---\nkind: document\ndocument: ${JSON.stringify(url)}\n---\n\n# ${prose(title)}\n\n[Open source website](<${url}>)\n\nCaptured ${capturedAt}.\n\n${fence}text\n`
   return { prefix, fence }
+}
+
+/** Is this one of the pages written below that do not say so in a `kind:` line? */
+export function isResearchPage(path: string): boolean {
+  return /^(?:Overview|(?:Branch|Compare) \d+ - .+)\.md$/.test(basename(path)) &&
+    existsSync(join(dirname(path), '.sources', 'manifest.json'))
 }
 
 /** Build in a private dot-folder. One rename makes the complete notebook visible to the vault. */

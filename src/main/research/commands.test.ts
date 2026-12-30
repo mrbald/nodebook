@@ -9,7 +9,7 @@ import { checkVaultRoot } from '../paths'
 import { harvest } from '../harvest'
 import { convertSavedResponse } from './capture'
 import { ResearchCommands } from './commands'
-import { publishResearch } from './publish'
+import { isResearchPage, publishResearch } from './publish'
 import { type ResearchDependencies } from './run'
 
 const requestedUrl = 'https://www.example.org/start'
@@ -68,6 +68,10 @@ describe('ResearchCommands in a vault', () => {
     expect(readdirSync(folder).sort()).toEqual([
       '.sources', 'Finding 1 - Le taux est 0 40 FalseClaim.md', 'Overview.md', 'Source 1 - Coûts FalseTitle.md'
     ])
+    // Revisit leaves these pages out. A note of the same name elsewhere is the reader's.
+    expect(isResearchPage(overviewPath)).toBe(true)
+    expect(isResearchPage(join(folder, 'My notes.md'))).toBe(false)
+    expect(isResearchPage(join(root, 'Overview.md'))).toBe(false)
     const manifest = JSON.parse(readFileSync(join(folder, '.sources', 'manifest.json'), 'utf8'))
     expect(manifest).toMatchObject({
       version: 1, provider: 'codex-cli', requestedModel: RESEARCH_MODEL,

@@ -17,9 +17,11 @@ import {
   type TripleRow,
   type GraphRows
 } from './graph'
-import type { Backlink, GraphData, OutlineSuggestion, Outbound, SameAsTwin, SearchHit, VaultThemesData } from '../shared/types'
+import type { Backlink, GraphData, OutlineSuggestion, Outbound, RevisitNote, SameAsTwin, SearchHit, VaultThemesData } from '../shared/types'
 import { readGraphRows } from './graphRows'
 import { queryNotes } from './noteQuery'
+import { chooseNotes, readAnswer, type Answer } from './revisit'
+import { localDay } from '../shared/day'
 import type { NoteQuery, NoteQueryRow } from '../shared/properties'
 import type { SuggestOptions } from './outlineSuggest'
 import type { VaultThemesWork } from './vaultThemes.worker'
@@ -297,6 +299,30 @@ export class VaultIndex {
   /** Notes with the given properties. The words search never comes here. */
   queryNotes(query: NoteQuery): NoteQueryRow[] {
     return queryNotes(this.db, () => this.linkResolver(), query)
+  }
+
+  /** The older notes worth reading again on `today`. `generated` finds the
+   *  notes nobody wrote that are indexed as ordinary ones. */
+  revisitNotes(today: string, generated: (path: string) => boolean): RevisitNote[] {
+    const answers = new Map<string, Answer>()
+    const answered = this.db.prepare(
+      `SELECT files.path, body FROM notes_fts JOIN files ON files.id = notes_fts.rowid
+       WHERE files.path IN (SELECT source_file FROM triples WHERE lower(relation) = 'revisit')`
+    ).iterate() as Iterable<{ path: string; body: string }>
+    for (const { path, body } of answered) answers.set(path, readAnswer(body))
+    const rows = this.db.prepare(
+      "SELECT path, title, mtime FROM files WHERE kind = 'note' AND path NOT LIKE '%.map.md'"
+    ).all() as { path: string; title: string; mtime: number | null }[]
+    const titles = new Map(rows.map(({ path, title }) => [path, title]))
+    const notes = rows.filter(({ path }) => !generated(path)).map(({ path, mtime }) => ({
+      path,
+      changed: mtime ? localDay(new Date(mtime)) : null, // 0 means unknown
+      links: new Set(this.backlinksToFile(path).map((link) => link.source_file)).size,
+      answer: answers.get(path) ?? null
+    }))
+    return chooseNotes(notes, today).map((note) => ({
+      ...note, title: titles.get(note.path)!, preview: this.notePreview(note.path)
+    }))
   }
 
   figureSourceCandidates(query: string): string[] {
