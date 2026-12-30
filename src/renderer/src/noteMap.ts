@@ -154,8 +154,10 @@ export function keepMap(kept: KeptMap, { file, root, resolve, was = PLAIN_MAP }:
   if (kept.focus !== null && note === null) return null
   // The map could not open an expansion that is missing, and the note can come back.
   const expanded = [...kept.expanded, ...was.expand.map(id).filter(isMissing)]
-  // A pinned note stands where it is pinned, wherever it was dragged before.
-  const dragged = new Map([...kept.dragged].filter(([id]) => !kept.pinned.has(id)))
+  // A pinned note stands where it is pinned, wherever it was dragged before. A card
+  // that said both still does.
+  const [wasPlaced, wasPinned] = [was.placed, was.pinned].map((lines) => new Set(lines.map(({ name }) => id(name))))
+  const dragged = new Map([...kept.dragged].filter(([id]) => !kept.pinned.has(id) || (wasPlaced.has(id) && wasPinned.has(id))))
   const map: NoteMap = {
     note,
     depth: kept.depth,

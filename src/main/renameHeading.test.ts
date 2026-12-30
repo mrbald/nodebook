@@ -124,6 +124,11 @@ describe('headingPlanner', () => {
         .toMatchObject({ after: '---\nsummary: See [[Plan#Old]]\n---\n', links: 0, broken: 1 })
     }
     expect(header('summary: See [[Plan#Old]]', 'Then:now').after).toContain('See [[Plan#Then:now]]')
+    // A tag does not hide what the change would do.
+    expect(header('created: !!timestamp 2025-01-01\nsummary: See [[Plan#Old]]', 'Decisions: 2026')).toMatchObject({ links: 0, broken: 1 })
+    // Each of these is safe on its own, but not both.
+    const twins = '---\n"[[Plan#Old]]": one\n"[[Plan#old]]": two\n---\n'
+    expect(links('# Old\n', 0, 'New', `${twins}[[Plan#Old]]\n`)).toMatchObject({ after: `${twins}[[Plan#New]]\n`, links: 1, broken: 2 })
     // These quotes are part of the text. Those are not, and a list has its own rules.
     expect(header('summary: See "the [[Plan#Old]]"', 'Decisions: 2026')).toMatchObject({ links: 0, broken: 1 })
     expect(header('up: [[Plan#Old]]', 'Decisions: 2026').after).toContain('up: [[Plan#Decisions: 2026]]')

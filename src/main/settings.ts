@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { join } from 'path'
 import { existsSync, writeFileSync, readFileSync } from 'fs'
 import { DEFAULT_EMBED_MODEL, type Settings } from '../shared/types'
-import { DEFAULTS, DEFAULT_TOML, fileApiKey, parseSettings, settingsSyntaxError } from '../shared/settings'
+import { chatPlace, DEFAULTS, DEFAULT_TOML, fileApiKey, parseSettings, settingsSyntaxError } from '../shared/settings'
 import { environmentKey, type ProviderConfig } from './rag/provider'
 
 export * from '../shared/settings'
@@ -45,7 +45,7 @@ export function readSettings(): Settings {
 /**
  * The chat ProviderConfig for "Ask", including the API key — read from the
  * environment first (ANTHROPIC_API_KEY / OPENAI_API_KEY), then the settings file.
- * One in the file can name its provider in `apiKeyFor`, and then no other gets it.
+ * One in the file can name the one place it is for in `apiKeyFor`.
  * Stays in main: the key is never returned to the renderer. `null` when chat is
  * off (`provider = "none"`).
  */
@@ -58,7 +58,7 @@ export function chatProviderConfig(): ProviderConfig | null {
   } catch {
     /* fall through to env-only */
   }
-  const tomlKey = inFile && (!inFile.owner || inFile.owner === s.talk.chat.provider) ? inFile.key : ''
+  const tomlKey = inFile && (!inFile.owner || inFile.owner === chatPlace(s.talk.chat)) ? inFile.key : ''
   const envKey = environmentKey(s.talk.chat.provider)
   // API keys are only meaningful for HTTP providers — CLI backends authenticate
   // via the CLI's own sign-in (codex login, claude auth login), never a key.

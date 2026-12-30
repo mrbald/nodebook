@@ -247,6 +247,11 @@ function changedLines(text: string, next: NoteMap): (number | { was: number | nu
       else if (point) out.push({ was, line: `${key}: ${name} ${point.join(', ')}` })
       return
     }
+    // This one says nothing on such a map, and can again when the reader changes the card.
+    if (key === (next.note === null ? 'depth' : 'show')) {
+      out.push(was)
+      return
+    }
     const plain = PLAIN_WORDS[key]
     const value = single.get(key) ?? (read.value === plain || twice.has(key) ? plain : undefined)
     single.delete(key)
@@ -316,7 +321,7 @@ export interface MapBlock {
 
 /** Every `map` block that a note shows as a card. */
 export function findMapBlocks(content: string): MapBlock[] {
-  if (!/(?:`{3}|~{3})[ \t]*map/.test(content)) return []
+  if (!/(?:`{3}|~{3})[^\S\r\n]*map/.test(content)) return []
   const { nodes, read, place } = shownBlocks(content)
   return nodes.flatMap((node) => {
     const inside = mapBlock(node, read)
@@ -351,8 +356,9 @@ export function updateMapBlock(
   const { at } = source
   if (at >= before.length || texts.length !== before.length || texts.some((text, i) => text !== before[i])) return 'changed'
   // Of two maps with the same text, only the note around them can tell which is which.
-  if (texts.filter((text) => text === texts[at]).length > 1 &&
-    editorText(content).text !== editorText(source.note).text) return 'changed'
+  // One of them can be out of sight, such as in a comment.
+  const [now, was] = [content, source.note].map((note) => editorText(note).text)
+  if (now !== was && [now, was].some((note) => note.split(texts[at]).length > 2)) return 'changed'
   const { from, to, inside } = blocks[at]
   // The lines below are split and joined at `\n` alone.
   if (/\r(?!\n)/.test(content.slice(from, to))) return 'unfit'
@@ -361,7 +367,7 @@ export function updateMapBlock(
   // After the last line ending there is nothing, or the closing marks.
   real.pop()
   read.pop()
-  const margin = content.slice(content.lastIndexOf('\n', from - 1) + 1, from)
+  const margin = /[^\r\n]*$/.exec(content.slice(0, from))![0]
   const end = content.slice(from, inside.from).endsWith('\r\n') ? '\r' : ''
   const lines = changedLines(read.join('\n'), next).flatMap((line) => {
     // An empty block has no lines, but an empty text has one.
@@ -374,7 +380,7 @@ export function updateMapBlock(
   const after = content.slice(0, inside.from) + lines.map((line) => `${line}\n`).join('') +
     content.slice(inside.to)
 
-  const now = findMapBlocks(after)
-  if (now.length !== blocks.length || !saysMap(now[at].inside.text, next)) return 'unfit'
-  return { content: after, source: { note: after, at }, end: now[at].to }
+  const written = findMapBlocks(after)
+  if (written.length !== blocks.length || !saysMap(written[at].inside.text, next)) return 'unfit'
+  return { content: after, source: { note: after, at }, end: written[at].to }
 }

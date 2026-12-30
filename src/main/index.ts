@@ -5,7 +5,7 @@ import { isFieldName, type NoteQuery } from '../shared/properties'
 import { handleFigureRequest, searchFigureSources } from './figureProtocol'
 import { registerBookIpc } from './distill/bookIpc'
 import { registerPictureIpc } from './pictureIpc'
-import { atomicWrite } from './diskWrite'
+import { atomicWrite, writeNew } from './diskWrite'
 import { FigureAnalyses } from './distill/figureAnalysis'
 import { resolveNoteFigureBytes, resolveNoteFigures } from './distill/noteFigures'
 import type { FigureAnalysis, FigureAnalysisStatus, FigureContext } from '../shared/figures'
@@ -221,16 +221,21 @@ function isAccessibleFile(p: string): boolean {
   return withinVault(p) || resolve(p) === settingsFilePath()
 }
 
-/** The text of a file on disk, or null when there is none. Throws for bytes that
- *  are not UTF-8 text: the window shows them as `\uFFFD`, and a save would keep that. */
+/** The text of a file that Nodebook is about to change. Throws for bytes that are
+ *  not UTF-8 text: they would come back as `\uFFFD`, and a save would keep that. */
+function readText(path: string): string {
+  const bytes = readFileSync(path)
+  const text = bytes.toString('utf8')
+  if (!Buffer.from(text).equals(bytes)) {
+    throw new Error('This file is not saved as UTF-8 text, and saving it here would damage it. Convert it to UTF-8 first.')
+  }
+  return text
+}
+
+/** The same, or null when there is no such file. */
 function readDiskVersion(path: string): string | null {
   try {
-    const bytes = readFileSync(path)
-    const text = bytes.toString('utf8')
-    if (!Buffer.from(text).equals(bytes)) {
-      throw new Error('This file is not saved as UTF-8 text, and saving it here would damage it. Convert it to UTF-8 first.')
-    }
-    return text
+    return readText(path)
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw err
@@ -849,14 +854,13 @@ function registerIpc(): void {
       }
       // Check the editor's own baseline, so a separate read of the same note
       // cannot authorize an overwrite. Keep check and write in one main turn.
-      let onDisk = readDiskVersion(path)
+      const onDisk = readDiskVersion(path)
       if (onDisk !== expected && onDisk !== content) return { status: 'conflict', content: onDisk }
       if (onDisk !== content) {
-        const written = atomicWrite(path, content, () => {
-          onDisk = readDiskVersion(path)
-          return onDisk === expected
-        })
-        if (!written && onDisk !== content) return { status: 'conflict', content: onDisk }
+        const written = onDisk === null
+          ? writeNew(path, content) : atomicWrite(path, content, () => readDiskVersion(path) === expected)
+        const now = written ? content : readDiskVersion(path)
+        if (now !== content) return { status: 'conflict', content: now }
       }
       if (index && withinVault(path)) {
         try {
@@ -1048,7 +1052,7 @@ function registerIpc(): void {
       if (!Number.isSafeInteger(dims) || dims <= 0) throw new Error('Invalid embedding dimension.')
       const previous = target.talkGenerationFor(model)
       const path = ensureSettingsFile()
-      const text = setTalkEnabled(readFileSync(path, 'utf8'), true) // throws before anything changes
+      const text = setTalkEnabled(readText(path), true) // throws before anything changes
       target.enableTalk()
       target.setEmbedDims(dims, model)
       atomicWrite(path, text)
@@ -1061,9 +1065,15 @@ function registerIpc(): void {
   // Turn off + drop the derived embeddings/chunks (rebuildable by re-enabling).
   ipcMain.handle('talk:disable', (): TalkStatus => {
     const path = ensureSettingsFile()
-    // Saved first: if that fails, the vectors are still there and search goes on.
-    atomicWrite(path, setTalkEnabled(readFileSync(path, 'utf8'), false))
-    index?.disableTalk()
+    // All or nothing: the setting is saved first, and comes back if the vectors have to stay.
+    const before = readText(path)
+    atomicWrite(path, setTalkEnabled(before, false))
+    try {
+      index?.disableTalk()
+    } catch (err) {
+      atomicWrite(path, before)
+      throw err
+    }
     notifyVaultThemesChanged()
     return talkStatus()
   })
@@ -1561,7 +1571,7 @@ function registerIpc(): void {
   // (preserving comments) and returns the freshly-parsed Settings.
   ipcMain.handle('settings:setThemeMode', (_e, mode: ThemeMode) => {
     const path = ensureSettingsFile()
-    atomicWrite(path, setThemeMode(readFileSync(path, 'utf8'), mode))
+    atomicWrite(path, setThemeMode(readText(path), mode))
     return readSettings()
   })
 
@@ -1621,7 +1631,13 @@ function applySettingsMigrations(): void {
   const id = 'embed-model-multilingual-e5'
   if (applied.includes(id)) return
   const path = ensureSettingsFile()
-  const migrated = migrateEmbedModel(readFileSync(path, 'utf8'))
+  let migrated: string | null
+  try {
+    migrated = migrateEmbedModel(readText(path))
+  } catch (err) {
+    // Nodebook has to open all the same, and tries again next time.
+    return console.error('[settings] Could not update the file', err)
+  }
   if (migrated !== null) atomicWrite(path, migrated)
   atomicWrite(marker, [...applied, id].join('\n') + '\n')
 }

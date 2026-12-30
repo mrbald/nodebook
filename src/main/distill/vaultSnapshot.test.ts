@@ -91,6 +91,12 @@ describe('vault snapshots through the distillation pipeline', () => {
     expect(() => approveDistillReading(preview, undefined, true)).toThrow('choose full reading or sampling')
   })
 
+  it('leaves out a map card however its first line is spaced', async () => {
+    const text = `~~~\u00a0map\nhide notes: [[Acquisition]]\n~~~\n\n${QUOTE_A}\n`
+    const taken = await captureVaultNotes(root, [file('Report.md', text)], new AbortController().signal, new Set(), [])
+    expect(taken.text).not.toContain('Acquisition')
+  })
+
   it('leaves out what a map card holds, and keeps every citation in its place', async () => {
     const text = `# Report\r\n\r\n> \`\`\`map\r\n> hide notes: [[Acquisition]]\r\n> \`\`\`\r\n\r\n${QUOTE_A}\r\n`
     const taken = await captureVaultNotes(root, [file('Report.md', text)], new AbortController().signal, new Set(), [])

@@ -1,4 +1,5 @@
 import { basename } from 'path'
+import { HEADER } from '../../shared/markdown/noteHeader'
 import { editorText, noteParser } from '../../shared/markdown/noteParser'
 import { wikilinkTarget } from '../../shared/markdown/wikilink'
 import { readField } from '../../shared/properties'
@@ -39,7 +40,6 @@ export interface Harvested {
 }
 
 const KINDS = new Set<string>(['document', 'theme', 'concept', 'claim', 'entity'])
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/
 
 /**
  * The `kind:` a file declares in its frontmatter, or `note`.
@@ -50,7 +50,7 @@ const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/
  * or writes `kind: my own thing`, is never mistaken for a distilled document.
  */
 export function frontmatterKind(content: string): NoteKind {
-  const fm = FRONTMATTER.exec(content)
+  const fm = HEADER.exec(content)
   if (!fm) return 'note'
   const m = /^kind:[ \t]*([A-Za-z]+)[ \t]*\r?$/m.exec(fm[1])
   const kind = m?.[1].toLowerCase()
@@ -61,7 +61,7 @@ export function frontmatterKind(content: string): NoteKind {
  *  bookkeeping there. */
 export function headerAliases(content: string): string[] {
   if (frontmatterKind(content) !== 'note') return []
-  const names = headerProperties(FRONTMATTER.exec(content)?.[1] ?? '')
+  const names = headerProperties(HEADER.exec(content)?.[1] ?? '')
     // `[[C#]]` means the note `C`, so a name with link syntax in it can never be linked to.
     .filter(([key, value]) => key === 'aliases' && !/[[\]|#]/.test(value))
   return [...new Set(names.map(([, value]) => value))]
@@ -101,7 +101,7 @@ export function harvest(
   }
 
   const distilled = kind !== 'note' || ignoreQuoteBlocks
-  const { text: body } = editorText(distilled ? content.slice(FRONTMATTER.exec(content)?.[0].length ?? 0) : content)
+  const { text: body } = editorText(distilled ? content.slice(HEADER.exec(content)?.[0].length ?? 0) : content)
   const tree = noteParser.parse(body)
 
   let title = ''
@@ -154,7 +154,7 @@ export function harvest(
   if (!distilled && !/\.map\.md$/i.test(path)) {
     aliases = headerAliases(content)
     const linked = new Set(triples.filter((t) => t.relation === 'links_to').map((t) => t.object))
-    for (const [relation, value] of headerProperties(FRONTMATTER.exec(content)?.[1] ?? '')) {
+    for (const [relation, value] of headerProperties(HEADER.exec(content)?.[1] ?? '')) {
       if (RESERVED_KEY.test(relation) || relation === 'aliases') continue
       const asLink = /^\[\[([^[\]]+)\]\]$/.exec(value)
       const object = asLink ? wikilinkTarget(asLink[1]) : relation === 'tags' ? value.replace(/^#/, '') : value

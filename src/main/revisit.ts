@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { headerLength } from '../shared/markdown/noteHeader'
+import { HEADER, headerLength } from '../shared/markdown/noteHeader'
 import { headerProperties } from './harvest/yamlHeader'
 import { headerMeaning } from './headerCheck'
 
@@ -37,8 +37,7 @@ export interface Answer {
 
 export function readAnswer(content: string): Answer {
   const header = content.slice(0, headerLength(content)).split(/\r?\n/)
-  const close = header.lastIndexOf('---')
-  const values = headerProperties(header.slice(1, Math.max(close, 1)).join('\n'))
+  const values = headerProperties(header.slice(1).join('\n').replace(/(?:^|\n)---[ \t]*\n?$/, ''))
   const first = (name: string): string | null => values.find(([key]) => key.toLowerCase() === name)?.[1] ?? null
   return { revisited: first('revisited'), revisit: first('revisit') }
 }
@@ -88,7 +87,7 @@ export function writeAnswer(content: string, answer: Answer): string | null {
   const eol = /\r?\n/.exec(content)?.[0] ?? '\n'
   const length = headerLength(content)
   // A second header above one that is there would hide its properties.
-  if (!length && headerProperties(/^---\r?\n([\s\S]*?)\r?\n---/.exec(content)?.[1] ?? '').length) return null
+  if (!length && headerProperties(HEADER.exec(content)?.[1] ?? '').length) return null
   // Each line keeps its own line break.
   const lines = length ? content.slice(0, length).split(/(?<=\n)/) : [`---${eol}`, `---${eol}`]
   for (const key of ['revisited', 'revisit'] as const) {

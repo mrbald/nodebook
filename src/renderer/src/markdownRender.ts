@@ -148,9 +148,10 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
 }
 
 const renderFence = md.renderer.rules.fence!
-md.renderer.rules.fence = (tokens, index, options, env, self) =>
-  (env?.blocks as Map<string, string> | undefined)?.get(tokens[index].info.trim()) ??
-    renderFence(tokens, index, options, env, self)
+md.renderer.rules.fence = (tokens, index, options, env, self) => {
+  const key = tokens[index].info.trim()
+  return (env?.blocks as Map<string, string> | undefined)?.has(key) ? `<!--${key}-->` : renderFence(tokens, index, options, env, self)
+}
 
 interface FigureScope {
   path: string
@@ -204,7 +205,9 @@ export async function renderForPrint(
   }
   for (const { key, list, answer } of lists) blocks.set(key, listHtml(list, (await answer) ?? 'failed'))
   const html = md.render(body.slice(propertiesEnd(text.split('\n'))), { ...scopeEnv({ path, print: true }), blocks })
-  return html.replace(new RegExp(`${name}(\\d+)`, 'g'), (key) => lists.some((entry) => entry.key === key) ? 'list' : 'map')
+  // All in one go, so that a note called `block42` in a list keeps its name.
+  return html.replace(new RegExp(`<!--(${name}\\d+)-->|${name}\\d+`, 'g'), (found, key?: string) =>
+    key ? blocks.get(key)! : lists.some((entry) => entry.key === found) ? 'list' : 'map')
 }
 
 /** How many lines the table at the start of a text covers, or 0 without one. */

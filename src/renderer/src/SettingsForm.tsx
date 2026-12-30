@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { fileApiKey, parseSettings, setSetting } from '@shared/settings'
+import { chatPlace, fileApiKey, keepKeyPlace, parseSettings, setSetting } from '@shared/settings'
 import type { Settings } from '@shared/types'
 import { chatDestination } from './chatDestination'
 import { getTheme, THEME_NAMES } from './editor/themes'
@@ -98,7 +98,8 @@ export function SettingsForm({ initialDoc, onChange, onSave }: {
   const { editor, theme, journal, talk } = parseSettings(text)
   const { chat } = talk
 
-  const take = (name: string, next: string | null): void => {
+  const take = (name: string, wanted: string | null): void => {
+    const next = wanted && keepKeyPlace(text, wanted)
     setRefused(next === null ? name : null)
     if (next === null || next === text) return
     setText(next)
@@ -122,9 +123,6 @@ export function SettingsForm({ initialDoc, onChange, onSave }: {
     const { model, baseUrl, command } = chat
     had.current.set(last.current, { model, baseUrl, command })
     let next = setSetting(text, 'talk.chat', 'provider', provider)
-    if (next !== null && provider !== last.current && KEYED.has(last.current) && inFile && !inFile.owner) {
-      next = setSetting(next, 'talk.chat', 'apiKeyFor', last.current)
-    }
     // Turning answers off leaves the rest as it is. Nobody knows whose it was once the form has closed.
     if (provider !== 'none' && provider !== last.current) {
       const own = had.current.get(provider) ?? { model: '', baseUrl: '', command: '' }
@@ -256,9 +254,10 @@ export function SettingsForm({ initialDoc, onChange, onSave }: {
         )}
         {inFile && KEYED.has(chat.provider) && (
           <p className="setting-note">
-            {!inFile.owner || inFile.owner === chat.provider
+            {!inFile.owner || inFile.owner === chatPlace(chat)
               ? 'The settings file has an API key. Nodebook can send it to this provider.'
-              : 'The settings file has an API key for another provider. Nodebook does not send it to this one.'}
+              : <>The settings file has an API key for another place, so Nodebook does not send it here. To send it, choose{' '}
+                <b>Edit the file</b> and set <code>apiKeyFor = {JSON.stringify(chatPlace(chat))}</code>.</>}
           </p>
         )}
       </section>

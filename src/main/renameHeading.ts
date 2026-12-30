@@ -6,7 +6,7 @@ import { editorText } from '../shared/markdown/noteParser'
 import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget'
 import { wikilinkHeading, wikilinkTarget } from '../shared/markdown/wikilink'
 import { frontmatterKind } from './harvest'
-import { changeRanges, headerSites, siteChange, isMap, noteSites, type LinkEdit, type TextChange } from './renameLinks'
+import { applyChanges, changeRanges, headerSites, siteChange, isMap, noteSites, type LinkEdit, type TextChange } from './renameLinks'
 
 /**
  * Renaming a heading, and the links that have to follow it. Pure, like
@@ -125,8 +125,9 @@ export function headingPlanner({ changed, paths, aliases }: {
         else if (note.now(heading.text) < 0) count.broken++
         else count.wrong++
       }
-      const edit = { path: file, before: content, after: changeRanges(content, changes), links: changes.length }
-      return { edit: changes.length ? edit : null, ...count }
+      const { after, kept } = applyChanges(content, changes)
+      count.broken += changes.length - kept
+      return { edit: kept ? { path: file, before: content, after, links: kept } : null, ...count }
     }
   }
 }
@@ -139,19 +140,21 @@ const MOST_ROUNDS = 100
  * itself hold a link. Its words then change too, and so must the links to it, in
  * any note, so this goes round until no heading changes any more.
  */
-export async function followHeadings({ contents, changed, paths, aliases, pause }: {
+export async function followHeadings({ contents, locked, changed, paths, aliases, pause }: {
   /** Each note's text, with the change that started this. */
   contents: ReadonlyMap<string, string>
+  /** The notes among them that cannot be saved. Their headings stay. */
+  locked: ReadonlySet<string>
   changed: ReadonlyMap<string, ChangedHeadings>
   paths: string[]
   aliases: readonly NoteAlias[]
   /** Lets the window answer in between. */
   pause?: () => Promise<void>
-}): Promise<{ edits: Map<string, LinkEdit>; broken: number; wrong: number }> {
+}): Promise<{ edits: Map<string, LinkEdit>; broken: number; wrong: number; left: string[] }> {
   let now = new Map(changed)
   for (let round = 0; round < MOST_ROUNDS; round++) {
     const planner = headingPlanner({ changed: now, paths, aliases })
-    const found = { edits: new Map<string, LinkEdit>(), broken: 0, wrong: 0 }
+    const found = { edits: new Map<string, LinkEdit>(), broken: 0, wrong: 0, left: [] as string[] }
     const next = new Map(changed)
     let seen = 0
     for (const [file, content] of contents) {
@@ -160,6 +163,10 @@ export async function followHeadings({ contents, changed, paths, aliases, pause 
       found.broken += broken
       found.wrong += wrong
       if (!edit) continue
+      if (locked.has(file)) {
+        found.left.push(file)
+        continue
+      }
       found.edits.set(file, edit)
       const after = headingsOf(edit.after)
       const { before, words } = changed.get(file) ?? { before: headingsOf(content) }
