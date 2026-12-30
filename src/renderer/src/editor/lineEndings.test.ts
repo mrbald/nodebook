@@ -10,6 +10,7 @@ function open(original: string) {
   const dispatch = (tr: { state: EditorState }): void => { state = tr.state }
   return {
     saved: () => read(state),
+    shown: () => state.doc.toString(),
     edit: (spec: TransactionSpec) => dispatch(state.update(spec)),
     /** Replace a piece of the text as the editor sees it. */
     replace: (old: string, insert: string) => {
@@ -55,6 +56,12 @@ describe('line endings', () => {
     expect(note.saved()).toBe('a\nb c\nd\n')
   })
 
+  it('never joins a `\\r` and a new `\\n` into one line break', () => {
+    const note = open('a\rb\nc\n')
+    note.replace('b', '\nb')
+    expect(note.saved()).toBe('a\r\rb\nc\n')
+  })
+
   it('brings an ending back with undo, also after several edits in one step', () => {
     const text = 'a\nb\r\nc\r\nd\ne\nf\n'
     const note = open(text)
@@ -81,6 +88,7 @@ describe('line endings', () => {
         const from = next(length + 1)
         const to = Math.min(length, from + next(4))
         note.edit({ changes: { from, to, insert: ['', 'x', '\n', 'y\nz'][next(4)] } })
+        expect(note.saved().replace(/\r\n?/g, '\n')).toBe(note.shown())
       }
       while (note.undo()) { /* to the start */ }
       expect(note.saved()).toBe(text)

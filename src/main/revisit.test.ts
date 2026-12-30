@@ -145,11 +145,20 @@ describe('writing the answer', () => {
     const header = (...lines: string[]): string | null => writeAnswer(['---', ...lines, '---', ''].join('\n'), given)
     expect(header('revisit: &due 2026-06-10', 'deadline: *due')).toBeNull()
     expect(header('revisit: |', '  text')).toBeNull()
+    expect(header('revisit: "Discuss', '  #budget"')).toBeNull()
+    expect(header('revisit: discuss it', '  next week')).toBeNull()
     expect(header('note: "one', 'revisit: two"')).toBeNull()
     expect(header("note: 'it''s one", "revisit: two'")).toBeNull()
     expect(header('tags: [one,', 'revisit: 2026-01-01, two]')).toBeNull()
     // Closed on their own line, so the next line is a key.
     expect(header('a: "one" # x', "b: 'it''s'", 'c: [x, "y"] # z', 'd: {e: f}', 'g: [[Ada]]', 'revisit: never')).toContain('\nrevisit: 2027-02-28\n')
+  })
+
+  it('finds a header whose first key has quotes or a colon inside', () => {
+    for (const first of ['"dc:title": Draft', "'a b': c", 'dc:title: Draft']) {
+      expect(writeAnswer(`---\n${first}\nrevisit: never\n---\n# A\n`, given))
+        .toBe(`---\n${first}\nrevisit: 2027-02-28\nrevisited: 2026-12-30\n---\n# A\n`)
+    }
   })
 
   it('refuses a header it cannot read', () => {

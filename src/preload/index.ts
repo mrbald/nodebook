@@ -72,8 +72,10 @@ const api = {
   createVault: (): Promise<string | null> => ipcRenderer.invoke('vault:create'),
   openVault: (root: string): Promise<VaultListing> => ipcRenderer.invoke('vault:open', root),
   listVault: (root: string): Promise<VaultListing> => ipcRenderer.invoke('vault:list', root),
-  createFile: (dir: string, name: string): Promise<string | null> =>
-    ipcRenderer.invoke('fs:createFile', dir, name),
+  /** Make a note, with its name as a heading or with `text`. Null when the name
+   *  can't be used or is taken: it never replaces a file. */
+  createFile: (dir: string, name: string, text?: string): Promise<string | null> =>
+    ipcRenderer.invoke('fs:createFile', dir, name, text),
   createDir: (dir: string, name: string): Promise<string | null> =>
     ipcRenderer.invoke('fs:createDir', dir, name),
   /** What renaming would do to links. Null when the name can't be used. */

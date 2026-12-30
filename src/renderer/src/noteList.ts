@@ -1,5 +1,8 @@
 import MarkdownIt from 'markdown-it'
-import type { NoteList } from '@shared/noteList'
+import { readNoteList, type NoteList } from '@shared/noteList'
+import { linkText } from '@shared/markdown/linkText'
+import type { targetResolver } from '@shared/markdown/resolveTarget'
+import { wikilinkTarget } from '@shared/markdown/wikilink'
 import type { ColumnValue, NoteQuery, NoteQueryRow } from '@shared/properties'
 import { compareNoteNames } from './compareNoteNames'
 
@@ -16,6 +19,23 @@ const MOST_ROWS = 500
 export function listQuery({ conditions, columns, sort }: NoteList, from: string): NoteQuery | null {
   if (!conditions.length) return null
   return { conditions, columns: sort ? [...columns, sort.property] : columns, from }
+}
+
+/** A search as a list for the note at `file`. The search box reads links from the
+ *  top of the vault, so a link that means another note there is spelled out. */
+export function searchFor(
+  search: string, file: string, root: string, resolve: ReturnType<typeof targetResolver>
+): string {
+  let text = search
+  for (const { from, to } of readNoteList(search).links.reverse()) {
+    const target = wikilinkTarget(search.slice(from + 2, to - 2))
+    const { id, sharedAlias } = resolve(target, `${root}/`)
+    if (id.startsWith('ghost:') || sharedAlias || resolve(target, file).id === id) continue
+    const spelled = linkText(id, file, root, resolve)
+    const at = search.indexOf(target, from)
+    if (spelled) text = text.slice(0, at) + spelled + text.slice(at + target.length)
+  }
+  return text
 }
 
 /** Ask the index, and say so when it cannot answer. */

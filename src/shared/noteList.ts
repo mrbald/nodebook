@@ -1,4 +1,5 @@
 import type { SyntaxNode } from '@lezer/common'
+import { noteParser } from './markdown/noteParser'
 import { parseProperty, type PropertyCondition } from './properties'
 
 /** What a `list` code block asks for. */
@@ -15,7 +16,6 @@ export interface NoteList {
 }
 
 const OPTION = /^(columns|sort)[ \t]*:(?!:)(.*)$/i
-const LINK = /\[\[[^[\]]+\]\]/g
 /** A note that says this has several values, so no one value equals it. */
 const SEVERAL_LINKS = /^\[\[[^[\]]+\]\](?:\s*,\s*\[\[[^[\]]+\]\])+$/
 
@@ -54,9 +54,11 @@ export function readNoteList(text: string): NoteList {
     const condition = option || /^[-*+>#]\s/.test(said) ? null : parseProperty(said)
     if (condition && !(condition.value?.plain && SEVERAL_LINKS.test(condition.value.text))) {
       list.conditions.push(condition)
-      for (const link of line.matchAll(LINK)) {
-        list.links.push({ from: start + link.index, to: start + link.index + link[0].length })
-      }
+      const at = start + line.indexOf(said)
+      // The same parser as for a note, so a link in `code` stays as it is in both.
+      if (said.includes('[[')) noteParser.parse(said).iterate({
+        enter: ({ name, from, to }) => { if (name === 'Wikilink') list.links.push({ from: at + from, to: at + to }) }
+      })
     } else if (said && !(option && readOption(option[1].toLowerCase(), option[2]))) list.unread.push(said)
     start += line.length + 1
   }

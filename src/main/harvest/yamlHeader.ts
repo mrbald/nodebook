@@ -8,13 +8,14 @@
  *     - item
  *   key: [[Note]]     a link; Obsidian writes it quoted
  *
+ * A key can have a colon inside, as in `dc:title: x`.
  * Anything else (nested maps, block text, multi-line values, anchors, broken
  * lines) is skipped, and the rest of the header is still read. Nothing throws
  * and nothing is written back.
  */
 
 const QUOTED = `"(?:[^"\\\\]|\\\\.)*"|'(?:[^']|'')*'`
-const KEY = new RegExp(`^(${QUOTED}|[^\\s#"'[\\]{}&*!|>%@\`,?-][^:]*):(?:[ \\t]+(.*))?$`)
+const KEY = new RegExp(`^(${QUOTED}|[^\\s#"'[\\]{}&*!|>%@\`,?-](?:[^:]|:(?=\\S))*):(?:[ \\t]+(.*))?$`)
 const ITEM = /^([ \t]*)-(?:[ \t]+(.*))?$/
 const LINK = /^\[\[[^[\]]+\]\]$/
 const COMMENT = /^\s*#/

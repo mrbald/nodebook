@@ -47,7 +47,7 @@ import { insertInNote, NOTE_END, NOTE_START, readNotePlace, showNotePlace, type 
 import { coverNote, findStep, goToEntry, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote } from './noteHistory'
 import { QuickOpen } from './QuickOpen'
 import type { QuickRow } from './quickRows'
-import { askIndex } from './noteList'
+import { askIndex, searchFor as listSearch } from './noteList'
 import { propertyHits } from './propertySearch'
 import { OutlineDialog, type OutlineStart } from './OutlineDialog'
 import { getTheme } from './editor/themes'
@@ -961,13 +961,10 @@ export default function App() {
     [noteByPath, resolveTarget, active?.path]
   )
   const createNote = useCallback(
-    async (dir: string, name: string, body = ''): Promise<void> => {
+    async (dir: string, name: string, body?: string): Promise<void> => {
       try {
-        const path = await window.nodebook.createFile(dir, name)
-        if (path && body) {
-          const heading = await window.nodebook.readFile(path)
-          await window.nodebook.saveFile(path, `${heading}${body}\n`, heading)
-        }
+        const path = await window.nodebook.createFile(
+          dir, name, body && `# ${name.trim().replace(/\.md$/i, '')}\n\n${body}\n`)
         const file = path && (await relist()).find((f) => f.path === path)
         if (file) void openFile(file)
         else if (!path) setError(`Couldn't create “${name}”. The name may be taken or not allowed.`)
@@ -1369,25 +1366,32 @@ export default function App() {
 
   /** Fill an empty vault with a few linked notes to try things on, and open the first. */
   const addExamples = (): Promise<unknown> => navigate(async () => {
-    const dir = `${vault}/${EXAMPLE_FOLDER}`
+    // Always a new folder: the first note says that all of it can be deleted.
+    let folder = EXAMPLE_FOLDER
+    let dir = vault && await window.nodebook.createDir(vault, folder)
+    for (let n = 2; vault && !dir && n < 10; n++) dir = await window.nodebook.createDir(vault, folder = `${EXAMPLE_FOLDER} ${n}`)
+    let problem = dir ? '' : 'the folder could not be made.'
     try {
-      for (const [name, text] of Object.entries(EXAMPLE_NOTES)) {
-        const path = await window.nodebook.createFile(dir, name)
-        if (!path) throw new Error(`the vault already has something called “${EXAMPLE_FOLDER}/${name}”.`)
-        await window.nodebook.saveFile(path, text, await window.nodebook.readFile(path))
+      for (const [name, text] of dir ? Object.entries(EXAMPLE_NOTES) : []) {
+        const path = await window.nodebook.createFile(dir!, name, text.replace(`\`${EXAMPLE_FOLDER}\``, `\`${folder}\``))
+        if (!path) throw new Error(`“${folder}/${name}” could not be made.`)
       }
     } catch (err) {
-      setError(`Couldn't add the example notes: ${ipcMessage(err)}`)
+      problem = ipcMessage(err)
     }
-    const first = (await relist()).find(({ rel }) => rel === `${EXAMPLE_FOLDER}/${FIRST_EXAMPLE}.md`)
-    return first ? showFile(first) : null
+    const first = (await relist()).find(({ rel }) => rel === `${folder}/${FIRST_EXAMPLE}.md`)
+    if (first && !problem) return showFile(first)
+    setError(`Couldn't add all of the example notes: ${problem}`)
+    return null
   })
 
   const canKeepHere = noteVisible && !isMap && noteMode !== 'reading'
   /** Put the property search into the open note as a list, or into a new note. */
   const keepList = (search: string): void => {
-    const block = `\`\`\`list\n${search}\n\`\`\``
-    if (!(canKeepHere && insertInNote(block)) && vault) newNoteIn(vault, block)
+    if (!vault) return
+    const block = (text: string): string => `\`\`\`list\n${text}\n\`\`\``
+    if (canKeepHere && insertInNote(block(listSearch(search, active.path, vault, resolveTarget)))) return
+    newNoteIn(vault, block(search))
   }
 
   const newFolderIn = (dir: string): void => {
@@ -2344,7 +2348,7 @@ export default function App() {
           )}
         </div>
         {results.length > 0 && readNoteList(query).conditions.length > 0 && (
-          <button type="button" className="keep-list" onClick={() => keepList(query.trim())}
+          <button type="button" className="keep-list" disabled={navigating} onClick={() => keepList(query.trim())}
             title={canKeepHere ? 'Put this list in the open note' : 'Put this list in a new note'}>
             Keep this list
           </button>

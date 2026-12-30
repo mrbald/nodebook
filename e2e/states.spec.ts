@@ -1,6 +1,6 @@
 import { test, expect, launchElectron, closeElectron } from './electron'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { mkdtempSync, readdirSync } from 'fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 
@@ -49,11 +49,16 @@ test('an empty vault can start with example notes that do what they say', async 
   await page.getByRole('button', { name: 'Move to Trash' }).click()
   await expect(page.locator('.empty')).toContainText('no notes yet')
 
+  // A folder of that name with the reader's own files stays theirs.
+  mkdirSync(join(vaultDir, 'Examples'))
+  writeFileSync(join(vaultDir, 'Examples/receipts.pdf'), 'mine')
   await page.getByRole('button', { name: 'Add example notes' }).click()
   const active = page.locator('.tree-file.active')
   await expect(active).toHaveText('Start here')
   await expect(notes).toHaveCount(5)
-  expect(readdirSync(join(vaultDir, 'Examples')).sort())
+  expect(readdirSync(join(vaultDir, 'Examples'))).toEqual(['receipts.pdf'])
+  expect(readFileSync(join(vaultDir, 'Examples 2/Start here.md'), 'utf8')).toContain('`Examples 2`')
+  expect(readdirSync(join(vaultDir, 'Examples 2')).sort())
     .toEqual(['Ada Lovelace.md', 'Analytical Engine.md', 'Charles Babbage.md', 'Computing.map.md', 'Start here.md'])
 
   await expect(page.locator('.cm-note-list tbody tr')).toHaveText(['Charles Babbage1791', 'Ada Lovelace1815Charles Babbage'])

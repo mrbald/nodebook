@@ -39,6 +39,7 @@ describe('renamePlanner', () => {
     ["a link in the reader's own quote", '> as [[Old]] says', '> as [[New]] says'],
     ['the conditions of a list',
       '> ```list\n> author:: [[Old|her]]\n> note:: see [[Old]]\n> ```', '> ```list\n> author:: [[New|her]]\n> note:: see [[New]]\n> ```'],
+    ['a list that ends its lines with a bare CR', '```list\nauthor:: [[Old]]\r```\n', '```list\nauthor:: [[New]]\r```\n'],
     ['several links on a line', '[[Old]] and [[Old|b]]', '[[New]] and [[New|b]]']
   ])('follows %s', (_name, before, after) => {
     expect(rename(OLD, 'A.md', before).text).toBe(after)
@@ -49,6 +50,7 @@ describe('renamePlanner', () => {
     ['code in a table', '| a | b |\n| - | - |\n| ` | `[[Old\\|x]]` |'],
     ['a fenced block', '```\n[[Old]]\n```'],
     ['a condition in another code block', '```text\nauthor:: [[Old]]\n```'],
+    ['inline code in a condition of a list', '```list\nexample:: `[[Old]]`\n```'],
     ['a line a list cannot read', '```list\n[[Old]]\n```'],
     ['an indented block', 'Text\n\n    [[Old]]\n'],
     ['plain text', 'Old is a word, and author:: Old is a value'],

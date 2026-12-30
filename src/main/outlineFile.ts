@@ -1,12 +1,12 @@
 import { existsSync, readFileSync } from 'fs'
 import { dirname, join } from 'path'
+import { linkText } from '../shared/markdown/linkText'
 import { targetResolver } from '../shared/markdown/resolveTarget'
 import type { SaveOutlineRequest, SaveOutlineResult } from '../shared/types'
 import { noteAliases, SAME_AS, type GraphRows } from './graph'
 import { frontmatterKind, harvest, headerAliases } from './harvest'
 import { addToOutline, PLAIN_LINK } from './outlineText'
 import { ignoredInVault, reallyWithinRoot, validName, withinRoot } from './paths'
-import { linkText } from './renameLinks'
 import { writeNew, type VaultText } from './vaultFiles'
 import { noteSpace } from './vaultThemes'
 

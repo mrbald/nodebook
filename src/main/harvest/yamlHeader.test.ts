@@ -63,6 +63,10 @@ describe('headerProperties', () => {
     expect(read('before: 1', ...lines, 'after: 2')).toEqual([['before', '1'], ['after', '2']])
   })
 
+  it('reads a key with a colon inside', () => {
+    expect(read('dc:title: Draft', '"dc:date": 2024', 'a: http://x')).toEqual([['dc:title', 'Draft'], ['dc:date', '2024'], ['a', 'http://x']])
+  })
+
   it('is not a header when it does not open with a key', () => {
     expect(read('', '# Title', '', 'status: open')).toEqual([])
     expect(read('Just prose', 'status: open')).toEqual([])

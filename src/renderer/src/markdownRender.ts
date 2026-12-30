@@ -1,5 +1,6 @@
 import { parseFigurePath } from '@shared/figures'
 import { figureUrl } from '@shared/figureUrl'
+import { propertiesEnd } from '@shared/markdown/headings'
 import { wikilinkAlias, wikilinkHeading, wikilinkTarget } from '@shared/markdown/wikilink'
 import MarkdownIt from 'markdown-it'
 // markdown-it 15 exports the instance as a TYPE named like the default export
@@ -61,11 +62,14 @@ md.use(wikilink)
 // link named x. The editor's parser has the same rule.
 md.core.ruler.before('inline', 'task-boxes', (state) => {
   const { tokens } = state
+  let lines: string[] | undefined
   for (let i = 2; i < tokens.length; i++) {
     if (tokens[i].type !== 'inline' || tokens[i - 1].type !== 'paragraph_open' || tokens[i - 2].type !== 'list_item_open') continue
-    const mark = /^\[([ xX])\][ \t]+/.exec(tokens[i].content)
+    const mark = /^\[([ xX])\](?:[ \t]+|$)/.exec(tokens[i].content)
     // The text can also start on the line below the bullet.
     if (!mark || tokens[i - 1].map![0] !== tokens[i - 2].map![0]) continue
+    // Without words after it, a box still needs a space, which `content` has lost.
+    if (mark[0].length === 3 && !/[ \t]$/.test((lines ??= state.src.split('\n'))[tokens[i - 1].map![0]])) continue
     tokens[i].content = tokens[i].content.slice(mark[0].length)
     tokens[i - 2].attrJoin('class', 'task-item')
     const box = new state.Token('task_box', 'input', 0)
@@ -127,17 +131,19 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
   return renderImage(tokens, index, options, env, self)
 }
 
-/** Whether this is a `list` block. One without closing marks runs to the end of
- *  the note, so it stays code. The opening line has no text of its own. */
-function isNoteList({ type, info, content, map }: Token): boolean {
-  const lines = content ? content.replace(/\n$/, '').split('\n').length : 0
-  return type === 'fence' && isListInfo(info) && !!map && map[1] - map[0] > lines + 1
+/** Whether this is a `list` block that the screen shows as a table too. One
+ *  without closing marks runs to the end of the note, so it stays code, and so
+ *  does one that starts beside a bullet. The opening line has no text of its own. */
+function isNoteList({ type, info, content, map }: Token, lines: string[]): boolean {
+  const inside = content ? content.replace(/\n$/, '').split('\n').length : 0
+  return type === 'fence' && isListInfo(info) && !!map && map[1] - map[0] > inside + 1 &&
+    /^[ \t>]*(?:```|~~~)/.test(lines[map[0]])
 }
 
 const renderFence = md.renderer.rules.fence!
 md.renderer.rules.fence = (tokens, index, options, env, self) => {
   const answers = env?.lists as Map<string, ListAnswer> | undefined
-  if (!env || !answers || !isNoteList(tokens[index])) return renderFence(tokens, index, options, env, self)
+  if (!env || !answers || !tokens[index].meta?.noteList) return renderFence(tokens, index, options, env, self)
   const list = readNoteList(tokens[index].content)
   const query = listQuery(list, (env.figureScope as FigureScope).path)
   return listHtml(list, (query && answers.get(JSON.stringify(query))) ?? 'failed')
@@ -159,16 +165,21 @@ export function renderMarkdown(content: string, figureScope?: FigureScope): stri
   return md.render(content, scopeEnv(figureScope))
 }
 
-/** The whole note at `path` for paper, with the notes that each of its `list`
- *  blocks finds now. `ask` gets each question once. */
+/** The whole note at `path` for paper, without the properties at its top and with
+ *  the notes that each of its `list` blocks finds now. `ask` gets each question once. */
 export async function renderForPrint(
   content: string, path: string, ask: (query: NoteQuery) => Promise<ListAnswer>
 ): Promise<string> {
   const env = scopeEnv({ path, print: true })
-  const tokens = md.parse(content, env)
+  const text = content.replace(/\r\n?/g, '\n')
+  const body = text.slice(propertiesEnd(text.split('\n')))
+  const lines = body.split('\n')
+  const tokens = md.parse(body, env)
   const queries = new Map<string, NoteQuery>()
   for (const token of tokens) {
-    const query = isNoteList(token) && listQuery(readNoteList(token.content), path)
+    if (!isNoteList(token, lines)) continue
+    token.meta = { noteList: true }
+    const query = listQuery(readNoteList(token.content), path)
     if (query) queries.set(JSON.stringify(query), query)
   }
   env.lists = new Map(await Promise.all([...queries].map(async ([key, query]) => [key, await ask(query)] as const)))

@@ -2,9 +2,9 @@ import * as fs from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createFolder, createNote, moveUnlessTaken, planHeading, planLinks, writeNew } from './vaultFiles'
+import { createFolder, createNote, moveUnlessTaken, planHeading, planLinks, readVault, writeNew } from './vaultFiles'
 
-const hook = vi.hoisted(() => ({ afterMkdir: null as (() => void) | null, diskFull: false }))
+const hook = vi.hoisted(() => ({ afterMkdir: null as (() => void) | null, diskFull: false, onFull: null as (() => void) | null }))
 vi.mock('fs', async (original) => {
   const real = await original<typeof import('fs')>()
   return {
@@ -17,6 +17,7 @@ vi.mock('fs', async (original) => {
     writeFileSync: (...[file, content, options]: Parameters<typeof real.writeFileSync>) => {
       if (!hook.diskFull) return real.writeFileSync(file, content, options)
       real.writeFileSync(file, String(content).slice(0, 3), options)
+      hook.onFull?.()
       throw Object.assign(new Error('No space left.'), { code: 'ENOSPC' })
     }
   }
@@ -32,6 +33,7 @@ beforeEach(() => {
 afterEach(() => {
   hook.afterMkdir = null
   hook.diskFull = false
+  hook.onFull = null
   fs.rmSync(work, { recursive: true, force: true })
 })
 
@@ -64,6 +66,23 @@ describe('creating', () => {
     expect(read('Theirs.md')).toBe('theirs')
     expect(writeNew(at('Plan.map.md'), 'a long outline')).toBe(true)
     expect(read('Plan.map.md')).toBe('a long outline')
+  })
+
+  it('leaves a file that another program put there while a write fails', () => {
+    hook.diskFull = true
+    hook.onFull = () => {
+      hook.diskFull = false
+      fs.writeFileSync(at('theirs'), 'theirs')
+      fs.renameSync(at('theirs'), at('Plan.map.md'))
+    }
+    expect(() => writeNew(at('Plan.map.md'), 'a long outline')).toThrow('No space left.')
+    expect(read('Plan.map.md')).toBe('theirs')
+  })
+
+  it('makes a note with a text of its own', () => {
+    expect(createNote(vault, vault, 'Ada.md', 'mine')).toEqual({ path: at('Ada.md'), content: 'mine' })
+    expect(read('Ada.md')).toBe('mine')
+    expect(createNote(vault, vault, 'Ada', 'other')).toBeNull()
   })
 
   it('makes nothing behind a symbolic link', () => {
@@ -104,6 +123,17 @@ it('changes only upper and lower case, unless another file has that exact name',
     expect(moveUnlessTaken(at('Both.md'), at('both.md'))).toBe(false)
     expect(read('Both.md')).toBe('first')
   }
+})
+
+it('reads the vault again when a note appears meanwhile', async () => {
+  write('Ada.md', 'ada')
+  const real = fs.promises.readFile
+  const spy = vi.spyOn(fs.promises, 'readFile').mockImplementationOnce(async (...args) => {
+    write('sub/Late.md', 'late')
+    return real(...args)
+  })
+  expect((await readVault(vault)).paths.sort()).toEqual([at('Ada.md'), at('sub/Late.md')])
+  spy.mockRestore()
 })
 
 describe('planning a rename', () => {
