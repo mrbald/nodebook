@@ -7,7 +7,7 @@ updates:
       interval: cron
       cronjob: '0 5 * * *'
     cooldown:
-      default-days: 5
+      default-days: 3
     open-pull-requests-limit: 5
     groups:
       # Keep the noise down: batch routine minor/patch bumps into one PR.
@@ -20,11 +20,11 @@ updates:
       interval: cron
       cronjob: '0 5 * * *'
     cooldown:
-      default-days: 5
+      default-days: 3
   - package-ecosystem: pre-commit
     directory: '/'
     schedule:
       interval: cron
       cronjob: '0 5 * * *'
     cooldown:
-      default-days: 5
+      default-days: 3
