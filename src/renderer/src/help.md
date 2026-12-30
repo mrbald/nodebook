@@ -5,6 +5,7 @@ A vault is a folder of Markdown notes. You can open the same files in another ed
 ## Create and save a note
 
 1. Choose **File → Open Vault…** and select a folder, or **File → New Vault…** to start one. Use **File → Open Recent** to return to it later.
+   In an empty vault, **Add example notes** makes a few linked notes to try things on.
 2. Choose **File → New Note**, give the note a name, and start writing. To put it in a particular folder, right-click the folder in the sidebar and choose **New note**.
 3. Choose **File → Save**. A dot beside the note marks unsaved edits. By default Nodebook also saves when you switch away or close the window.
 
