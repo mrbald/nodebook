@@ -56,6 +56,8 @@ const LARGEST = 1600
 const TITLE_WIDTH = 180
 /** The widest map of cards whose titles can still be read with the whole picture in view. */
 const LARGEST_CARDS = 2400
+/** With more links than this, strong lines would hide the notes. */
+const MANY_LINKS = 800
 /** On a crowded map, how many leading titles may cover a dot rather than be left out. */
 const KEPT_TITLES = 20
 
@@ -138,12 +140,14 @@ export function drawNoteMap(map: NoteMap): Picture {
   const scale = spread?.scale ?? 1 / cardScale
   const at = ({ x, y }: Point): Point => ({ x: x * scale, y: y * scale })
 
+  // Nobody can point at a line in a picture, so it draws them stronger than the screen does.
+  const [plainWidth, plainOpacity] = links.length > MANY_LINKS ? [0.75, 0.26] : [1, 0.5]
   const drawnLinks = links.map(({ geometry, color, emphasis, arrow, dash }) => {
     const straight = 'line' in geometry
     const paint = {
       stroke: color,
-      strokeWidth: emphasis === 'lit' ? 1.25 : straight ? 0.75 : 1,
-      opacity: emphasis === 'lit' ? 0.95 : emphasis === 'faded' ? 0.14 : straight ? 0.26 : 0.38,
+      strokeWidth: emphasis === 'lit' ? 1.25 : straight ? plainWidth : 1,
+      opacity: emphasis === 'lit' ? 0.95 : emphasis === 'faded' ? 0.2 : straight ? plainOpacity : 0.5,
       dash
     }
     if (straight) return drawLink([geometry.line.map(at)], paint)
