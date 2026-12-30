@@ -5,7 +5,10 @@ import { basename, dirname, join, resolve } from 'path'
 import { setImmediate as yieldToLoop } from 'timers/promises'
 import { headerAliases } from './harvest'
 import { occupied, reallyWithinRoot, validName } from './paths'
+import { hasTwin, headingPlanner, renameHeading } from './renameHeading'
 import { renamePlanner, type LinkEdit } from './renameLinks'
+import type { HeadingRef } from '../shared/markdown/headings'
+import type { NoteAlias } from '../shared/markdown/resolveTarget'
 import { MD_EXT, scanVault } from './vaultListing'
 
 /**
@@ -117,6 +120,9 @@ export async function readVault(root: string): Promise<VaultText> {
   return vault
 }
 
+const vaultAliases = ({ contents }: VaultText): NoteAlias[] =>
+  [...contents].flatMap(([path, content]) => headerAliases(content).map((alias) => ({ alias, path })))
+
 export interface LinkPlan {
   edits: LinkEdit[]
   broken: number
@@ -126,16 +132,46 @@ export interface LinkPlan {
 
 export async function planLinks(root: string, oldPath: string, newPath: string): Promise<LinkPlan> {
   const moves = new Map((await notesAt(oldPath)).map((path) => [path, newPath + path.slice(oldPath.length)]))
-  const { paths, contents, unread } = await readVault(root)
-  const aliases = [...contents].flatMap(([path, content]) => headerAliases(content).map((alias) => ({ alias, path })))
+  const vault = await readVault(root)
+  const { paths, contents, unread } = vault
   const plan: LinkPlan = { edits: [], broken: 0, unread: unread.map((path) => moves.get(path) ?? path) }
-  const planner = renamePlanner({ paths, moves, root, aliases })
+  const planner = renamePlanner({ paths, moves, root, aliases: vaultAliases(vault) })
   let seen = 0
   for (const [path, content] of contents) {
     if (++seen % 100 === 0) await yieldToLoop()
     const { edit, broken } = planner.edit(path, content)
     if (edit) plan.edits.push(edit)
     plan.broken += broken
+  }
+  return plan
+}
+
+export interface HeadingPlan extends LinkPlan {
+  /** The note with the heading: its new words, and its own links to it. `edits`
+   *  holds the other notes. */
+  note: LinkEdit
+  /** Links that will open another heading. */
+  wrong: number
+  /** Another heading has the same words. */
+  twin: boolean
+}
+
+export async function planHeading(root: string, path: string, heading: HeadingRef, words: string): Promise<HeadingPlan> {
+  const vault = await readVault(root)
+  const before = vault.contents.get(path)
+  if (before === undefined) throw new Error('The note could not be read.')
+  const renamed = renameHeading(path, before, heading, words)
+  const note: LinkEdit = { path, before, after: renamed.content, links: 0 }
+  const plan: HeadingPlan = { note, edits: [], broken: 0, wrong: 0, twin: hasTwin(renamed), unread: vault.unread }
+  const planner = headingPlanner({ path, renamed, paths: vault.paths, aliases: vaultAliases(vault) })
+  let seen = 0
+  for (const [file, content] of vault.contents) {
+    if (++seen % 100 === 0) await yieldToLoop()
+    const { edit, broken, wrong } = planner.edit(file, file === path ? renamed.content : content)
+    if (edit && file === path) plan.note = { ...edit, before }
+    else if (edit) plan.edits.push(edit)
+    plan.broken += broken
+    plan.wrong += wrong
   }
   return plan
 }

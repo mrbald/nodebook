@@ -1,19 +1,15 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import type { EditorState } from '@codemirror/state'
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
-import type { SyntaxNode, Tree } from '@lezer/common'
-import { startsHeader } from '@shared/markdown/noteHeader'
+import type { Tree } from '@lezer/common'
+import {
+  findHeading, listHeadings, propertiesEnd as endOfProperties, type Heading, type HeadingTarget, type PlacedHeading
+} from '@shared/markdown/headings'
 
 /**
  * The note's headings, read from the editor's own syntax tree. React gets the
  * list and the heading at the cursor, and can only ask to go to one.
  */
-
-export interface Heading {
-  level: number
-  /** The words of the heading, without Markdown marks. */
-  text: string
-}
 
 export interface Outline {
   headings: Heading[]
@@ -21,92 +17,14 @@ export interface Outline {
   current: number
 }
 
-/** A place in the outline, or the words after `#` in a link. */
-export type HeadingTarget = number | string
+export const propertiesEnd = (state: EditorState): number => endOfProperties(state.doc.iterLines())
 
-interface PlacedHeading extends Heading {
-  from: number
-}
-
-const HEADING = /^(?:ATX|Setext)Heading(\d)$/
-const MARK = /^(?:HeaderMark|EmphasisMark|CodeMark|LinkMark|StrikethroughMark|LinkTitle|LinkLabel|HTMLTag|Comment)$/
-
-function headingText(state: EditorState, heading: SyntaxNode): string {
-  let text = ''
-  let at = heading.from
-  const replace = (from: number, to: number, shown = ''): false => {
-    text += state.sliceDoc(at, from) + shown
-    at = to
-    return false
-  }
-  heading.cursor().iterate((node) => {
-    if (node.name === 'Wikilink') {
-      const [target, alias] = state.sliceDoc(node.from + 2, node.to - 2).split('|')
-      return replace(node.from, node.to, alias ?? target)
-    }
-    if (node.name === 'Escape') return replace(node.from, node.from + 1)
-    // Plain words in square brackets also parse as a link, one that goes nowhere.
-    if (node.name === 'Link' && !node.node.getChild('URL') && !node.node.getChild('LinkLabel')) return false
-    // A bare address is a URL too, but there it is the text.
-    const linked = node.name === 'URL' && /^(?:Link|Image)$/.test(node.node.parent?.name ?? '')
-    if (linked || MARK.test(node.name)) return replace(node.from, node.to)
-    return undefined
-  })
-  return (text + state.sliceDoc(at, heading.to)).replace(/\s+/g, ' ').trim()
-}
-
-/** Where the block of properties at the top ends. Its closing `---` would
- *  otherwise turn the last property into a heading. This runs on every key, so a
- *  note that only starts with a rule is not read to its end. */
-export function propertiesEnd(state: EditorState): number {
-  const fence = /^---[ \t]*$/
-  const lines = state.doc.iterLines()
-  let end = lines.next().value.length
-  if (!fence.test(state.doc.line(1).text)) return 0
-  let real: boolean | undefined
-  for (const line of lines) {
-    end += line.length + 1
-    if (fence.test(line)) return real ? end : 0
-    real ??= startsHeader(line)
-    if (real === false) return 0
-  }
-  return 0
-}
-
-/** The headings that divide the note. One inside a quote or a list does not. */
-export function noteHeadings(state: EditorState, tree: Tree): PlacedHeading[] {
-  const headings: PlacedHeading[] = []
-  const start = propertiesEnd(state)
-  tree.iterate({
-    enter: (node) => {
-      if (node.type.isTop) return undefined
-      const level = HEADING.exec(node.name)?.[1]
-      const text = level && node.from >= start ? headingText(state, node.node) : ''
-      if (text) headings.push({ level: Number(level), text, from: node.from })
-      return false
-    }
-  })
-  return headings
-}
-
-/** What two spellings of one heading share: no case, no Markdown marks. Inside a
- *  word `_` is a letter like any other. */
-const plain = (text: string): string =>
-  text.normalize('NFC').toLowerCase().replace(/[*`~\\[\]]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '').replace(/\s+/g, ' ').trim()
-
-export function findHeading<T extends Heading>(headings: T[], target: HeadingTarget): T | undefined {
-  if (typeof target === 'number') return headings[target]
-  const match = (form: (text: string) => string): T | undefined => {
-    const wanted = form(target)
-    return headings.find((heading) => form(heading.text) === wanted)
-  }
-  // The same spelling wins over one that differs only in its marks.
-  return match((text) => text.normalize('NFC').toLowerCase().trim()) ?? match(plain)
-}
+export const noteHeadings = (state: EditorState, tree: Tree): PlacedHeading[] =>
+  listHeadings((from, to) => state.sliceDoc(from, to), tree, propertiesEnd(state))
 
 const sameOutline = (a: Outline, b: Outline): boolean =>
   a.current === b.current && a.headings.length === b.headings.length &&
-  a.headings.every((heading, i) => heading.level === b.headings[i].level && heading.text === b.headings[i].text)
+  a.headings.every((heading, i) => heading.level === b.headings[i].level && heading.source === b.headings[i].source)
 
 /** How long a change may wait before the list follows it. */
 const DELAY_MS = 100
@@ -191,7 +109,7 @@ export function noteOutline(onOutline: (outline: Outline) => void, onMissing: (h
       report(): void {
         const { head } = this.view.state.selection.main
         const outline: Outline = {
-          headings: this.headings.map(({ level, text }) => ({ level, text })),
+          headings: this.headings.map(({ level, text, source }) => ({ level, text, source })),
           current: this.headings.filter((heading) => heading.from <= head).length - 1
         }
         if (this.reported && sameOutline(this.reported, outline)) return

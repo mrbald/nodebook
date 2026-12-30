@@ -3,7 +3,7 @@ import type { MenuItemConstructorOptions } from 'electron'
 import { menuTemplate, vaultLabel, type MenuDeps } from './menu'
 import { APP_COMMANDS } from '../shared/commands'
 
-const ALL_ON = { hasVault: true, hasNote: true, canSave: true, canAsk: true, distilling: false, canGoBack: true, canGoForward: true }
+const ALL_ON = { hasVault: true, hasNote: true, canSave: true, canAsk: true, distilling: false, canGoBack: true, canGoForward: true, hasHeading: true }
 
 const deps = (over: Partial<MenuDeps> = {}): MenuDeps => ({
   isMac: true,
@@ -150,7 +150,8 @@ describe('menuTemplate', () => {
 
   it('greys out actions that do not apply (states hygiene)', () => {
     const tpl = menuTemplate(deps({ state: {
-      hasVault: false, hasNote: false, canSave: false, canAsk: false, distilling: false, canGoBack: false, canGoForward: false
+      hasVault: false, hasNote: false, canSave: false, canAsk: false, distilling: false, canGoBack: false, canGoForward: false,
+      hasHeading: false
     } }))
     const file = sub(tpl, 'File')
     const view = sub(tpl, 'View')

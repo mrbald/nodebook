@@ -102,6 +102,7 @@ export function menuTemplate(d: MenuDeps): MenuItemConstructorOptions[] {
         item('distill'),
         { type: 'separator' },
         item('save'),
+        item('rename-heading'),
         { type: 'separator' },
         item('export-pdf'),
         item('print'),

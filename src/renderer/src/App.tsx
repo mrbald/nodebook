@@ -18,14 +18,19 @@ import {
   type DistillRunInfo,
   type DistillRunResult,
   type DistillVaultEvidence,
+  type HeadingRenamePlan,
+  type HeadingRenameResult,
   type MarkdownFile,
   type MenuState,
+  type RenamePlan,
+  type RenameResult,
   type RevisitNote,
   type SearchHit,
   type Settings
 } from '@shared/types'
 import { Editor, type ViewMode } from './editor/Editor'
-import type { HeadingTarget, Outline } from './editor/headings'
+import type { Outline } from './editor/headings'
+import { fixedHeading, type HeadingTarget } from '@shared/markdown/headings'
 import { BacklinksPanel } from './BacklinksPanel'
 import {
   parseCitations,
@@ -96,6 +101,9 @@ const THEME_OPTIONS = [
   { value: 'dark', label: 'Dark' },
   { value: 'light', label: 'Light' }
 ]
+
+/** What any rename did to links. */
+type LinkResult = Omit<HeadingRenameResult, 'wrong'> & { wrong?: number }
 
 /** One open one-line dialog (`Prompt.tsx`), as the app asks for it. */
 interface PromptRequest {
@@ -1420,11 +1428,22 @@ export default function App() {
   const followRename = (oldPath: string, newPath: string): void =>
     setHistory((h) => renameInHistory(h, oldPath, newPath))
 
-  // Runs inside `navigate`: unsaved text is on disk before links are counted,
-  // and the editor stays paused until it shows the updated note.
-  const renameWithLinks = async (target: ContextTarget, name: string): Promise<true | null> => {
-    const oldPath = pathOf(target)
-    const label = labelOf(target)
+  // One flow for notes, folders and headings. Runs inside `navigate`: unsaved
+  // text is on disk before links are counted, and the editor stays paused until
+  // it shows the updated note.
+  const renameWithLinks = async <P extends RenamePlan & { wrong?: number }, R extends LinkResult>({
+    label, plan: makePlan, refusal, warning, rename, follow
+  }: {
+    label: string
+    /** Null when the new name can't be used. */
+    plan: () => Promise<P | null>
+    refusal?: string
+    /** What the reader should know first, beyond the links to update. */
+    warning: (plan: P | R) => string
+    rename: (withLinks: boolean) => Promise<R | null>
+    /** Show the result. */
+    follow: (result: R) => Promise<void>
+  }): Promise<true | null> => {
     let renamed = false
     const notRenamed = async (problem?: string): Promise<null> => {
       if (problem) setError(problem)
@@ -1434,53 +1453,32 @@ export default function App() {
     }
     setError(null)
     try {
-      const plan = await window.nodebook.planRename(oldPath, name)
-      if (!plan) {
-        return notRenamed(name.trim() === label ? undefined
-          : `Couldn't rename “${label}” to “${name}”. The name may be taken or not allowed.`)
-      }
-      const broken = plan.broken === 0 ? '' :
-        `${count(plan.broken, 'link')} can't point to the new name and will stop working.`
+      const plan = await makePlan()
+      if (!plan) return notRenamed(refusal)
+      const warned = warning(plan)
       let decision: 'save' | 'discard' | 'cancel' = 'save'
       if (plan.links) {
         decision = await askToSave(
-          `Update ${count(plan.links, 'link')} in ${count(plan.notes, 'note')}?${broken && ` ${broken}`}`,
+          `Update ${count(plan.links, 'link')} in ${count(plan.notes, 'note')}?${warned && ` ${warned}`}`,
           'Update', 'Rename only')
-      } else if (broken) {
-        decision = await askToSave(`Rename “${label}”? ${broken}`, 'Rename')
+      } else if (warned) {
+        decision = await askToSave(`Rename “${label}”? ${warned}`, 'Rename')
       }
       if (decision === 'cancel') return notRenamed()
-      const result = await window.nodebook.rename(oldPath, name, decision === 'save')
+      const result = await rename(decision === 'save')
       if (!result) {
         return notRenamed(`Couldn't rename “${label}”. The name may be taken or the file may be gone.`)
       }
       renamed = true
-      const listed = await relist()
-      const slashes = (path: string): string => path.replace(/\\/g, '/')
-      const wasInside = (path: string): boolean => `${slashes(path)}/`.startsWith(`${slashes(oldPath)}/`)
-      const renamedFile = ({ path }: MarkdownFile): MarkdownFile | undefined => {
-        const now = wasInside(path) ? result.path + path.slice(oldPath.length) : path
-        return listed.find((f) => f.path === now)
-      }
-      setMapAnchor((file) => file && (renamedFile(file) ?? null))
-      followRename(oldPath, result.path)
-      setCitationOrigin((origin) => {
-        const note = origin && renamedFile(origin.note)
-        return note ? { ...origin, note } : null
-      })
-      if (result.broken > plan.broken) {
-        setError(`Renamed “${label}”, but ${count(result.broken, 'link')} can't point to the new name and will stop working.`)
+      if (result.broken + (result.wrong ?? 0) > plan.broken + (plan.wrong ?? 0)) {
+        setError(`Renamed “${label}”, but ${warning(result)}`)
       }
       if (result.skipped.length) {
         const more = result.skipped.length - 10
         setError(`Renamed “${label}”, but links were not updated in ${result.skipped.slice(0, 10).join(', ')}` +
           `${more > 0 ? ` and ${more} more` : ''}. These notes changed or could not be written.`)
       }
-      if (activeRef.current) {
-        const file = renamedFile(activeRef.current)
-        if (file) await refreshNote(file)
-        else if (wasInside(activeRef.current.path)) throw new Error('it is no longer in the vault')
-      }
+      await follow(result)
       return true
     } catch (err) {
       if (renamed) {
@@ -1493,6 +1491,74 @@ export default function App() {
     }
   }
 
+  const renameFile = (target: ContextTarget, name: string): Promise<true | null> => {
+    const oldPath = pathOf(target)
+    const label = labelOf(target)
+    return renameWithLinks<RenamePlan, RenameResult>({
+      label,
+      plan: () => window.nodebook.planRename(oldPath, name),
+      refusal: name.trim() === label ? undefined
+        : `Couldn't rename “${label}” to “${name}”. The name may be taken or not allowed.`,
+      warning: ({ broken }) => broken === 0 ? '' :
+        `${count(broken, 'link')} can't point to the new name and will stop working.`,
+      rename: (withLinks) => window.nodebook.rename(oldPath, name, withLinks),
+      follow: async (result) => {
+        const listed = await relist()
+        const slashes = (path: string): string => path.replace(/\\/g, '/')
+        const wasInside = (path: string): boolean => `${slashes(path)}/`.startsWith(`${slashes(oldPath)}/`)
+        const renamedFile = ({ path }: MarkdownFile): MarkdownFile | undefined => {
+          const now = wasInside(path) ? result.path + path.slice(oldPath.length) : path
+          return listed.find((f) => f.path === now)
+        }
+        setMapAnchor((file) => file && (renamedFile(file) ?? null))
+        followRename(oldPath, result.path)
+        setCitationOrigin((origin) => {
+          const note = origin && renamedFile(origin.note)
+          return note ? { ...origin, note } : null
+        })
+        if (activeRef.current) {
+          const file = renamedFile(activeRef.current)
+          if (file) await refreshNote(file)
+          else if (wasInside(activeRef.current.path)) throw new Error('it is no longer in the vault')
+        }
+      }
+    })
+  }
+
+  const renameHeading = (index: number): void => {
+    const heading = outline?.headings[index]
+    if (!active || !heading || outline.path !== active.path) return
+    const file = active
+    const fixed = fixedHeading(heading.source, { document: sourceDocument !== null, map: isMap })
+    if (fixed) return setError(`Couldn't rename “${heading.text}”: ${fixed}`)
+    // A heading underlined with `---` can run over several lines.
+    const written = heading.source.replace(/\s*\n\s*/g, ' ')
+    const ref = { index, source: heading.source }
+    openPrompt({
+      title: 'Rename heading',
+      initialValue: written,
+      confirmLabel: 'Rename',
+      onConfirm: (words) => {
+        setPrompt(null)
+        if (words === written) return
+        void navigateRef.current(() => renameWithLinks<HeadingRenamePlan, HeadingRenameResult>({
+          label: heading.text,
+          plan: () => window.nodebook.planHeadingRename(file.path, ref, words),
+          warning: (found) => [
+            'twin' in found && found.twin && 'Another heading here has the same words, and a link opens the first of them.',
+            found.broken > 0 && `${count(found.broken, 'link')} can't point to the new words and will stop working.`,
+            found.wrong > 0 && `${count(found.wrong, 'link')} will open another heading.`
+          ].filter(Boolean).join(' '),
+          rename: (withLinks) => window.nodebook.renameHeading(file.path, ref, words, withLinks),
+          follow: async () => {
+            await refreshNote(file)
+            setPendingReveal({ path: file.path, heading: index })
+          }
+        }), 'rename')
+      }
+    })
+  }
+
   const renameTarget = (target: ContextTarget): void => {
     openPrompt({
       title: 'Rename',
@@ -1500,7 +1566,7 @@ export default function App() {
       confirmLabel: 'Rename',
       onConfirm: (name) => {
         setPrompt(null)
-        void navigateRef.current(() => renameWithLinks(target, name), 'rename')
+        void navigateRef.current(() => renameFile(target, name), 'rename')
       }
     })
   }
@@ -1558,6 +1624,10 @@ export default function App() {
     setMenu({ x, y, items })
   }
 
+  // The heading the cursor is under, where the text of the note is on screen.
+  const currentHeading = noteVisible && !mapOutline && outline?.path === active.path ? outline.current : -1
+  const hasHeading = currentHeading >= 0
+
   // The native menu follows the visible pane, since maps can keep a note open
   // behind them. Main rebuilds it only when availability changes.
   const menuState = useMemo<MenuState>(() => ({
@@ -1567,8 +1637,9 @@ export default function App() {
     canAsk: talk.canAsk,
     distilling: distillBusy,
     canGoBack,
-    canGoForward
-  }), [vault, noteVisible, canSave, talk.canAsk, distillBusy, canGoBack, canGoForward])
+    canGoForward,
+    hasHeading
+  }), [vault, noteVisible, canSave, talk.canAsk, distillBusy, canGoBack, canGoForward, hasHeading])
   useEffect(() => window.nodebook.setMenuState(menuState), [menuState])
 
   const startDistilling = useCallback(
@@ -1982,6 +2053,7 @@ export default function App() {
     } else if (!document.querySelector('[role="dialog"][aria-modal="true"]')) {
       // These need the window, so an open dialog comes first.
       if (cmd === 'suggest-outline') suggestOutlineHere()
+      else if (cmd === 'rename-heading' && currentHeading >= 0) renameHeading(currentHeading)
       else if (cmd === 'find-note' && vault) setQuickOpen(true)
       else if (cmd === 'search-text') focusSearch()
       else if (cmd === 'today') void openToday()
@@ -2596,6 +2668,9 @@ export default function App() {
           reloadKey={graphEpoch}
           outline={!mapOutline && outline?.path === active.path ? outline : null}
           onOpenHeading={(heading) => setPendingReveal({ path: active.path, heading })}
+          onHeadingMenu={(heading, x, y) => setMenu({
+            x, y, items: [{ label: 'Rename Heading…', onClick: () => renameHeading(heading) }]
+          })}
         />
       )}
 

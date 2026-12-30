@@ -311,6 +311,8 @@ export interface MenuState {
   canGoBack: boolean
   /** There is a later note after going back (drives Forward). */
   canGoForward: boolean
+  /** The cursor is under a heading (drives Rename Heading). */
+  hasHeading: boolean
 }
 
 /** A semantically-similar note (cosine over per-note embedding centroids). */
@@ -690,6 +692,16 @@ export interface RenameResult {
   /** As in the plan, counted again when the rename ran. */
   broken: number
 }
+
+/** The same question for a new heading. */
+export interface HeadingRenamePlan extends RenamePlan {
+  /** Links that will open another heading with the same words. */
+  wrong: number
+  /** Another heading in the note has the same words. */
+  twin: boolean
+}
+
+export type HeadingRenameResult = Omit<RenameResult, 'path'> & Pick<HeadingRenamePlan, 'wrong'>
 
 /** A checked write can report the current disk version for an overwrite decision. */
 export type SaveFileResult = { status: 'saved' } | { status: 'conflict'; content: string | null }

@@ -2,7 +2,7 @@ import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget
 import { listBlockText, readNoteList } from '../shared/noteList'
 import { headerLength } from '../shared/markdown/noteHeader'
 import { noteParser } from '../shared/markdown/noteParser'
-import { wikilinkTarget } from '../shared/markdown/wikilink'
+import { wikilinkHeading, wikilinkTarget } from '../shared/markdown/wikilink'
 import { frontmatterKind } from './harvest'
 
 /**
@@ -24,14 +24,17 @@ export interface LinkEdit {
   links: number
 }
 
-interface Site {
+export interface Site {
   from: number
   to: number
+  /** Empty for a link to a heading in the same note. */
   target: string
   /** `source` is the plain header line citations use. `member` is a theme
    *  note's plain-text bullet. */
   kind: 'link' | 'source' | 'member'
   quote?: string
+  /** The words after `#` as written, which is how the editor looks them up. */
+  heading?: { from: number; to: number; text: string }
 }
 
 /** In a note Nodebook generated: values copied from a source, or bookkeeping. */
@@ -53,20 +56,27 @@ function openQuote(text: string): string {
 const unescapeYaml = (text: string, quote: string): string =>
   quote === '"' ? text.replace(/\\(["\\])/g, '$1') : quote === "'" ? text.replaceAll("''", "'") : text
 
-const escapeYaml = (text: string, quote: string): string =>
+export const escapeYaml = (text: string, quote: string): string =>
   quote === '"' ? text.replace(/["\\]/g, '\\$&') : quote === "'" ? text.replaceAll("'", "''") : text
 
-const isMap = (path: string): boolean => /\.map\.md$/i.test(path)
+export const isMap = (path: string): boolean => /\.map\.md$/i.test(path)
 
-function linkSite(content: string, from: number, to: number, quote = ''): Site | null {
-  const raw = content.slice(from + 2, to - 2).split(/\\?\||#/, 1)[0]
+export function linkSite(content: string, from: number, to: number, quote = ''): Site | null {
+  const inner = content.slice(from + 2, to - 2)
+  const raw = inner.split(/\\?\||#/, 1)[0]
   const text = raw.trim()
-  if (!text) return null
+  const words = wikilinkHeading(inner)
+  if (!text && !words) return null
   const start = from + 2 + raw.length - raw.trimStart().length
-  return { from: start, to: start + text.length, target: unescapeYaml(text, quote), kind: 'link', quote }
+  const site: Site = { from: start, to: start + text.length, target: unescapeYaml(text, quote), kind: 'link', quote }
+  if (words) {
+    const at = content.indexOf(words, from + 2 + raw.length + 1)
+    site.heading = { from: at, to: at + words.length, text: words }
+  }
+  return site
 }
 
-function headerSites(content: string): Site[] {
+export function headerSites(content: string): Site[] {
   const header = content.slice(0, headerLength(content))
   const cited = frontmatterKind(content) !== 'note' || /^cite:/m.test(header)
   const sites: Site[] = []
@@ -147,6 +157,27 @@ function bodySites(content: string, map: boolean): Site[] {
     !code.some(([from, to]) => site.from >= from && site.from < to))]
 }
 
+/** Every place in a note that can name another note, in order. */
+export const noteSites = (path: string, content: string): Site[] =>
+  [...headerSites(content), ...bodySites(content, isMap(path))].sort((a, b) => a.from - b.from)
+
+export interface TextChange {
+  from: number
+  to: number
+  text: string
+}
+
+/** Change these ranges, given in order, and nothing else. */
+export function changeRanges(content: string, changes: TextChange[]): string {
+  let after = ''
+  let at = 0
+  for (const { from, to, text } of changes) {
+    after += content.slice(at, from) + text
+    at = to
+  }
+  return after + content.slice(at)
+}
+
 const segments = (path: string): string[] => path.replace(/\.md$/i, '').split(/[/\\]/).filter(Boolean)
 
 /** Texts that could name `path`, shortest first from `used` folders deep. A
@@ -187,6 +218,7 @@ export function renamePlanner({ paths, moves, root, aliases = [] }: {
 
   /** The note a link would stop reaching, as a path before the rename. */
   const lost = (target: string, file: string): string | null => {
+    if (!target) return null
     const { id, sharedAlias } = resolveBefore(target, file)
     // A link to a missing note, or to an alias several notes claim, names no
     // one note. Pinning the second to a path could merge two notes on the map.
@@ -215,23 +247,17 @@ export function renamePlanner({ paths, moves, root, aliases = [] }: {
       // A converted document is somebody else's prose, and citations count its characters.
       if (frontmatterKind(content) === 'document' || !mayChange(file, content)) return { edit: null, broken: 0 }
       const path = moved(file)
-      let after = ''
-      let from = 0
-      let links = 0
+      const changes: TextChange[] = []
       let broken = 0
-      for (const site of [...headerSites(content), ...bodySites(content, isMap(path))]
-        .sort((a, b) => a.from - b.from)) {
+      for (const site of noteSites(path, content)) {
         const note = lost(site.target, file)
         if (note === null || (site.kind === 'member' && !moves.has(note))) continue
         const text = site.kind === 'member' ? segments(moved(note)).at(-1) : spell(site, moved(note), path)
         if (text === undefined) broken++
-        else if (text !== site.target) {
-          after += content.slice(from, site.from) + escapeYaml(text, site.quote ?? '')
-          from = site.to
-          links++
-        }
+        else if (text !== site.target) changes.push({ from: site.from, to: site.to, text: escapeYaml(text, site.quote ?? '') })
       }
-      return { edit: links ? { path, before: content, after: after + content.slice(from), links } : null, broken }
+      const edit = { path, before: content, after: changeRanges(content, changes), links: changes.length }
+      return { edit: changes.length ? edit : null, broken }
     }
   }
 }

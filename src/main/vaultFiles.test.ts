@@ -2,7 +2,7 @@ import * as fs from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createFolder, createNote, moveUnlessTaken, planLinks, writeNew } from './vaultFiles'
+import { createFolder, createNote, moveUnlessTaken, planHeading, planLinks, writeNew } from './vaultFiles'
 
 const hook = vi.hoisted(() => ({ afterMkdir: null as (() => void) | null, diskFull: false }))
 vi.mock('fs', async (original) => {
@@ -118,5 +118,30 @@ describe('planning a rename', () => {
       [at('a/Links.md'), '[[New]]'],
       [at('Alias.md'), '[[Ada]]']
     ])
+  })
+})
+
+describe('planHeading', () => {
+  it('plans the note with the heading as one write, and the other notes after it', async () => {
+    const write = (path: string, text: string): string => {
+      fs.writeFileSync(join(vault, path), text)
+      return join(vault, path)
+    }
+    const plan = write('Plan.md', '---\naliases: [P]\n---\n# Plan\n\n[[#Old]]\n\n## Old\n')
+    const links = write('Links.md', '[[P#Old]] [[Plan#Plan]]\n')
+    write('Else.md', '# Old\n\n[[#Old]]\n')
+    const heading = { index: 1, source: 'Old' }
+    expect(await planHeading(vault, plan, heading, 'New')).toEqual({
+      note: {
+        path: plan,
+        before: fs.readFileSync(plan, 'utf8'),
+        after: '---\naliases: [P]\n---\n# Plan\n\n[[#New]]\n\n## New\n',
+        links: 1
+      },
+      edits: [{ path: links, before: '[[P#Old]] [[Plan#Plan]]\n', after: '[[P#New]] [[Plan#Plan]]\n', links: 1 }],
+      broken: 0, wrong: 0, twin: false, unread: []
+    })
+    expect(await planHeading(vault, plan, heading, 'plan')).toMatchObject({ twin: true, broken: 2, note: { links: 0 } })
+    await expect(planHeading(vault, join(vault, 'Gone.md'), heading, 'New')).rejects.toThrow('could not be read')
   })
 })
