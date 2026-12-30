@@ -116,7 +116,29 @@ DISTILL_EVAL_PROVIDER=claude-cli DISTILL_EVAL_MODEL=sonnet npm run eval:distill
 DISTILL_EVAL_PROVIDER=claude-cli DISTILL_EVAL_REPLAY=1 npm run eval:distill
 ```
 
-Other providers use `DISTILL_EVAL_MODEL`, `DISTILL_EVAL_BASE_URL`, `DISTILL_EVAL_COMMAND` and the corresponding API key as needed. `npm run test:e2e` exercises the app with test providers. `npm run test:e2e:live` exercises the built app with real embeddings and a signed-in Claude Code CLI. It uses the network and checks whether each note belongs to one theme and whether theme names are distinct and in the document's language. [Live test](../e2e/live/distill-live.spec.ts)
+To check quality with a real model, let one model write the notes and a second one judge them. This command takes about a minute on two short excerpts:
+
+```sh
+DISTILL_EVAL_FIXTURES=short \
+DISTILL_EVAL_PROVIDER=claude-cli DISTILL_EVAL_MODEL=sonnet \
+DISTILL_EVAL_JUDGE_PROVIDER=codex-cli DISTILL_EVAL_JUDGE_MODEL=gpt-6.3-astra \
+npm run eval:distill
+```
+
+The report is `scripts/out/distill-eval.md`. Its first table names both models and gives the counts. Below the tables, every idea and link is listed with its verdict, quote and reason.
+
+| Column | How to read it |
+| --- | --- |
+| ideas present | `5/6` means that the notes state five of the six target ideas in a title or summary. A quotation alone does not count. |
+| links supported | `7/8` means that the source supports seven of eight factual links in the direction written. Source, theme, mention, topic (`about`), `related_to` and `same_as` links are left out. |
+| items judged | Ideas and links with a usable verdict, out of all that were asked. The rest are "not judged" and stay out of the two counts before this one. |
+| "yes" without proof | The judge said yes, but its quote is not in the source, or it named no note for an idea. The list calls these "not shown". They count as judged and not as a yes. |
+
+The quote check proves that the words are in the source. It does not prove that they support the link, so read the listed quotes before you trust a surprising count. If `failedWindows` is not zero, the writer failed on part of the text; run it again. One run has few links, so a difference of one or two between runs says little. The `short` fixture uses the excerpts and target ideas of the [hand trial](quality-trials.md#how-well-imported-notes-represented-the-source). The exact wording of that trial's focus and ideas was not recorded, so compare the two with care.
+
+`DISTILL_EVAL_FIXTURES` takes names separated by commas: `book-en`, `paper.pdf`, `chapter-ru.md` and `short`. Without it, the first three run. The judge works on any of them, but only `short` has target ideas. The judge is off unless `DISTILL_EVAL_JUDGE_PROVIDER` is set. It sees the source and the notes, and is not told which model wrote them. A Codex or Claude judge runs without tools or your personal CLI settings, so name its model. The raw answer is saved under `judge` in `scripts/out/run-<provider>-<fixture>.json`. To score it again without new calls, add `DISTILL_EVAL_REPLAY=1`. [Judge](../src/main/distill/eval/judge.ts)
+
+Other providers use `DISTILL_EVAL_MODEL`, `DISTILL_EVAL_BASE_URL`, `DISTILL_EVAL_COMMAND` and the corresponding API key as needed. The judge takes the same settings under `DISTILL_EVAL_JUDGE_`. `npm run test:e2e` exercises the app with test providers. `npm run test:e2e:live` exercises the built app with real embeddings and a signed-in Claude Code CLI. It uses the network and checks whether each note belongs to one theme and whether theme names are distinct and in the document's language. [Live test](../e2e/live/distill-live.spec.ts)
 
 The offline evaluation checks conversion, passage coverage, quote matching and links. The stub extracts items with fixed rules. Use real-provider trials to assess how well a model understood the text.
 
