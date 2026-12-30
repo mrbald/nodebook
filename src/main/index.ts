@@ -44,7 +44,8 @@ import { suggestFromRows, VaultIndex } from './indexer'
 import { overlayGraph, noteName } from './graph'
 import { noteGist } from '../shared/markdown/noteGist'
 import { MD_EXT, scanVault } from './vaultListing'
-import { linkText, type LinkEdit } from './renameLinks'
+import type { LinkEdit } from './renameLinks'
+import { linkText } from '../shared/markdown/linkText'
 import { renameHeading } from './renameHeading'
 import type { HeadingRef } from '../shared/markdown/headings'
 import { NOT_MERGED, readOutlineFile, saveOutline } from './outlineFile'
@@ -493,7 +494,27 @@ async function chunkUnchunkedFiles(target: VaultIndex): Promise<void> {
 }
 
 async function openVault(root: string): Promise<VaultListing> {
-  if (vaultRoot === root && (distillCommands?.activeRunId || researchCommands?.hasWork)) return scanVault(root)
+  // Read the folder first. If that fails, the vault that is open stays open.
+  const listing = await scanVault(root)
+  if (vaultRoot === root && (distillCommands?.activeRunId || researchCommands?.hasWork)) return listing
+  const previous = vaultRoot
+  try {
+    await startVault(root, listing)
+  } catch (err) {
+    await closeVault()
+    // The window still shows the vault it came from, so go back to it.
+    if (previous && previous !== root) {
+      await scanVault(previous).then((before) => startVault(previous, before)).catch(async (again) => {
+        console.error('[vault] Could not go back to', previous, again)
+        await closeVault()
+      })
+    }
+    throw err
+  }
+  return listing
+}
+
+async function startVault(root: string, listing: VaultListing): Promise<void> {
   await closeVault()
   vaultRoot = root
   index = new VaultIndex(join(root, '.nodebook', 'index.db'))
@@ -517,7 +538,6 @@ async function openVault(root: string): Promise<VaultListing> {
   // notes on reopen are skipped and never re-embedded).
   if (readSettings().talk.enabled) index.enableTalk()
 
-  const listing = await scanVault(root)
   // Incremental re-open: skip files whose stored mtime matches the disk (their
   // rows are already correct — re-parsing the whole vault made every open
   // O(vault) instead of O(changed)). mtime 0 in the index means "unknown" and
@@ -580,8 +600,6 @@ async function openVault(root: string): Promise<VaultListing> {
     })
     .on('addDir', notifyVaultChanged)
     .on('unlinkDir', notifyVaultChanged)
-
-  return listing
 }
 
 // Bridge distill's embedding to the renderer's WASM embedder. The embedder lives
@@ -737,8 +755,8 @@ function registerIpc(): void {
 
   // Create a new note inside dirPath (must be under the open vault). Returns the
   // new absolute path, or null on a bad name / collision.
-  ipcMain.handle('fs:createFile', async (_e, dirPath: string, name: string): Promise<string | null> => {
-    const note = vaultRoot && createNote(vaultRoot, dirPath, name)
+  ipcMain.handle('fs:createFile', async (_e, dirPath: string, name: string, text?: string): Promise<string | null> => {
+    const note = vaultRoot && createNote(vaultRoot, dirPath, name, text)
     if (!note) return null
     await tryIndex(() => index?.indexFile(note.path, note.content, 0))
     return note.path
@@ -938,7 +956,11 @@ function registerIpc(): void {
     return owner === index ? hits : []
   })
   ipcMain.handle('index:search', (_e, query: string) => index?.search(query) ?? [])
-  ipcMain.handle('index:queryNotes', (_e, query: NoteQuery) => index?.queryNotes(query) ?? [])
+  ipcMain.handle('index:queryNotes', (_e, query: NoteQuery) => {
+    // A list still on screen must never show the notes of the next vault.
+    if (!index || !withinVault(query.from)) throw new Error('That vault is no longer open.')
+    return index.queryNotes(query)
+  })
 
   ipcMain.handle('index:noteNames', () => index?.noteNames() ?? [])
   ipcMain.handle('index:noteAliases', () => index?.noteAliases() ?? [])

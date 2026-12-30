@@ -62,7 +62,7 @@ export interface NodebookApi {
   createVault: () => Promise<string | null>
   openVault: (root: string) => Promise<VaultListing>
   listVault: (root: string) => Promise<VaultListing>
-  createFile: (dir: string, name: string) => Promise<string | null>
+  createFile: (dir: string, name: string, text?: string) => Promise<string | null>
   createDir: (dir: string, name: string) => Promise<string | null>
   planRename: (path: string, newName: string) => Promise<RenamePlan | null>
   rename: (path: string, newName: string, withLinks: boolean) => Promise<RenameResult | null>

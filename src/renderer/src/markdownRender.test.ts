@@ -71,7 +71,10 @@ it('shows the same task boxes as the editor', () => {
   const named = renderMarkdown('- [x] done\n\n[x]: https://example.org')
   expect(named).toContain('checked=""')
   expect(named).not.toContain('<a ')
-  for (const text of ['- # [x] literal', '-\n  [x] below', '- a\n\n  [x] below']) {
+  expect(renderMarkdown('- [x] ')).toContain('checked=""')
+  expect(renderMarkdown('- a\n- [ ] \n- b')).toContain('<input')
+  expect(renderMarkdown('- [x] \n\n[x]: https://example.org')).not.toContain('<a ')
+  for (const text of ['- [x]', '- # [x] literal', '-\n  [x] below', '- a\n\n  [x] below']) {
     expect(renderMarkdown(text)).not.toContain('<input')
   }
 })

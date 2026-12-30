@@ -58,20 +58,25 @@ export function lineEndings(original: string): { extension: Extension; read: (st
   return {
     extension: [field, undoable],
     read(state) {
-      const text = state.doc.toString()
-      const parts: string[] = []
+      const lines = state.doc.toString().split('\n')
+      const ending = state.field(field).iter()
+      let text = ''
       let at = 0
-      const add = (to?: number): void => {
-        const part = text.slice(at, to)
-        parts.push(usual === '\n' ? part : part.replaceAll('\n', usual))
+      let before = ''
+      for (let i = 0; i < lines.length - 1; i++) {
+        at += lines[i].length
+        let own = usual
+        if (ending.value && ending.from === at) {
+          own = ending.value.text
+          ending.next()
+        }
+        // `\r` and `\n` in a row would read as one line break, and lose the empty line.
+        if (own === '\n' && before === '\r' && !lines[i]) own = '\r'
+        text += lines[i] + own
+        before = own
+        at++
       }
-      for (const ending = state.field(field).iter(); ending.value; ending.next()) {
-        add(ending.from)
-        parts.push(ending.value.text)
-        at = ending.from + 1
-      }
-      add()
-      return parts.join('')
+      return text + lines[lines.length - 1]
     }
   }
 }

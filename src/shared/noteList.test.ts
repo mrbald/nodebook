@@ -16,6 +16,10 @@ describe('readNoteList', () => {
     })
   })
 
+  it('leaves a link in inline code out of the links', () => {
+    expect(readNoteList('  see:: `[[Ada]]` and [[Bob]]').links).toEqual([{ from: 22, to: 29 }])
+  })
+
   it('takes two colons as a property, whatever its name', () => {
     expect(readNoteList('sort:: high\ncolumns:: 3')).toMatchObject({
       conditions: [{ property: 'sort' }, { property: 'columns' }], columns: [], sort: null, unread: []

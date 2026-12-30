@@ -1,6 +1,6 @@
 import { test, expect, launchElectron, expectElectronExit } from './electron'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
@@ -237,6 +237,65 @@ test('Keep this list writes into the open note, or starts a new one', async () =
   await page.getByRole('dialog').getByRole('textbox').fill('Second')
   await page.keyboard.press('Enter')
   await expect.poll(() => existsSync(join(vault, 'Second.md')) && disk('Second.md')).toBe(`# Second\n\n${block('status::')}\n`)
+})
+
+test('Keep this list keeps the note that a link in the search means', async () => {
+  await launch({
+    'Ada.md': '# Ada\n', 'b/Ada.md': '# Other Ada\n', 'b/List.md': '# List\n\nText\n',
+    'One.md': '# One\n\nauthor:: [[Ada]]\n', 'b/Two.md': '# Two\n\nauthor:: [[Ada]]\n'
+  })
+  await open('List')
+  await line('Text').click()
+  await box().fill('author:: [[Ada]]')
+  await expect(page.locator('.search-hit')).toHaveCount(1)
+  await keep().click()
+  await expectRows([['Note'], ['One']])
+  await save()
+  expect(disk('b/List.md')).toContain('author:: [[vault/Ada]]')
+})
+
+test('a list drops its old answer while its own text is being changed', async () => {
+  await launch({ 'List.md': `Top\n\n${block('status:: active')}\n\nEnd\n`, 'Engine.md': '# Engine\n\nstatus:: active\n' })
+  await open('List')
+  await expectRows([['Note'], ['Engine']])
+  await line('Top').click()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await expect(at()).toHaveText('status:: active')
+  await page.keyboard.press('End')
+  await page.keyboard.type('x')
+  const updated = page.evaluate(() => new Promise<void>((done) => {
+    const stop = window.nodebook.onIndexChanged(() => { stop(); done() })
+  }))
+  write('Engine.md', '# Engine\n\nstatus:: paused\n')
+  await updated
+  await page.keyboard.press('Backspace')
+  await line('Top').click()
+  await expect(list()).toHaveText('No notes match.')
+})
+
+test('a vault that cannot be opened leaves the one before it working', async () => {
+  test.skip(process.platform === 'win32' || process.getuid?.() === 0, 'needs a folder that cannot be read')
+  await launch({ 'List.md': `Top\n\n${block('status:: active')}\n`, 'Engine.md': '# Engine\n\nstatus:: active\n' })
+  await open('List')
+  await expectRows([['Note'], ['Engine']])
+  const other = join(work, 'other')
+  mkdirSync(join(other, 'locked'), { recursive: true })
+  writeFileSync(join(other, 'Secret.md'), '# Secret\n\nstatus:: active\n')
+  chmodSync(join(other, 'locked'), 0)
+  try {
+    await app.evaluate(({ dialog }, dir) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
+    }, other)
+    await page.getByRole('button', { name: 'Open vault', exact: true }).click()
+    await expect(page.getByText("Couldn't open vault")).toBeVisible()
+  } finally {
+    chmodSync(join(other, 'locked'), 0o755)
+  }
+  write('Loom.md', '# Loom\n\nstatus:: active\n')
+  await expectRows([['Note'], ['Engine'], ['Loom']])
+  await expect(page.locator('.tree-file')).toHaveCount(3)
 })
 
 test('the arrow keys and a click go into a list and out of it', async () => {

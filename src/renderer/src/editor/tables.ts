@@ -84,15 +84,16 @@ export function tableFrame(content: DocumentFragment, actions: TableActions, onR
 /**
  * Where the text of a cell starts in its line. As in print, a `|` right after a
  * backslash is text, whatever comes before the backslash. A row can have fewer
- * cells than its table: the place for a new one is after a closing `|`. Without
- * that `|` there is no place, because typing would add to the cell before.
+ * cells than its table: the place for the next one is after a closing `|`. For a
+ * cell further on, or without that `|`, there is no place: what the reader types
+ * would land in another cell.
  */
 export function cellStart(line: string, column: number): number | null {
   let at = /^[ \t>]*\|?/.exec(line)![0].length
   for (let i = 0; i < column; i++) {
     let bar = line.indexOf('|', at)
     while (bar > at && line[bar - 1] === '\\') bar = line.indexOf('|', bar + 1)
-    if (bar < 0) return line.slice(at).trim() ? null : line.length
+    if (bar < 0) return null
     at = bar + 1
   }
   return at + /^[ \t]*/.exec(line.slice(at))![0].length

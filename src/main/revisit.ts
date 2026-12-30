@@ -90,6 +90,8 @@ export function writeAnswer(content: string, answer: Answer): string | null {
   if (content.startsWith('\uFEFF')) return null
   const eol = /\r?\n/.exec(content)?.[0] ?? '\n'
   const length = headerLength(content)
+  // A second header above one that is there would hide its properties.
+  if (!length && headerProperties(/^---\r?\n([\s\S]*?)\r?\n---/.exec(content)?.[1] ?? '').length) return null
   // Each line keeps its own line break.
   const lines = length ? content.slice(0, length).split(/(?<=\n)/) : [`---${eol}`, `---${eol}`]
   for (const key of ['revisited', 'revisit'] as const) {
@@ -99,7 +101,9 @@ export function writeAnswer(content: string, answer: Answer): string | null {
       lines.splice(-1, 0, `${key}: ${value}${eol}`)
       continue
     }
-    const line = lines.slice(0, at).some(goesOn) ? null : setValue(lines[at], key, value)
+    // A value can also start or go on below the line of its key.
+    const several = lines.slice(0, at + 1).some(goesOn) || /^[ \t]+[^\s#]/.test(lines[at + 1])
+    const line = several ? null : setValue(lines[at], key, value)
     if (line === null) return null
     lines[at] = line
   }

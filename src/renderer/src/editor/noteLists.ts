@@ -167,14 +167,16 @@ export function noteLists(actions: NoteListActions): Extension {
       while (!this.closed) {
         const before = this.view.state.field(answersField)
         const used = new Set(this.view.state.field(field).blocks.map(({ key }) => key))
-        const again = this.stale ? [...before.keys()].filter((key) => used.has(key)) : []
+        const kept = [...before.keys()].filter((key) => used.has(key))
+        // An answer nobody shows now would be out of date when its list returns.
+        const drop = this.stale && kept.length < before.size
+        const keys = [...new Set([...this.missing(), ...(this.stale ? kept : [])])]
         this.stale = false
-        const keys = [...new Set([...this.missing(), ...again])]
-        if (!keys.length) break
+        if (!keys.length && !drop) break
         const found = await Promise.all(keys.map(async (key) => [key, await askIndex(JSON.parse(key) as NoteQuery)] as const))
         if (this.closed) break
         const changed = found.filter(([key, answer]) => JSON.stringify(answer) !== JSON.stringify(before.get(key)))
-        if (changed.length) {
+        if (changed.length || drop) {
           this.view.dispatch({
             effects: setAnswers.of(new Map([...[...before].filter(([key]) => used.has(key)), ...changed]))
           })

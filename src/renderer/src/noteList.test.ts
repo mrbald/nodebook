@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { readNoteList } from '@shared/noteList'
 import type { ColumnValue, NoteQueryRow } from '@shared/properties'
 import { renderForPrint } from './markdownRender'
-import { listHtml, listQuery, sortRows, type ListAnswer } from './noteList'
+import { targetResolver } from '@shared/markdown/resolveTarget'
+import { listHtml, listQuery, searchFor, sortRows, type ListAnswer } from './noteList'
 
 const plain = (text: string): ColumnValue => ({ text, plain: true })
 const row = (title: string, ...columns: ColumnValue[][]): NoteQueryRow => ({ path: `/v/${title}.md`, title, matches: [], columns })
@@ -60,6 +61,21 @@ describe('listHtml', () => {
   })
 })
 
+describe('searchFor', () => {
+  const resolve = targetResolver(['/v/Ada.md', '/v/b/Ada.md', '/v/c/Eve.md', '/v/b/List.md', '/v/c/List.md'])
+  const kept = (search: string, file: string): string => searchFor(search, file, '/v', resolve)
+  it('keeps the note a link means', () => {
+    expect(kept('author:: [[Ada]]', '/v/b/List.md')).toBe('author:: [[v/Ada]]')
+    expect(kept('author:: [[ Ada#Life|her ]]', '/v/b/List.md')).toBe('author:: [[ v/Ada#Life|her ]]')
+  })
+  it('changes nothing else', () => {
+    for (const search of ['author:: [[Eve]]', 'author:: [[Nobody]]', 'author:: Ada', 'author::', 'x:: `[[Ada]]`']) {
+      expect(kept(search, '/v/b/List.md')).toBe(search)
+    }
+    expect(kept('author:: [[Ada]]', '/v/c/List.md')).toBe('author:: [[Ada]]')
+  })
+})
+
 describe('renderForPrint', () => {
   const answer: ListAnswer = [row('Ada', [plain('1815')])]
   const print = (note: string, ask = async (): Promise<ListAnswer> => answer): Promise<string> => renderForPrint(note, '/v/A.md', ask)
@@ -70,6 +86,16 @@ describe('renderForPrint', () => {
     expect(html.match(/<table>/g)).toHaveLength(3)
     expect(ask).toHaveBeenCalledTimes(2)
     expect(ask).toHaveBeenCalledWith({ conditions: [{ property: 'a', value: plain('1') }], columns: [], from: '/v/A.md' })
+  })
+
+  it('prints only the lists that the screen shows', async () => {
+    const ask = vi.fn(async () => answer)
+    const header = '---\nexample: |\n  ```list\n  a:: 1\n  ```\n---\n'
+    expect(await print(`${header}Text`, ask)).toBe('<p>Text</p>\n')
+    expect(await print('- ```list\n  a:: 1\n  ```', ask)).toContain('<pre>')
+    expect(ask).not.toHaveBeenCalled()
+    expect(await print(`${header}\n\`\`\`list\na:: 1\n\`\`\``, ask)).toContain('<table>')
+    expect(await print('---\n\nNot a header\n\n---')).toContain('Not a header')
   })
 
   it('says when a list could not be read', async () => {

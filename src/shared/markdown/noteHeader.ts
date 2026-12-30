@@ -1,11 +1,13 @@
+const KEY = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s:-](?:[^:]|:(?=\S))*)[ \t]*:(?:\s|$)/
 const HEADER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/
 
 /**
  * Whether a line tells if a header is real: true or false for the first line with
- * text, undefined for a blank line or a comment, which leave it open.
+ * text, undefined for a blank line or a comment, which leave it open. A key can
+ * have quotes, and colons inside it.
  */
 export function startsHeader(line: string): boolean | undefined {
-  return /^\s*(?:#|$)/.test(line) ? undefined : /^[^\s:-][^:]*:(?:\s|$)/.test(line)
+  return /^\s*(?:#|$)/.test(line) ? undefined : KEY.test(line)
 }
 
 /** Length of a real YAML header. A note can also open with a `---` rule. */

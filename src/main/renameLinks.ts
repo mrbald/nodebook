@@ -1,3 +1,4 @@
+import { linkable, segments, spellings } from '../shared/markdown/linkText'
 import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget'
 import { listBlockText, readNoteList } from '../shared/noteList'
 import { headerLength } from '../shared/markdown/noteHeader'
@@ -135,12 +136,14 @@ function bodySites(content: string, map: boolean): Site[] {
   const sites = map ? mapSites(content) : []
   const shown = new Set(sites.map((site) => site.from))
   const code: Array<[number, number]> = []
-  noteParser.parse(content.slice(start)).iterate({
+  // The parser takes only `\n` for a line break, the editor also a `\r` by itself.
+  const text = content.slice(start).replace(/\r(?!\n)/g, '\n')
+  noteParser.parse(text).iterate({
     enter: (node) => {
       if (quoted && node.name === 'Blockquote') return false
       if (node.name === 'FencedCode' || node.name === 'CodeBlock') {
         code.push([start + node.from, start + node.to])
-        const list = listBlockText(node.node, (from, to) => content.slice(start + from, start + to))
+        const list = listBlockText(node.node, (from, to) => text.slice(from, to))
         for (const { from, to } of list ? readNoteList(list.text).links : []) {
           const site = linkSite(content, start + list!.from + from, start + list!.from + to)
           if (site && !shown.has(site.from)) sites.push(site)
@@ -176,28 +179,6 @@ export function changeRanges(content: string, changes: TextChange[]): string {
     at = to
   }
   return after + content.slice(at)
-}
-
-const segments = (path: string): string[] => path.replace(/\.md$/i, '').split(/[/\\]/).filter(Boolean)
-
-/** Texts that could name `path`, shortest first from `used` folders deep. A
- *  note at the vault root has no folder to tell it apart from a namesake. The
- *  resolver also accepts the vault's own folder name, so that comes last. */
-function spellings(path: string, root: string, used = 1): string[] {
-  const parts = segments(path)
-  const depth = parts.length - segments(root).length
-  const from = Math.min(used, depth)
-  const depths = Array.from({ length: depth }, (_, i) => i + 1)
-  return [...depths.slice(from - 1), ...depths.slice(0, from - 1), depth + 1].map((n) => parts.slice(-n).join('/'))
-}
-
-const linkable = (text: string): boolean => !/[[\]|#]/.test(text) && text === text.trim()
-
-/** The shortest link text that leads from `file` to the note at `path`. */
-export function linkText(
-  path: string, file: string, root: string, resolve: ReturnType<typeof targetResolver>
-): string | undefined {
-  return spellings(path, root).find((text) => linkable(text) && resolve(text, file).id === path)
 }
 
 export function renamePlanner({ paths, moves, root, aliases = [] }: {

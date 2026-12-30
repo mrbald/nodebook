@@ -109,9 +109,10 @@ describe('cellStart', () => {
     expect(renderMarkdown(`| x | y |\n| - | - |\n${row}`)).toContain('<td>c</td>')
     expect(cellStart(row, 1)).toBe(row.indexOf('c'))
   })
-  it('goes to the end of a line that has fewer cells', () => {
-    expect(cellStart('| a |', 3)).toBe(5)
+  it('goes to the end of a line for the next cell, and has no place for one further on', () => {
+    expect(cellStart('| a |', 1)).toBe(5)
     expect(cellStart('| a |  ', 1)).toBe(7)
+    expect(cellStart('| a |', 2)).toBeNull()
   })
   it('has no place for a missing cell when that would be in the text of another', () => {
     expect(cellStart('Alice', 1)).toBeNull()

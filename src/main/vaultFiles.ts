@@ -1,5 +1,5 @@
 import {
-  closeSync, fsyncSync, lstatSync, mkdirSync, openSync, promises as fs, readdirSync, renameSync, rmSync, writeFileSync
+  closeSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, promises as fs, readdirSync, renameSync, rmSync, writeFileSync
 } from 'fs'
 import { basename, dirname, join, resolve } from 'path'
 import { setImmediate as yieldToLoop } from 'timers/promises'
@@ -30,10 +30,12 @@ function unlessTaken(make: () => void): boolean {
 }
 
 /** Write a new file, unless something already has the name. A write that fails
- *  part-way, as on a full disk, leaves nothing behind. */
+ *  part-way, as on a full disk, leaves nothing behind. If another program put
+ *  its own file there meanwhile, that one stays. */
 export function writeNew(path: string, content: string): boolean {
   return unlessTaken(() => {
     const fd = openSync(path, 'wx')
+    const { ino, dev } = fstatSync(fd, { bigint: true })
     let written = false
     try {
       writeFileSync(fd, content)
@@ -43,7 +45,8 @@ export function writeNew(path: string, content: string): boolean {
       try {
         closeSync(fd)
       } finally {
-        if (!written) rmSync(path, { force: true })
+        const there = written ? undefined : lstatSync(path, { bigint: true, throwIfNoEntry: false })
+        if (there?.ino === ino && there.dev === dev) rmSync(path)
       }
     }
   })
@@ -51,12 +54,14 @@ export function writeNew(path: string, content: string): boolean {
 
 /** Create a note, with any folders it needs. Null for a bad name or place, or
  *  a name already taken. */
-export function createNote(root: string, dir: string, name: string): { path: string; content: string } | null {
+export function createNote(
+  root: string, dir: string, name: string, text?: string
+): { path: string; content: string } | null {
   const valid = validName(name)
   if (!valid || !reallyWithinRoot(root, dir)) return null
   const fileName = MD_EXT.test(valid) ? valid : `${valid}.md`
   const path = join(dir, fileName)
-  const content = `# ${fileName.replace(MD_EXT, '')}\n\n`
+  const content = text ?? `# ${fileName.replace(MD_EXT, '')}\n\n`
   mkdirSync(dir, { recursive: true })
   return writeNew(path, content) ? { path, content } : null
 }
@@ -106,9 +111,18 @@ export interface VaultText {
   unread: string[]
 }
 
-/** The text of every markdown file on disk now. */
+/** The text of every markdown file on disk now. What a link opens depends on
+ *  every name in the vault, so if one appeared or went meanwhile, read again. */
 export async function readVault(root: string): Promise<VaultText> {
-  const vault: VaultText = { paths: await markdownUnder(root), contents: new Map(), unread: [] }
+  for (let again = 2; ; again--) {
+    const vault = await readFiles(await markdownUnder(root))
+    const names = new Set(await markdownUnder(root))
+    if (!again || (names.size === vault.paths.length && vault.paths.every((path) => names.has(path)))) return vault
+  }
+}
+
+async function readFiles(paths: string[]): Promise<VaultText> {
+  const vault: VaultText = { paths, contents: new Map(), unread: [] }
   for (const path of vault.paths) {
     try {
       vault.contents.set(path, await fs.readFile(path, 'utf8'))
