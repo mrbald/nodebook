@@ -29,12 +29,12 @@ Generate a mind map from a vault or a distilled book. A reader can name a centra
 
 ## 3. Lists from properties
 
-Find notes with `status:: active` or a given relationship, and show them as a table with chosen properties as columns. Keep a useful query in a note so the list stays current.
+Find notes with `status:: active` or a given relationship by typing it in the search box, and show them as a table with chosen properties as columns. Keep a useful query in a note as a `list` code block, so the list stays current. A rename must update links inside that block.
 
 ## 4. Remember
 
 - **Today.** One command opens a page for today, so a thought can be written before it is filed.
-- **Revisit.** Bring back a few older notes at a time, starting with ones the reader wrote, linked often or marked. Decide how the reader says "still useful" and where that is stored before building it.
+- **Revisit.** Bring back up to five older notes at a time: notes that are due first, then ones the reader wrote that many notes link to. *Still useful* doubles the time to the next visit, starting at 30 days. *Not any more* stops it. The answer is stored in the note's own header as `revisited:` and `revisit:` dates, so deleting `.nodebook/` loses nothing. No badges, counts or streaks.
 
 ## 5. Show the result
 
