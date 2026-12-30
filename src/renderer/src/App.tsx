@@ -36,6 +36,7 @@ import { Prompt, type PromptPreset } from './Prompt'
 import { ImportPrompt } from './ImportPrompt'
 import { CommandNotice, CommandPreview, CommandProgress } from './CommandControls'
 import { ReadingPlanDialog, vaultReadingDisclosure } from './ReadingPlanDialog'
+import { ResearchTopic } from './ResearchTopic'
 import { VaultEvidenceDialog } from './VaultEvidenceDialog'
 import { BookExportDialog } from './BookExportDialog'
 import { coveragePercent, readingCoverageText, readingSteps } from './readingCoverage'
@@ -124,6 +125,7 @@ export default function App() {
   const [preparingImport, setPreparingImport] = useState<string | null>(null)
   const [vault, setVault] = useState<string | null>(null)
   const currentVault = useRef<{ dir: string } | null>(null)
+  const [researchVault, setResearchVault] = useState<typeof currentVault.current>(null)
   const switchingVault = useRef(false)
   const [files, setFiles] = useState<MarkdownFile[]>([])
   const [active, setActive] = useState<MarkdownFile | null>(null)
@@ -559,6 +561,7 @@ export default function App() {
         const listing = await window.nodebook.openVault(dir)
         if (switching) {
           currentVault.current = { dir }
+          setResearchVault(null)
           replaceRuns([])
           discardingRuns.current = new Set()
           setDistillDoneNote(null)
@@ -713,6 +716,30 @@ export default function App() {
     }),
     [navigate, readAndOpen, graphOpen, distillRun]
   )
+
+  const saveResearch = async (id: string): Promise<boolean> => {
+    const owner = researchVault
+    if (!owner || currentVault.current !== owner || switchingVault.current) return false
+    const outcome = await navigate(async () => {
+      if (currentVault.current !== owner || switchingVault.current) return null
+      const path = await window.nodebook.researchSave(id)
+      try {
+        const overview = (await relist()).find((file) => file.path === path)
+        if (overview && await readAndOpen(overview) !== null) {
+          setReaderOrigin(null)
+          setGraphOpen(false)
+          setDistillRun(null)
+          setDistillDoneNote((notice) => notice?.staged ? null : notice)
+        } else {
+          setError('Research notes were saved, but the overview could not be opened.')
+        }
+      } catch (reason) {
+        setError(`Research notes were saved, but the overview could not be opened. ${String(reason)}`)
+      }
+      return true
+    })
+    return outcome === true
+  }
 
   const { ready: talkReady, searchSemantic } = talk
   useEffect(() => {
@@ -1201,7 +1228,7 @@ export default function App() {
           replaceRuns(currentRuns.current.map((run) => run.id === res.runId
             ? { ...run, notes: res.stats.notes, unfinished: false, reading: res.reading }
             : run))
-          if (navigationVersion.current === startView && !navigation.current &&
+          if (!researchVault && navigationVersion.current === startView && !navigation.current &&
               !noteHasChanges() && !configHasChanges()) {
             setGraphOpen(false)
             setAskOpen(false)
@@ -1253,7 +1280,7 @@ export default function App() {
         afterRun: () => refreshRuns(owner)
       })
     },
-    [activeDistill, configHasChanges, noteHasChanges, refreshRuns, replaceRuns, runCommand]
+    [activeDistill, configHasChanges, noteHasChanges, refreshRuns, replaceRuns, researchVault, runCommand]
   )
 
   const pauseDistilling = (): Promise<void> => pauseCommand(
@@ -1646,6 +1673,16 @@ export default function App() {
               <button className="vault-map-link" type="button" onClick={() => void runDistill('vault')}
                 disabled={navigating || distillBusy || !!preparingImport}>
                 Distill vault…
+              </button>
+              <button className="vault-map-link" type="button" disabled={navigating}
+                aria-disabled={!!researchVault}
+                onClick={() => {
+                  if (researchVault || !currentVault.current || switchingVault.current) return
+                  navigationVersion.current += 1
+                  setDistillDoneNote((notice) => notice?.staged ? null : notice)
+                  setResearchVault(currentVault.current)
+                }}>
+                Research a topic…
               </button>
             </div>
           )}
@@ -2158,6 +2195,10 @@ export default function App() {
         />
       )}
       <div className="app-notices">
+        {researchVault && (
+          <ResearchTopic vault={researchVault.dir} navigating={navigating}
+            onClose={() => setResearchVault(null)} onSave={saveResearch} />
+        )}
         {preparingImport && !distilling && (
           <CommandProgress label="Preparing document…" action={{
             label: 'Cancel',
@@ -2204,7 +2245,7 @@ export default function App() {
               onClick={() => setRunMerge({ ...mergeStatus, dismissed: true })}>✕</button>
           </div>
         )}
-        {distillDoneNote && (
+        {distillDoneNote && !researchVault && (
           <CommandNotice
             onDismiss={() => setDistillDoneNote(null)}
             action={canOpenNoticeBook ? {

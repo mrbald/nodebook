@@ -116,7 +116,7 @@ function linkInfo(state: EditorState, node: SyntaxNode): { label: string; url: s
   if (node.name === 'Link' || node.name === 'Image') {
     const urlNode = node.getChild('URL')
     if (!urlNode) return null // reference-style link, leave raw
-    const url = state.doc.sliceString(urlNode.from, urlNode.to)
+    const url = state.doc.sliceString(urlNode.from, urlNode.to).replace(/^<|>$/g, '')
     const marks: SyntaxNode[] = []
     for (let c = node.firstChild; c; c = c.nextSibling) {
       if (c.name === 'LinkMark') marks.push(c)

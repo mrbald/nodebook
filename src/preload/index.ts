@@ -1,3 +1,4 @@
+import type { ResearchPreview, ResearchProgress, ResearchRequest } from '../shared/research'
 import type { BookEmbedBatch, BookExportOptions, BookExportPreview, BookProvenance } from '../shared/bookExchange'
 import type { FigureSearchHit } from '../shared/figureSearch'
 import { contextBridge, ipcRenderer } from 'electron'
@@ -40,6 +41,16 @@ import type {
 const askRequestIds = new Set<string>()
 
 const api = {
+  researchRun: (id: string, request: ResearchRequest, vault: string): Promise<ResearchPreview> =>
+    ipcRenderer.invoke('research:run', id, request, vault),
+  researchSave: (id: string): Promise<string> => ipcRenderer.invoke('research:save', id),
+  researchCancel: (id: string): Promise<void> => ipcRenderer.invoke('research:cancel', id),
+  researchDiscard: (id: string): Promise<void> => ipcRenderer.invoke('research:discard', id),
+  onResearchProgress: (callback: (id: string, progress: ResearchProgress) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, id: string, progress: ResearchProgress): void => callback(id, progress)
+    ipcRenderer.on('research:progress', listener)
+    return () => { ipcRenderer.removeListener('research:progress', listener) }
+  },
   noteFigures: (path: string, runId?: string): Promise<FigureRef[]> =>
     ipcRenderer.invoke('distill:figures', path, runId),
   figureBytes: (path: string, id: string, runId?: string): Promise<{ bytes: Uint8Array; mime: string } | null> =>

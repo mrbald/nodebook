@@ -1,3 +1,6 @@
+import { ResearchCommands } from './research/commands'
+import { codexResearchDependencies } from './research/codex'
+import type { ResearchRequest } from '../shared/research'
 import { handleFigureRequest, searchFigureSources } from './figureProtocol'
 import { registerBookIpc } from './distill/bookIpc'
 import { FigureAnalyses } from './distill/figureAnalysis'
@@ -144,11 +147,14 @@ function createWindow(): void {
     if (deferClose(window, false)) event.preventDefault()
   })
   window.on('closed', () => {
+    closeResearch()
     mainWindow = null
     pendingClose = null
     closeApproved = null
     closeReady = false
   })
+  window.webContents.on('did-navigate', closeResearch)
+  window.webContents.on('render-process-gone', closeResearch)
   window.webContents.on('did-start-loading', () => {
     closeReady = false
     pendingClose = null
@@ -272,6 +278,7 @@ let clearBookPreview: (() => void) | undefined
 const askAbort = new Map<string, AbortController>()
 const vaultThemesAbort = new Map<string, AbortController>()
 let distillCommands: DistillCommands | null = null
+let researchCommands: ResearchCommands | null = null
 const telemetry = new Telemetry()
 const readingCopies = new ReadingCopies(app.getPath('userData'))
 const figureAnalyses = new FigureAnalyses(app.getPath('userData'))
@@ -303,11 +310,17 @@ function queueDistillWrite<T>(root: string, write: () => T | Promise<T>): Promis
   return result
 }
 
+function closeResearch(): void {
+  researchCommands?.close()
+  researchCommands = null
+}
+
 async function closeVault(): Promise<void> {
   const previousIndex = index
   const previousWatcher = watcher
   index = null
   vaultRoot = null
+  closeResearch()
   watcher = null
   for (const ctrl of askAbort.values()) ctrl.abort()
   askAbort.clear()
@@ -407,7 +420,7 @@ async function chunkUnchunkedFiles(target: VaultIndex): Promise<void> {
 }
 
 async function openVault(root: string): Promise<VaultListing> {
-  if (vaultRoot === root && distillCommands?.activeRunId) return scanVault(root)
+  if (vaultRoot === root && (distillCommands?.activeRunId || researchCommands?.hasWork)) return scanVault(root)
   await closeVault()
   vaultRoot = root
   index = new VaultIndex(join(root, '.nodebook', 'index.db'))
@@ -970,6 +983,25 @@ function registerIpc(): void {
   ipcMain.handle('talk:semanticEdges', (_e, paths: string[], k?: number) =>
     index?.talkSemanticEdges(paths, k, readSettings().talk.relatedMinScore) ?? []
   )
+
+  ipcMain.handle('research:run', (event, id: string, request: ResearchRequest, expectedRoot: string) => {
+    if (!vaultRoot || expectedRoot !== vaultRoot) throw new Error('Open the intended vault before researching.')
+    if (!researchCommands) {
+      const chat = readSettings().talk.chat
+      const command = chat.provider === 'codex-cli' ? chat.command : undefined
+      researchCommands = new ResearchCommands(vaultRoot, codexResearchDependencies(command))
+    }
+    const owner = researchCommands
+    return owner.run(id, request, progress => {
+      if (researchCommands === owner && !event.sender.isDestroyed()) event.sender.send('research:progress', id, progress)
+    })
+  })
+  ipcMain.handle('research:save', (_event, id: string) => {
+    if (!researchCommands) throw new Error('Open the research preview before saving.')
+    return researchCommands.save(id)
+  })
+  ipcMain.handle('research:cancel', (_event, id: string) => researchCommands?.cancel(id))
+  ipcMain.handle('research:discard', (_event, id: string) => researchCommands?.discard(id))
 
   // Distill keeps the picked path private and hands the renderer an opaque ID.
   ipcMain.handle('distill:pick', async (): Promise<DistillDocument | null> => {
