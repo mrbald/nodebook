@@ -124,6 +124,13 @@ describe('updateMapBlock', () => {
     expect(update('- a\n\n  ```map\n  ```\n  b', (now) => ({ ...now, layout: 'tree' }))).toBe('- a\n\n  ```map\n  layout: tree\n  ```\n  b')
   })
 
+  it('leaves a block alone when a line in it ends with only a carriage return', () => {
+    expect(update('```map\rlayout: tree\r```\r', (now) => ({ ...now, layout: 'radial' }))).toBeUndefined()
+    // Elsewhere in the note it does no harm.
+    expect(update('a\r\n```map\nlayout: tree\n```\rb', (now) => ({ ...now, layout: 'radial' })))
+      .toBe('a\r\n```map\nlayout: radial\n```\rb')
+  })
+
   it('empties a block that is a plain map again', () => {
     expect(update('```map\nlayout: tree\n```', () => PLAIN_MAP)).toBe('```map\n```')
   })

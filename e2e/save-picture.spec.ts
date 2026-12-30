@@ -237,3 +237,21 @@ test('a book saves its map and its themes', async () => {
   await checkAlone('book-themes.svg', 'A small book themes', bookThemes, [...bookThemes, '2 notes', '2 notes'])
   checkPng(await save('book-themes.png'), svg)
 })
+
+test('a picture is not named after a note that is hidden in it', async () => {
+  mkdirSync(join(vault, 'Private'))
+  writeFileSync(join(vault, 'Private', 'Secret plan.md'), '# Secret plan\n\n[[Alder]]\n')
+  const close = page.getByRole('button', { name: '✕ Close', exact: true })
+  if (await close.count()) await close.click()
+  await page.locator('.tree-file').filter({ hasText: /^Secret plan$/ }).click()
+  await page.locator('.graph-open-btn').click()
+  await expect(canvas()).not.toHaveAttribute('aria-busy', 'true')
+  expect((await save('shown.svg')).toString()).toContain('Secret plan map')
+
+  await page.getByTitle('Colour the dots by…').click()
+  await page.getByRole('menuitemradio', { name: 'Folder', exact: true }).click()
+  await page.locator('.graph-legend-item', { hasText: 'Private' }).click()
+  await expect(page.locator('.graph-node')).toHaveCount(1)
+  expect((await save('neutral.svg')).toString()).not.toContain('Secret')
+  expect((await asked())!.defaultPath).toBe('Note map.svg')
+})

@@ -1,6 +1,7 @@
 import { syntaxTree } from '@codemirror/language'
 import { StateEffect, StateField, type EditorState, type Extension, type Range, type Transaction } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
+import { standsAlone } from '@shared/markdown/codeBlocks'
 import { listBlockText, readNoteList, type NoteList } from '@shared/noteList'
 import type { NoteQuery } from '@shared/properties'
 import { askIndex, listHtml, listQuery, type ListAnswer } from '../noteList'
@@ -89,8 +90,7 @@ function findLists(state: EditorState, path: string): ListBlock[] {
         const inside = listBlockText(node.node, (from, to) => state.sliceDoc(from, to))
         const from = state.doc.lineAt(node.from).from
         const to = state.doc.lineAt(node.to).to
-        // One that starts beside a bullet shares its line, so it stays text.
-        if (inside && /^[ \t>]*$/.test(state.sliceDoc(from, node.from))) {
+        if (inside && standsAlone(state.sliceDoc(from, node.from))) {
           const list = readNoteList(inside.text)
           const query = listQuery(list, path)
           blocks.push({

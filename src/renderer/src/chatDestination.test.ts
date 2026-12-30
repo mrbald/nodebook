@@ -3,8 +3,8 @@ import { DEFAULTS } from '@shared/settings'
 import type { Settings } from '@shared/types'
 import { chatDestination } from './chatDestination'
 
-const where = (provider: Settings['talk']['chat']['provider'], baseUrl = ''): string =>
-  chatDestination({ ...DEFAULTS.talk.chat, provider, baseUrl })
+const where = (provider: Settings['talk']['chat']['provider'], baseUrl = '', command = ''): string =>
+  chatDestination({ ...DEFAULTS.talk.chat, provider, baseUrl, command })
 
 describe('chatDestination', () => {
   it('says that hosted providers get the text', () => {
@@ -30,5 +30,9 @@ describe('chatDestination', () => {
       expect(where('ollama', address)).toContain('does not work')
     }
     expect(where('cli')).toContain('if the command sends them on')
+    for (const provider of ['codex-cli', 'claude-cli'] as const) {
+      expect(where(provider, '', '/opt/mine')).toContain('go to the program “/opt/mine”')
+      expect(where(provider, '', '/opt/mine')).not.toContain('signed in')
+    }
   })
 })

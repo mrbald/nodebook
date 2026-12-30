@@ -1,6 +1,6 @@
 import { test, expect, launchElectron, closeElectron } from './electron'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 
@@ -48,6 +48,15 @@ test('an empty vault can start with example notes that do what they say', async 
   })
   await page.getByRole('button', { name: 'Move to Trash' }).click()
   await expect(page.locator('.empty')).toContainText('no notes yet')
+
+  // Windows has no such permission for a folder.
+  if (process.platform !== 'win32') {
+    chmodSync(vaultDir, 0o555)
+    await page.getByRole('button', { name: 'Add example notes' }).click()
+    await expect(page.getByRole('alert')).toContainText('example')
+    chmodSync(vaultDir, 0o755)
+    await page.getByRole('alert').getByRole('button', { name: 'Dismiss' }).click()
+  }
 
   // A folder of that name with the reader's own files stays theirs.
   mkdirSync(join(vaultDir, 'Examples'))

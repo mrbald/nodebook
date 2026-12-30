@@ -84,7 +84,7 @@ export function TalkPanel({
   if (phase === 'error')
     return (
       <div className="talk-status talk-status-error">
-        Couldn’t load the model.{' '}
+        {talk.problem ?? 'Couldn’t load the model.'}{' '}
         <button className="talk-link" onClick={() => void talk.enable()}>
           Retry
         </button>
@@ -101,6 +101,7 @@ export function TalkPanel({
       >
         Turn off
       </button>
+      {talk.problem && <div role="alert">{talk.problem}</div>}
     </div>
   )
 }

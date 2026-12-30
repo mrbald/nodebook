@@ -1,8 +1,16 @@
 import { randomUUID } from 'crypto'
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
+import { statSync } from 'fs'
+import { basename } from 'path'
 import type { PictureTarget } from '../shared/types'
 import { atomicWrite } from './distill/artifact'
 import { pictureBytes, pictureFormat, pictureName, type PictureFormat } from './picture'
+
+/** What is at `path` now, to tell a later file from the one the reader agreed to replace. */
+function version(path: string): string {
+  const file = statSync(path, { bigint: true, throwIfNoEntry: false })
+  return file ? [file.ino, file.size, file.mtimeNs].join(' ') : ''
+}
 
 /**
  * Saving a picture of a map takes two calls: `choose` asks the reader where, and
@@ -10,7 +18,7 @@ import { pictureBytes, pictureFormat, pictureName, type PictureFormat } from './
  * wanted, and never learns the path: it holds a one-time token for it.
  */
 export function registerPictureIpc(window: () => BrowserWindow | null): void {
-  let chosen: { token: string; path: string; format: PictureFormat } | null = null
+  let chosen: { token: string; path: string; format: PictureFormat; replaces: string } | null = null
 
   ipcMain.handle('picture:choose', async (_e, name: unknown): Promise<PictureTarget | null> => {
     chosen = null
@@ -25,7 +33,8 @@ export function registerPictureIpc(window: () => BrowserWindow | null): void {
     const parent = window()
     const result = parent ? await dialog.showSaveDialog(parent, opts) : await dialog.showSaveDialog(opts)
     if (result.canceled || !result.filePath) return null
-    chosen = { token: randomUUID(), path: result.filePath, format: pictureFormat(result.filePath) }
+    const path = result.filePath
+    chosen = { token: randomUUID(), path, format: pictureFormat(path), replaces: version(path) }
     return { token: chosen.token, format: chosen.format }
   })
 
@@ -33,6 +42,10 @@ export function registerPictureIpc(window: () => BrowserWindow | null): void {
     const target = chosen
     if (!target || target.token !== token) throw new Error('Choose where to save the picture again.')
     chosen = null
-    atomicWrite(target.path, pictureBytes(target.format, data))
+    const bytes = pictureBytes(target.format, data)
+    if (version(target.path) !== target.replaces) {
+      throw new Error(`“${basename(target.path)}” changed after you chose it, so nothing was saved. Try again.`)
+    }
+    atomicWrite(target.path, bytes)
   })
 }

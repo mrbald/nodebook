@@ -808,9 +808,9 @@ function registerIpc(): void {
   // The same two steps for a heading. Both throw a reason the reader can act on.
   ipcMain.handle(
     'fs:planHeadingRename',
-    async (_e, path: string, heading: HeadingRef, words: string): Promise<HeadingRenamePlan> => {
+    async (_e, path: string, text: string, heading: HeadingRef, words: string): Promise<HeadingRenamePlan> => {
       if (!vaultRoot || !withinVault(path)) throw new Error('The note is not in the open vault.')
-      const { note, edits, broken, wrong, twin } = await planHeading(vaultRoot, path, heading, words)
+      const { note, edits, broken, wrong, twin } = await planHeading(vaultRoot, path, text, heading, words)
       return { ...countLinks([note, ...edits]), broken, wrong, twin }
     }
   )
@@ -819,17 +819,18 @@ function registerIpc(): void {
   // that fails nothing has changed. After it, notes left alone are only named.
   ipcMain.handle(
     'fs:renameHeading',
-    async (_e, path: string, heading: HeadingRef, words: string, withLinks: boolean): Promise<HeadingRenameResult> => {
+    async (
+      _e, path: string, text: string, heading: HeadingRef, words: string, withLinks: boolean
+    ): Promise<HeadingRenameResult> => {
       const root = vaultRoot
       const owner = index
       if (!root || !owner) throw new Error('No vault is open.')
       return queueDistillWrite(root, async () => {
-        const plan = withLinks ? await planHeading(root, path, heading, words) : null
+        const plan = withLinks ? await planHeading(root, path, text, heading, words) : null
         if (index !== owner) throw new Error('The vault changed.')
         editNote(path, (current) => {
-          if (!plan) return renameHeading(path, current, heading, words).content
-          if (current !== plan.note.before) throw new Error('The note changed. Try again.')
-          return plan.note.after
+          if (current !== text) throw new Error('The note changed. Try again.')
+          return plan ? plan.note.after : renameHeading(path, current, heading, words).content
         })
         const skipped = plan ? await updateLinks(plan, root) : []
         notifyIndexChanged()
@@ -1076,10 +1077,11 @@ function registerIpc(): void {
         throw new Error('The embedding model changed.')
       if (!Number.isSafeInteger(dims) || dims <= 0) throw new Error('Invalid embedding dimension.')
       const previous = target.talkGenerationFor(model)
+      const path = ensureSettingsFile()
+      const text = setTalkEnabled(readFileSync(path, 'utf8'), true) // throws before anything changes
       target.enableTalk()
       target.setEmbedDims(dims, model)
-      const path = ensureSettingsFile()
-      atomicWrite(path, setTalkEnabled(readFileSync(path, 'utf8'), true))
+      atomicWrite(path, text)
       if (previous !== target.talkGenerationFor(model)) notifyVaultThemesChanged()
       await chunkUnchunkedFiles(target)
       return talkStatus()
@@ -1088,9 +1090,10 @@ function registerIpc(): void {
 
   // Turn off + drop the derived embeddings/chunks (rebuildable by re-enabling).
   ipcMain.handle('talk:disable', (): TalkStatus => {
-    index?.disableTalk()
     const path = ensureSettingsFile()
-    atomicWrite(path, setTalkEnabled(readFileSync(path, 'utf8'), false))
+    const text = setTalkEnabled(readFileSync(path, 'utf8'), false) // throws before the vectors go
+    index?.disableTalk()
+    atomicWrite(path, text)
     notifyVaultThemesChanged()
     return talkStatus()
   })

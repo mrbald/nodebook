@@ -150,6 +150,11 @@ describe('writing the answer', () => {
     expect(header('note: "one', 'revisit: two"')).toBeNull()
     expect(header("note: 'it''s one", "revisit: two'")).toBeNull()
     expect(header('tags: [one,', 'revisit: 2026-01-01, two]')).toBeNull()
+    // The names of these keys hold a colon, or the open quote is in a list.
+    expect(header('dc:title: "discuss', 'revisit: draft"')).toBeNull()
+    expect(header('"dc:title": "discuss', 'revisit: draft"')).toBeNull()
+    expect(header('notes:', '- "one', 'revisit: two"')).toBeNull()
+    expect(header('notes:', '- say: "one', 'revisit: two"')).toBeNull()
     // Closed on their own line, so the next line is a key.
     expect(header('a: "one" # x', "b: 'it''s'", 'c: [x, "y"] # z', 'd: {e: f}', 'g: [[Ada]]', 'revisit: never')).toContain('\nrevisit: 2027-02-28\n')
   })

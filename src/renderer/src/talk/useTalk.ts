@@ -7,6 +7,7 @@ import {
   EMBEDDER_DISPOSED,
   type Embedder
 } from './embedder'
+import { ipcMessage } from '../ipcMessage'
 
 export type TalkPhase = 'off' | 'loading-model' | 'indexing' | 'ready' | 'error'
 
@@ -28,6 +29,8 @@ export interface UseTalk {
   refreshCanAsk: () => Promise<void>
   /** Ask a grounded question; answer tokens arrive via `onToken`. */
   ask: (question: string, onToken: (t: string) => void, signal: AbortSignal) => Promise<AskResult>
+  /** Why search by meaning could not be turned on or off, for the reader. */
+  problem: string | null
   /** Call after a vault is (re)opened to resume indexing for the new vault. */
   onVaultOpened: () => void
   /** Call when `[talk.embed]` settings changed while the app runs, or `[talk]`
@@ -48,6 +51,7 @@ export function useTalk(): UseTalk {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [modelProgress, setModelProgress] = useState<number | null>(null)
   const [canAsk, setCanAsk] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   const embedderRef = useRef<{ embedder: Embedder; model: string } | null>(null)
   const sessionRef = useRef<{ embedder: Embedder; generation: string; vaultId: string } | null>(null)
   const drainingRef = useRef(false)
@@ -124,12 +128,16 @@ export function useTalk(): UseTalk {
 
   const enable = useCallback(async (): Promise<void> => {
     const epoch = embedEpochRef.current
+    setProblem(null)
     try {
       const { vaultId } = await window.nodebook.talkStatus()
       if (!vaultId || epoch !== embedEpochRef.current) return
       const { embedder, model } = await ensureEmbedder()
       if (epoch !== embedEpochRef.current) return
-      const st = await window.nodebook.talkEnable(vaultId, model, embedder.dims)
+      const st = await window.nodebook.talkEnable(vaultId, model, embedder.dims).catch((err) => {
+        setProblem(ipcMessage(err))
+        throw err
+      })
       if (epoch !== embedEpochRef.current || st.vaultId !== vaultId || !st.ready || !st.generation)
         return
       sessionRef.current = { embedder, generation: st.generation, vaultId }
@@ -143,11 +151,18 @@ export function useTalk(): UseTalk {
   }, [ensureEmbedder, drain])
 
   const disable = useCallback(async (): Promise<void> => {
+    let off: TalkStatus
+    try {
+      off = await window.nodebook.talkDisable()
+    } catch (err) {
+      return setProblem(ipcMessage(err)) // Still on, with nothing changed.
+    }
     embedEpochRef.current++
     disposeEmbedder()
     embedderRef.current = null
     sessionRef.current = null
-    setStatus(await window.nodebook.talkDisable())
+    setStatus(off)
+    setProblem(null)
     setProgress(null)
     setPhase('off')
   }, [])
@@ -251,6 +266,7 @@ export function useTalk(): UseTalk {
     canAsk,
     refreshCanAsk,
     ask,
+    problem,
     onVaultOpened,
     onEmbedConfigChanged
   }

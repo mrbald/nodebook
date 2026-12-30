@@ -55,6 +55,9 @@ describe('renameHeading', () => {
     expect(() => rename('# Map\n\n## Edges\n', 1, 'Links', '/v/A.map.md')).toThrow('relationships')
     expect(() => rename('# Map\n\n## Old\n', 1, 'edges', '/v/A.map.md')).toThrow('relationships')
     expect(rename('# Map\n\n## Old\n', 1, 'New', '/v/A.map.md').content).toBe('# Map\n\n## New\n')
+    // The first heading is the title of the map, whatever it says, unless an item stands above it.
+    expect(rename('# Edges\n\n- [[X]]\n', 0, 'New', '/v/A.map.md').content).toBe('# New\n\n- [[X]]\n')
+    expect(() => rename('- [[X]]\n\n# Edges\n', 0, 'New', '/v/A.map.md')).toThrow('relationships')
     expect(rename('# Map\n\n## Edges\n', 1, 'Links').content).toBe('# Map\n\n## Links\n')
   })
 
@@ -109,6 +112,36 @@ describe('headingPlanner', () => {
     const planner = headingPlanner({ path: target, renamed, paths: [target, '/v/Other.md'], aliases: [] })
     expect(planner.edit('/v/Other.md', '---\nup: "[[Say \\"hi\\"#Old]]"\n---\n').edit?.after)
       .toBe('---\nup: "[[Say \\"hi\\"#New]]"\n---\n')
+  })
+
+  it('never writes words into a bare YAML value that would end it', () => {
+    const header = (line: string, words: string) => links('# Old\n', 0, words, `---\n${line}\n---\n`)
+    for (const words of ['Decisions: 2026', 'Decisions #2', 'Decisions:']) {
+      expect(header('summary: See [[Plan#Old]]', words), words)
+        .toMatchObject({ after: '---\nsummary: See [[Plan#Old]]\n---\n', links: 0, broken: 1 })
+    }
+    expect(header('summary: See [[Plan#Old]]', 'Then:now').after).toContain('See [[Plan#Then:now]]')
+    expect(header('summary: "See [[Plan#Old]]"', 'Decisions: 2026').after).toContain('"See [[Plan#Decisions: 2026]]"')
+    expect(links('# Old\n', 0, 'Decisions: 2026', 'See [[Plan#Old]]').after).toBe('See [[Plan#Decisions: 2026]]')
+  })
+
+  it('leaves code in a table alone, also with Windows line endings', () => {
+    const table = '| a | b |\n| - | - |\n| ` | `[[Plan#Old]]` |\n| x | [[Plan#Old]] |\n'
+    for (const text of [table, table.replaceAll('\n', '\r\n')]) {
+      expect(links('# Old\n', 0, 'New', text)).toMatchObject({
+        after: text.replace('x | [[Plan#Old]]', 'x | [[Plan#New]]'), links: 1, broken: 0
+      })
+    }
+  })
+
+  it('stays quick with 8,000 headings and a link to each', () => {
+    const names = Array.from({ length: 8000 }, (_, i) => `Part ${i}`)
+    const start = performance.now()
+    const { after, links: changed } = links(
+      names.map((name) => `# ${name}\n`).join('\n'), 7999, 'Last', names.map((name) => `[[Plan#${name}]]\n`).join('\n'))
+    expect(changed).toBe(1)
+    expect(after).toContain('[[Plan#Last]]')
+    expect(performance.now() - start).toBeLessThan(1500)
   })
 
   it('leaves converted documents and distilled quotes alone', () => {

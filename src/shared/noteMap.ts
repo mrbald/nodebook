@@ -1,5 +1,5 @@
 import type { SyntaxNode } from '@lezer/common'
-import { headerLength } from './markdown/noteHeader'
+import { shownBlocks } from './markdown/codeBlocks'
 import { noteParser } from './markdown/noteParser'
 import { wikilinkTarget } from './markdown/wikilink'
 
@@ -282,33 +282,24 @@ export function mapBlock(
   return { from: info.to + first, text: text.slice(first, Math.max(first, text.lastIndexOf('\n') + 1)) }
 }
 
-/** What stands before a block's opening marks on their line. One that starts
- *  beside a bullet shares its line, so it stays text on screen and in print. */
-export const standsAlone = (before: string): boolean => /^[ \t>]*$/.test(before)
-
 export interface MapBlock {
-  /** Where the block starts and ends, with its marks. */
+  /** Where in the file the block starts and ends, with its marks. */
   from: number
   to: number
-  /** Its whole lines, and where they start. */
-  inside: { from: number; text: string }
+  /** Its whole lines: where they are in the file, and what they say with `\n` line ends. */
+  inside: { from: number; to: number; text: string }
 }
 
 /** Every `map` block that a note shows as a card. */
 export function findMapBlocks(content: string): MapBlock[] {
   if (!/(?:`{3}|~{3})[ \t]*map/.test(content)) return []
-  const blocks: MapBlock[] = []
-  const top = headerLength(content)
-  const body = content.slice(top)
-  noteParser.parse(body).iterate({
-    enter: (node) => {
-      if (node.name !== 'FencedCode') return
-      const inside = mapBlock(node.node, (from, to) => body.slice(from, to))
-      if (!inside || !standsAlone(body.slice(body.lastIndexOf('\n', node.from - 1) + 1, node.from))) return
-      blocks.push({ from: top + node.from, to: top + node.to, inside: { from: top + inside.from, text: inside.text } })
-    }
+  const { nodes, read, place } = shownBlocks(content)
+  return nodes.flatMap((node) => {
+    const inside = mapBlock(node, read)
+    if (!inside) return []
+    const { from, text } = inside
+    return [{ from: place(node.from), to: place(node.to), inside: { from: place(from), to: place(from + text.length), text } }]
   })
-  return blocks
 }
 
 /** Which block of a note a map was opened from. */
@@ -342,8 +333,10 @@ export function updateMapBlock(
     return text === source.text && nth === source.nth && count === source.count
   })
   if (at < 0) return null
-  const { from, inside } = blocks[at]
-  const real = content.slice(inside.from, inside.from + inside.text.length).split('\n')
+  const { from, to, inside } = blocks[at]
+  // The lines below are split and joined at `\n` alone.
+  if (/\r(?!\n)/.test(content.slice(from, to))) return null
+  const real = content.slice(inside.from, inside.to).split('\n')
   const read = inside.text.split('\n')
   // After the last line ending there is nothing, or the closing marks.
   real.pop()
@@ -359,7 +352,7 @@ export function updateMapBlock(
     return real[line.was].slice(0, indent) + line.line + (real[line.was].endsWith('\r') ? '\r' : '')
   })
   const after = content.slice(0, inside.from) + lines.map((line) => `${line}\n`).join('') +
-    content.slice(inside.from + inside.text.length)
+    content.slice(inside.to)
 
   const now = findMapBlocks(after)
   // The new lines must leave a note with the same blocks.

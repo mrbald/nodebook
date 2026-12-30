@@ -6,8 +6,10 @@ import MarkdownIt from 'markdown-it'
 // markdown-it 15 exports the instance as a TYPE named like the default export
 // (a callable), so the type is imported under its own name.
 import type { MarkdownIt as MarkdownItInstance, StateInline, Token } from 'markdown-it'
-import { isListInfo, readNoteList } from '@shared/noteList'
-import { findMapBlocks, readNoteMap } from '@shared/noteMap'
+import { shownBlocks } from '@shared/markdown/codeBlocks'
+import { noteParser } from '@shared/markdown/noteParser'
+import { listBlockText, readNoteList, type NoteList } from '@shared/noteList'
+import { mapBlock, readNoteMap } from '@shared/noteMap'
 import type { NoteQuery } from '@shared/properties'
 import type { Citation } from '@shared/types'
 import { listHtml, listQuery, type ListAnswer } from './noteList'
@@ -59,19 +61,31 @@ function wikilink(md: MarkdownItInstance): void {
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false })
 md.use(wikilink)
 
+/** The lines where the editor shows a box: a task with its text beside the mark. */
+function taskLines(text: string): Set<number> {
+  const found = new Set<number>()
+  let at = 0
+  let line = 0
+  noteParser.parse(text).iterate({
+    enter: ({ name, node, from }) => {
+      if (name !== 'Task') return
+      for (; at < from; at++) if (text[at] === '\n') line++
+      if (!text.slice(node.parent!.from, from).includes('\n')) found.add(line)
+    }
+  })
+  return found
+}
+
 // `- [ ] text` gets a box that shows its state and cannot be changed. This runs
 // before links are read, because `[x]` is a box even where the note defines a
-// link named x. The editor's parser has the same rule.
+// link named x.
 md.core.ruler.before('inline', 'task-boxes', (state) => {
   const { tokens } = state
-  let lines: string[] | undefined
+  let tasks: Set<number> | undefined
   for (let i = 2; i < tokens.length; i++) {
     if (tokens[i].type !== 'inline' || tokens[i - 1].type !== 'paragraph_open' || tokens[i - 2].type !== 'list_item_open') continue
     const mark = /^\[([ xX])\](?:[ \t]+|$)/.exec(tokens[i].content)
-    // The text can also start on the line below the bullet.
-    if (!mark || tokens[i - 1].map![0] !== tokens[i - 2].map![0]) continue
-    // Without words after it, a box still needs a space, which `content` has lost.
-    if (mark[0].length === 3 && !/[ \t]$/.test((lines ??= state.src.split('\n'))[tokens[i - 1].map![0]])) continue
+    if (!mark || !(tasks ??= taskLines(state.src)).has(tokens[i - 1].map![0])) continue
     tokens[i].content = tokens[i].content.slice(mark[0].length)
     tokens[i - 2].attrJoin('class', 'task-item')
     const box = new state.Token('task_box', 'input', 0)
@@ -133,25 +147,10 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
   return renderImage(tokens, index, options, env, self)
 }
 
-/** Whether this is a `list` block that the screen shows as a table too. One
- *  without closing marks runs to the end of the note, so it stays code, and so
- *  does one that starts beside a bullet. The opening line has no text of its own. */
-function isNoteList({ type, info, content, map }: Token, lines: string[]): boolean {
-  const inside = content ? content.replace(/\n$/, '').split('\n').length : 0
-  return type === 'fence' && isListInfo(info) && !!map && map[1] - map[0] > inside + 1 &&
-    /^[ \t>]*(?:```|~~~)/.test(lines[map[0]])
-}
-
 const renderFence = md.renderer.rules.fence!
-md.renderer.rules.fence = (tokens, index, options, env, self) => {
-  const map = (env?.maps as Map<number, string> | undefined)?.get(tokens[index].map?.[0] ?? -1)
-  if (map !== undefined) return map
-  const answers = env?.lists as Map<string, ListAnswer> | undefined
-  if (!env || !answers || !tokens[index].meta?.noteList) return renderFence(tokens, index, options, env, self)
-  const list = readNoteList(tokens[index].content)
-  const query = listQuery(list, (env.figureScope as FigureScope).path)
-  return listHtml(list, (query && answers.get(JSON.stringify(query))) ?? 'failed')
-}
+md.renderer.rules.fence = (tokens, index, options, env, self) =>
+  (env?.blocks as Map<number, string> | undefined)?.get(tokens[index].map?.[0] ?? -1) ??
+    renderFence(tokens, index, options, env, self)
 
 interface FigureScope {
   path: string
@@ -177,21 +176,27 @@ export async function renderForPrint(
 ): Promise<string> {
   const env = scopeEnv({ path, print: true })
   const text = content.replace(/\r\n?/g, '\n')
-  const body = text.slice(propertiesEnd(text.split('\n')))
-  const lines = body.split('\n')
-  const tokens = md.parse(body, env)
-  // By the line it starts on, so paper has a line exactly where the screen has a card.
-  env.maps = new Map(findMapBlocks(body).map(({ from, inside }) =>
-    [body.slice(0, from).split('\n').length - 1, mapLineHtml(readNoteMap(inside.text))]))
-  const queries = new Map<string, NoteQuery>()
-  for (const token of tokens) {
-    if (!isNoteList(token, lines)) continue
-    token.meta = { noteList: true }
-    const query = listQuery(readNoteList(token.content), path)
-    if (query) queries.set(JSON.stringify(query), query)
+  const start = propertiesEnd(text.split('\n'))
+  // By the line each starts on, so paper has a list or a map exactly where the screen has one.
+  const blocks = new Map<number, string>()
+  const lists = new Map<number, NoteList & { answer?: Promise<ListAnswer> }>()
+  const { nodes, read } = shownBlocks(text)
+  for (const node of nodes) {
+    const line = text.slice(start, node.from).split('\n').length - 1
+    const list = listBlockText(node, read)
+    const map = mapBlock(node, read)
+    if (list) lists.set(line, readNoteList(list.text))
+    if (map) blocks.set(line, mapLineHtml(readNoteMap(map.text)))
   }
-  env.lists = new Map(await Promise.all([...queries].map(async ([key, query]) => [key, await ask(query)] as const)))
-  return md.renderer.render(tokens, md.options, env)
+  const asked = new Map<string, Promise<ListAnswer>>()
+  for (const [line, list] of lists) {
+    const query = listQuery(list, path)
+    const key = JSON.stringify(query)
+    if (query && !asked.has(key)) asked.set(key, ask(query))
+    lists.set(line, { ...list, answer: asked.get(key) })
+  }
+  for (const [line, { answer, ...list }] of lists) blocks.set(line, listHtml(list, (await answer) ?? 'failed'))
+  return md.render(text.slice(start), { ...env, blocks })
 }
 
 /** How many lines the table at the start of a text covers, or 0 without one. */

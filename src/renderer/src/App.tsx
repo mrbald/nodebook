@@ -395,7 +395,7 @@ export default function App() {
   }
 
   const pickThemeMode = (mode: string): void => {
-    void window.nodebook.setThemeMode(mode as ThemeMode).then(applySettings)
+    window.nodebook.setThemeMode(mode as ThemeMode).then(applySettings, (err) => setError(ipcMessage(err)))
   }
 
   // Own telemetry measurement at the app level so it tracks the setting, not the
@@ -700,7 +700,11 @@ export default function App() {
         return true
       } catch (err) {
         switchingVault.current = false
-        if (switching) void refreshRuns()
+        if (switching) {
+          // The vault before it is open again, perhaps with a new index.
+          void refreshRuns()
+          talk.onVaultOpened()
+        }
         setError(`Couldn't open vault: ${String(err)}`)
         return null
       }
@@ -1334,14 +1338,20 @@ export default function App() {
     else void window.nodebook.defaultSettings().then(setDefaultsDoc)
   }, [defaultsDoc])
 
-  // The form and the TOML editor each start from the current, maybe unsaved, text.
   const switchSettingsView = (): void => {
     if (settingsView === 'form') return setSettingsView('file')
     const error = settingsSyntaxError(configSaver.getContent() ?? '')
     setSettingsError(error && `Fix this TOML error to go back to the form. (${error})`)
-    if (error) return
-    setDefaultsDoc(null)
-    setSettingsView('form')
+    if (error || !settingsPath) return
+    // Leaving the editor saves or asks, as leaving a note does. Otherwise the next
+    // choice in the form would save an edit that the form does not show.
+    void navigate(async () => {
+      const text = await window.nodebook.readFile(settingsPath)
+      setDefaultsDoc(null)
+      setSettingsView('form')
+      showSettingsText(text)
+      return true
+    })
   }
 
   // Render the note's *current* (possibly unsaved) text into the off-screen
@@ -1421,12 +1431,13 @@ export default function App() {
   const addExamples = (): Promise<unknown> => navigate(async () => {
     // Always a new folder: the first note says that all of it can be deleted.
     let folder = EXAMPLE_FOLDER
-    let dir = vault && await window.nodebook.createDir(vault, folder)
-    for (let n = 2; vault && !dir && n < 10; n++) dir = await window.nodebook.createDir(vault, folder = `${EXAMPLE_FOLDER} ${n}`)
-    let problem = dir ? '' : 'the folder could not be made.'
+    let problem = ''
     try {
-      for (const [name, text] of dir ? Object.entries(EXAMPLE_NOTES) : []) {
-        const path = await window.nodebook.createFile(dir!, name, text.replace(`\`${EXAMPLE_FOLDER}\``, `\`${folder}\``))
+      let dir = vault && await window.nodebook.createDir(vault, folder)
+      for (let n = 2; vault && !dir && n < 10; n++) dir = await window.nodebook.createDir(vault, folder = `${EXAMPLE_FOLDER} ${n}`)
+      if (!dir) throw new Error('the folder could not be made.')
+      for (const [name, text] of Object.entries(EXAMPLE_NOTES)) {
+        const path = await window.nodebook.createFile(dir, name, text.replace(`\`${EXAMPLE_FOLDER}\``, `\`${folder}\``))
         if (!path) throw new Error(`“${folder}/${name}” could not be made.`)
       }
     } catch (err) {
@@ -1664,9 +1675,11 @@ export default function App() {
 
   const renameHeading = (index: number): void => {
     const heading = outline?.headings[index]
-    if (!active || !heading || outline.path !== active.path) return
+    const text = getNoteContent()
+    if (!active || !heading || outline.path !== active.path || text === null) return
     const file = active
-    const fixed = fixedHeading(heading.source, { document: sourceDocument !== null, map: isMap })
+    const title = outline.headings.findIndex(({ level }) => level === 1) === index
+    const fixed = fixedHeading(heading.source, { document: sourceDocument !== null, map: isMap, title })
     if (fixed) return setError(`Couldn't rename “${heading.text}”: ${fixed}`)
     // A heading underlined with `---` can run over several lines.
     const written = heading.source.replace(/\s*\n\s*/g, ' ')
@@ -1680,13 +1693,13 @@ export default function App() {
         if (words === written) return
         void navigateRef.current(() => renameWithLinks<HeadingRenamePlan, HeadingRenameResult>({
           label: heading.text,
-          plan: () => window.nodebook.planHeadingRename(file.path, ref, words),
+          plan: () => window.nodebook.planHeadingRename(file.path, text, ref, words),
           warning: (found) => [
             'twin' in found && found.twin && 'Another heading here has the same words, and a link opens the first of them.',
             found.broken > 0 && `${count(found.broken, 'link')} can't point to the new words and will stop working.`,
             found.wrong > 0 && `${count(found.wrong, 'link')} will open another heading.`
           ].filter(Boolean).join(' '),
-          rename: (withLinks) => window.nodebook.renameHeading(file.path, ref, words, withLinks),
+          rename: (withLinks) => window.nodebook.renameHeading(file.path, text, ref, words, withLinks),
           follow: async () => {
             await refreshNote(file)
             setPendingReveal({ path: file.path, heading: index })

@@ -1,5 +1,5 @@
-import { useId, useState, type ReactNode } from 'react'
-import { parseSettings, setSetting } from '@shared/settings'
+import { useId, useRef, useState, type ReactNode } from 'react'
+import { hasApiKey, parseSettings, setSetting } from '@shared/settings'
 import type { Settings } from '@shared/types'
 import { chatDestination } from './chatDestination'
 import { getTheme, THEME_NAMES } from './editor/themes'
@@ -11,7 +11,7 @@ const PAUSES = [0, 1000, 2000, 5000, 10000, 30000]
 
 type Provider = Settings['talk']['chat']['provider']
 const PROVIDERS: { label: string; options: [Provider, string][] }[] = [
-  { label: 'On this computer', options: [['ollama', 'Ollama']] },
+  { label: 'On this computer, unless you change the address', options: [['ollama', 'Ollama']] },
   {
     label: 'Sends text off this computer',
     options: [['anthropic', 'Anthropic API'], ['codex-cli', 'Codex'], ['claude-cli', 'Claude Code']]
@@ -72,8 +72,9 @@ function Field({ value, onInput, onDone, ...input }: {
       }}
       onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) onDone() }}
       onBlur={() => {
+        // Only passing through saves nothing.
+        if (typed !== null) onDone()
         setTyped(null)
-        onDone()
       }}
     />
   )
@@ -81,7 +82,7 @@ function Field({ value, onInput, onDone, ...input }: {
 
 /**
  * The common settings as a form. The text of the settings file is the only
- * state: `parseSettings` says what it means and `setSetting` changes one value.
+ * state: `parseSettings` says what it means and `setSetting` changes a value in it.
  */
 export function SettingsForm({ initialDoc, onChange, onSave }: {
   initialDoc: string
@@ -94,16 +95,37 @@ export function SettingsForm({ initialDoc, onChange, onSave }: {
   const { editor, theme, journal, talk } = parseSettings(text)
   const { chat } = talk
 
-  const change = (table: string, key: string, value: string | number | boolean): void => {
-    const next = setSetting(text, table, key, value)
-    setRefused(next === null ? `${table}.${key}` : null)
+  const take = (name: string, next: string | null): void => {
+    setRefused(next === null ? name : null)
     if (next === null || next === text) return
     setText(next)
     onChange(next)
   }
+  const change = (table: string, key: string, value: string | number | boolean): void =>
+    take(`${table}.${key}`, setSetting(text, table, key, value))
   /** For a control that has a whole value at once. */
   const choose = (table: string, key: string, value: string | number | boolean): void => {
     change(table, key, value)
+    onSave()
+  }
+
+  /** What each provider had while this form is open. A model, an address or a
+   *  command of one means nothing to another, and could get the reader's text. */
+  const had = useRef(new Map<Provider, Pick<typeof chat, 'model' | 'baseUrl' | 'command'>>())
+  const last = useRef(chat.provider)
+  const chooseProvider = (provider: Provider): void => {
+    if (chat.provider !== 'none') last.current = chat.provider
+    const { model, baseUrl, command } = chat
+    had.current.set(last.current, { model, baseUrl, command })
+    let next = setSetting(text, 'talk.chat', 'provider', provider)
+    // Turning answers off, or the first choice in this form, leaves the rest of the file as it is.
+    if (provider !== 'none' && last.current !== 'none' && provider !== last.current) {
+      const own = had.current.get(provider) ?? { model: '', baseUrl: '', command: '' }
+      for (const key of ['model', 'baseUrl', 'command'] as const) {
+        if (next !== null && chat[key] !== own[key]) next = setSetting(next, 'talk.chat', key, own[key])
+      }
+    }
+    take('talk.chat.provider', next)
     onSave()
   }
 
@@ -194,7 +216,7 @@ export function SettingsForm({ initialDoc, onChange, onSave }: {
           'Runs on this computer, and your notes stay on it. The first time, Nodebook downloads a model of about 285 MB.')}
         <Row label="Who answers questions" hint={chatDestination(chat)} refused={refused === 'talk.chat.provider'}>
           {(ids) => (
-            <select {...ids} value={chat.provider} onChange={(e) => choose('talk.chat', 'provider', e.target.value)}>
+            <select {...ids} value={chat.provider} onChange={(e) => chooseProvider(e.target.value as Provider)}>
               <option value="none">Nobody</option>
               {PROVIDERS.map(({ label, options }) => (
                 <optgroup key={label} label={label}>
@@ -212,7 +234,7 @@ export function SettingsForm({ initialDoc, onChange, onSave }: {
           field('talk.chat', 'model', 'Model', chat.model,
             chat.provider === 'ollama' || chat.provider === 'openai-compat'
               ? 'Needed. Use the name your server gives it, such as llama3.2.'
-              : 'Leave this empty for the usual model. A name from another provider will not work here.')}
+              : 'Leave this empty for the usual model.')}
         {chat.provider === 'cli' && field('talk.chat', 'command', 'Command', chat.command,
           'Needed. The program that reads the question and prints the answer. Its arguments are in the file.')}
         {(chat.provider === 'codex-cli' || chat.provider === 'claude-cli') &&
@@ -224,6 +246,9 @@ export function SettingsForm({ initialDoc, onChange, onSave }: {
             {chat.provider === 'anthropic' ? 'Put' : 'put'} it in the environment variable <code>{apiKey}</code>, then
             start Nodebook again.
           </p>
+        )}
+        {(chat.provider === 'anthropic' || chat.provider === 'openai-compat' || chat.provider === 'ollama') && hasApiKey(text) && (
+          <p className="setting-note">The settings file has an API key. Nodebook can send it to this provider.</p>
         )}
       </section>
 

@@ -1,11 +1,11 @@
 import {
-  closeSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, promises as fs, readdirSync, renameSync, rmSync, writeFileSync
+  closeSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, promises as fs, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 } from 'fs'
 import { basename, dirname, join, resolve } from 'path'
 import { setImmediate as yieldToLoop } from 'timers/promises'
 import { headerAliases } from './harvest'
 import { occupied, reallyWithinRoot, validName } from './paths'
-import { hasTwin, headingPlanner, renameHeading } from './renameHeading'
+import { hasTwin, renameHeading, settledPlanner } from './renameHeading'
 import { renamePlanner, type LinkEdit } from './renameLinks'
 import type { HeadingRef } from '../shared/markdown/headings'
 import type { NoteAlias } from '../shared/markdown/resolveTarget'
@@ -31,7 +31,7 @@ function unlessTaken(make: () => void): boolean {
 
 /** Write a new file, unless something already has the name. A write that fails
  *  part-way, as on a full disk, leaves nothing behind. If another program put
- *  its own file there meanwhile, that one stays. */
+ *  its own file or text there meanwhile, that stays. */
 export function writeNew(path: string, content: string): boolean {
   return unlessTaken(() => {
     const fd = openSync(path, 'wx')
@@ -46,7 +46,7 @@ export function writeNew(path: string, content: string): boolean {
         closeSync(fd)
       } finally {
         const there = written ? undefined : lstatSync(path, { bigint: true, throwIfNoEntry: false })
-        if (there?.ino === ino && there.dev === dev) rmSync(path)
+        if (there?.ino === ino && there.dev === dev && Buffer.from(content).indexOf(readFileSync(path)) === 0) rmSync(path)
       }
     }
   })
@@ -114,11 +114,12 @@ export interface VaultText {
 /** The text of every markdown file on disk now. What a link opens depends on
  *  every name in the vault, so if one appeared or went meanwhile, read again. */
 export async function readVault(root: string): Promise<VaultText> {
-  for (let again = 2; ; again--) {
+  for (let tries = 0; tries < 3; tries++) {
     const vault = await readFiles(await markdownUnder(root))
     const names = new Set(await markdownUnder(root))
-    if (!again || (names.size === vault.paths.length && vault.paths.every((path) => names.has(path)))) return vault
+    if (names.size === vault.paths.length && vault.paths.every((path) => names.has(path))) return vault
   }
+  throw new Error('Files in the vault keep coming or going. Wait until that stops, then try again.')
 }
 
 async function readFiles(paths: string[]): Promise<VaultText> {
@@ -170,18 +171,23 @@ export interface HeadingPlan extends LinkPlan {
   twin: boolean
 }
 
-export async function planHeading(root: string, path: string, heading: HeadingRef, words: string): Promise<HeadingPlan> {
+/** `text` is the note as the reader saw it. In another version the same words at
+ *  the same place can be another heading. */
+export async function planHeading(
+  root: string, path: string, text: string, heading: HeadingRef, words: string
+): Promise<HeadingPlan> {
   const vault = await readVault(root)
   const before = vault.contents.get(path)
   if (before === undefined) throw new Error('The note could not be read.')
+  if (before !== text) throw new Error('The note changed. Try again.')
   const renamed = renameHeading(path, before, heading, words)
   const note: LinkEdit = { path, before, after: renamed.content, links: 0 }
   const plan: HeadingPlan = { note, edits: [], broken: 0, wrong: 0, twin: hasTwin(renamed), unread: vault.unread }
-  const planner = headingPlanner({ path, renamed, paths: vault.paths, aliases: vaultAliases(vault) })
+  const { planner, own } = settledPlanner({ path, renamed, paths: vault.paths, aliases: vaultAliases(vault) })
   let seen = 0
   for (const [file, content] of vault.contents) {
     if (++seen % 100 === 0) await yieldToLoop()
-    const { edit, broken, wrong } = planner.edit(file, file === path ? renamed.content : content)
+    const { edit, broken, wrong } = file === path ? own : planner.edit(file, content)
     if (edit && file === path) plan.note = { ...edit, before }
     else if (edit) plan.edits.push(edit)
     plan.broken += broken

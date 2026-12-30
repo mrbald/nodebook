@@ -3,12 +3,14 @@ import type { Settings } from '@shared/types'
 const SENT = 'Your questions, the passages that match them and the text you distill'
 
 /** Where text goes with this provider, in plain words for the settings form. */
-export function chatDestination({ provider, baseUrl }: Settings['talk']['chat']): string {
+export function chatDestination({ provider, baseUrl, command }: Settings['talk']['chat']): string {
   if (provider === 'none') return 'Ask and text distillation need one of these. Search works without.'
   if (provider === 'anthropic') return `${SENT} leave this computer and go to Anthropic.`
-  if (provider === 'codex-cli') return `${SENT} leave this computer. Codex sends them to the account it is signed in to.`
-  if (provider === 'claude-cli') {
-    return `${SENT} leave this computer. Claude Code sends them to the account it is signed in to.`
+  if (provider === 'codex-cli' || provider === 'claude-cli') {
+    const name = provider === 'codex-cli' ? 'Codex' : 'Claude Code'
+    return command
+      ? `${SENT} go to the program “${command}”, which Nodebook runs as ${name}. They leave this computer if it sends them on.`
+      : `${SENT} leave this computer. ${name} sends them to the account it is signed in to.`
   }
   if (provider === 'cli') return `${SENT} go to your command. They leave this computer if the command sends them on.`
   if (!baseUrl) {

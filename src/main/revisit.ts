@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { headerLength } from '../shared/markdown/noteHeader'
+import { headerLength, headerValue } from '../shared/markdown/noteHeader'
 import { headerProperties } from './harvest/yamlHeader'
 
 /**
@@ -76,8 +76,9 @@ function setValue(line: string, key: string, value: string): string | null {
 
 /** A value that goes on below its line. What follows can look like a key and be text. */
 const goesOn = (line: string): boolean => {
-  const value = /^[^#:]+:[ \t]+(["'[{].*?)[ \t]*\r?\n$/.exec(line)?.[1]
-  if (!value) return false
+  const text = line.trim().replace(/^(?:-[ \t]+)+/, '')
+  const value = (headerValue(text) ?? text).trim()
+  if (!/^["'[{]/.test(value)) return false
   return /^["']/.test(value) ? !new RegExp(`^(?:${QUOTED})[ \\t]*(?:#.*)?$`).test(value) : !/[\]}](?:[ \t]+#.*)?$/.test(value)
 }
 
