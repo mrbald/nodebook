@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chooseNotes, nextAnswer, readAnswer, writeAnswer, type OlderNote } from './revisit'
+import { chooseNotes, hasText, nextAnswer, readAnswer, writeAnswer, type OlderNote } from './revisit'
 
 const TODAY = '2026-12-30'
 const note = (path: string, over: Partial<OlderNote> = {}): OlderNote =>
@@ -25,6 +25,14 @@ describe('choosing notes', () => {
     expect(chosen([...notes].reverse())).toEqual(['a', 'b', 'c', 'd', 'e'])
     notes[1].answer = answer('2027-01-29', TODAY)
     expect(chosen(notes)).toEqual(['a', 'c', 'd', 'e', 'f'])
+  })
+
+  it('passes over a page with nothing to read, unless the reader asked for it back', () => {
+    const notes = ['a', 'b', 'c'].map((name) => note(name))
+    notes[1].answer = answer('2026-12-01')
+    expect(chooseNotes(notes, TODAY, (path) => path === '/v/c.md').map(({ path }) => path)).toEqual(['/v/b.md', '/v/c.md'])
+    for (const blank of ['', '# 2026-10-01\n\n', '---\ntags: a\n---\n# Ada\n## Life\n']) expect(hasText(blank)).toBe(false)
+    for (const text of ['Words', '# Ada\n\n#tag', '---\ntags: a\n---\n[[Ada]]']) expect(hasText(text)).toBe(true)
   })
 
   it('leaves out notes answered for later or never, and brings the first back on its day', () => {
@@ -125,6 +133,23 @@ describe('writing the answer', () => {
   it('leaves names that only look like these alone', () => {
     const before = '---\nrevisit-plan: x\nold:\n  revisit: 2020-01-01\n---\n'
     expect(writeAnswer(before, given)).toBe('---\nrevisit-plan: x\nold:\n  revisit: 2020-01-01\nrevisited: 2026-12-30\nrevisit: 2027-02-28\n---\n')
+  })
+
+  it('keeps an indented comment at the top of a header', () => {
+    const before = '---\n  # personal\naliases: [Al]\nrevisit: never\n---\n'
+    expect(readAnswer(before).revisit).toBe('never')
+    expect(writeAnswer(before, given)).toBe('---\n  # personal\naliases: [Al]\nrevisit: 2027-02-28\nrevisited: 2026-12-30\n---\n')
+  })
+
+  it('refuses to change a value that other lines may need or may be part of', () => {
+    const header = (...lines: string[]): string | null => writeAnswer(['---', ...lines, '---', ''].join('\n'), given)
+    expect(header('revisit: &due 2026-06-10', 'deadline: *due')).toBeNull()
+    expect(header('revisit: |', '  text')).toBeNull()
+    expect(header('note: "one', 'revisit: two"')).toBeNull()
+    expect(header("note: 'it''s one", "revisit: two'")).toBeNull()
+    expect(header('tags: [one,', 'revisit: 2026-01-01, two]')).toBeNull()
+    // Closed on their own line, so the next line is a key.
+    expect(header('a: "one" # x', "b: 'it''s'", 'c: [x, "y"] # z', 'd: {e: f}', 'g: [[Ada]]', 'revisit: never')).toContain('\nrevisit: 2027-02-28\n')
   })
 
   it('refuses a header it cannot read', () => {

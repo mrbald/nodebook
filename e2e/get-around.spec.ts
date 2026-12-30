@@ -489,15 +489,20 @@ test('Back finds the row of an outline map after a branch above it was closed', 
 })
 
 test('the list of notes is one stop for Tab, and the arrow keys move in it', async () => {
-  await launch({ 'A.md': '# A\n', 'Z.md': '# Z\n', 'dir/In.md': '# In\n' })
-  const folder = page.locator('.tree-folder')
+  await launch({ 'A.md': '# A\n', 'Z.md': '# Z\n', 'dir/In.md': '# In\n', 'dir/sub/Deep.md': '# Deep\n' })
+  const folder = page.locator('.tree-folder').first()
+  const sub = page.locator('.tree-folder').nth(1)
   await open('Z')
   await page.locator('.file-tree').focus()
   await expect(note('Z')).toBeFocused() // the open note
   await page.keyboard.press('Home')
   await expect(folder).toBeFocused()
   await page.keyboard.press('ArrowRight')
-  await expect(note('In')).toBeFocused()
+  await expect(sub).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(note('Deep')).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft') // closes the inner folder
   await page.keyboard.press('ArrowLeft')
   await expect(folder).toBeFocused()
   await page.keyboard.press('ArrowLeft')

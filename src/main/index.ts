@@ -44,7 +44,7 @@ import { MD_EXT, scanVault } from './vaultListing'
 import { linkText } from './renameLinks'
 import { NOT_MERGED, readOutlineFile, saveOutline } from './outlineFile'
 import { suggestOutline } from './outlineSuggest'
-import { nextAnswer, readAnswer, writeAnswer } from './revisit'
+import { nextAnswer, readAnswer, textStamp, writeAnswer } from './revisit'
 import { isResearchPage } from './research/publish'
 import {
   createFolder, createNote, markdownUnder, moveUnlessTaken, notesAt, planLinks, taken, type LinkPlan
@@ -337,7 +337,9 @@ function editNote(path: string, edit: (current: string, root: string, owner: Vau
   if (!Buffer.from(current).equals(before)) throw new Error('This note is not saved as UTF-8 text.')
   const content = edit(current, vaultRoot, index)
   if (!atomicWrite(file, content, unchanged)) throw new Error('This note just changed on disk. Try again.')
-  index.indexFile(file, content, Math.floor(statSync(file).mtimeMs))
+  // The note is saved, so a problem with the index must not say otherwise.
+  const owner = index
+  void tryIndex(() => owner.indexFile(file, content, Math.floor(statSync(file).mtimeMs)))
   notifyTalkDirty()
   notifyIndexChanged()
 }
@@ -864,10 +866,11 @@ function registerIpc(): void {
   ipcMain.handle('index:revisitNotes', (_e, today: string) => index?.revisitNotes(today, isResearchPage) ?? [])
 
   // Keep an answer in the note's own header: bring it back later, or never.
-  ipcMain.handle('index:answerRevisit', (_e, path: string, today: string, keep: boolean) => {
+  ipcMain.handle('index:answerRevisit', (_e, path: string, stamp: string, today: string, keep: boolean) => {
     editNote(path, (current) => {
+      if (textStamp(current) !== stamp) throw new Error('It changed since this list was made. Read it again first.')
       const content = writeAnswer(current, nextAnswer(readAnswer(current), today, keep))
-      if (content === null) throw new Error('Nodebook cannot read the block of properties at the top of this note.')
+      if (content === null) throw new Error('Nodebook cannot safely change the block of properties at its top.')
       return content
     })
   })

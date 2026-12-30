@@ -18,6 +18,11 @@ describe('the page for today', () => {
     expect(journalPage(listing, 'Journal', '2026-12-31')).toEqual({ file: undefined, dir: 'journal' })
   })
 
+  it('keeps to the exact folder where a disk has both spellings', () => {
+    const listing = { files: [file(`journal/${DAY}.md`)], dirs: ['journal', 'Journal'] }
+    expect(journalPage(listing, 'Journal', DAY)).toEqual({ file: undefined, dir: 'Journal' })
+  })
+
   it('takes a folder in a folder, and refuses one that notes cannot be in', () => {
     const empty = { files: [], dirs: [] }
     expect(journalPage(empty, '/Notes/Daily/', DAY)?.dir).toBe('Notes/Daily')

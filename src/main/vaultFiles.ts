@@ -1,5 +1,5 @@
 import { lstatSync, mkdirSync, promises as fs, readdirSync, renameSync, writeFileSync } from 'fs'
-import { basename, dirname, join } from 'path'
+import { basename, dirname, join, resolve } from 'path'
 import { setImmediate as yieldToLoop } from 'timers/promises'
 import type { NoteAlias } from '../shared/markdown/resolveTarget'
 import { headerAliases } from './harvest'
@@ -54,7 +54,8 @@ export function createFolder(root: string, dir: string, name: string): string | 
 export function taken(from: string, to: string): boolean {
   if (!occupied(to)) return false
   const [name, before] = [basename(to), basename(from)]
-  if (dirname(from) !== dirname(to) || name === before || name.toLowerCase() !== before.toLowerCase()) return true
+  // On Windows, a path from the window can use either kind of slash.
+  if (dirname(resolve(from)) !== dirname(resolve(to)) || name === before || name.toLowerCase() !== before.toLowerCase()) return true
   // Where both spellings can exist, the folder lists the other file by its exact name.
   if (readdirSync(dirname(to)).includes(name)) return true
   const [a, b] = [lstatSync(from), lstatSync(to)]
