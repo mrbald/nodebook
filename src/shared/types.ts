@@ -38,6 +38,8 @@ export interface Backlink {
 export interface Outbound {
   relation: string
   object: string
+  /** The value is text without `[[ ]]`, so it leads nowhere. */
+  plain?: true
 }
 
 /** A note the user confirmed is the same thing as another (`same_as::`), as the

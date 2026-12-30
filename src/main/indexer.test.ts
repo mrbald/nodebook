@@ -56,6 +56,18 @@ describe('aliases in the index', () => {
     expect(index.graph(BABBAGE).edges).toEqual([{ source: BABBAGE, target: ADA, relation: 'links_to' }])
   })
 
+  it('treats a value without brackets as text, even when a note has that name', () => {
+    index = new VaultIndex(dbPath)
+    index.indexFile(LOG, '---\ntags: [Countess]\nfriend: "[[Countess]]"\n---\nmood:: Countess\n')
+    index.indexFile(BABBAGE, '---\ntags: [Countess]\nsame_as: Countess\n---\n')
+    index.indexFile(ADA, '---\naliases: [Countess]\n---\n')
+    expect(index.backlinksToFile(ADA).every(({ source_file }) => source_file === LOG)).toBe(true)
+    expect(index.sameAs(BABBAGE)).toEqual([])
+    expect(index.outbound(BABBAGE)).toEqual([
+      { relation: 'same_as', object: 'Countess', plain: true }, { relation: 'tags', object: 'Countess', plain: true }
+    ])
+  })
+
   it('forgets an alias when the header drops it or the note goes', () => {
     index = new VaultIndex(dbPath)
     index.indexFile(LOG, '[[Countess]]')
@@ -102,12 +114,15 @@ describe('opening an index an older build wrote', () => {
     index = new VaultIndex(dbPath)
 
     expect(index.outbound(ADA)).toEqual([
-      { relation: 'born', object: '1815' },
+      { relation: 'born', object: '1815', plain: true },
       { relation: 'friend', object: 'Charles Babbage' },
       { relation: 'links_to', object: 'Charles Babbage' }
     ])
     expect(index.backlinksToFile(ADA)).toEqual([{ source_file: LOG, relation: 'links_to' }])
-    expect(index.outbound('/v/Claim.md')).toEqual([{ relation: 'links_to', object: 'Book' }])
+    // `mine: yes` sits in a generated note's header, which is bookkeeping.
+    expect(index.outbound('/v/Claim.md')).toEqual([
+      { relation: 'links_to', object: 'Book' }, { relation: 'source', object: 'Book' }
+    ])
     expect(index.graphRows().files.map(({ path, kind }) => [path, kind])).toEqual(NOTES.map(([path, kind]) => [path, kind]))
     // Unchanged mtimes, so the vault-open scan still skips every file.
     expect([...index.knownFiles().values()]).toEqual([1000, 1001, 1002])

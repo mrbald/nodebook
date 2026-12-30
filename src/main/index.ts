@@ -31,7 +31,7 @@ import { VaultIndex } from './indexer'
 import { overlayGraph, noteName } from './graph'
 import { noteGist } from '../shared/markdown/noteGist'
 import { MD_EXT, scanVault } from './vaultListing'
-import { plainNames, renamePlanner, type LinkEdit } from './renameLinks'
+import { linkText, plainNames, renamePlanner, type LinkEdit } from './renameLinks'
 import { noteVector, sameAsCandidatesYielding, type NoteVec } from './distill/sameAs'
 import { chunkMarkdown, embedText } from './rag/chunk'
 import { DistillCommands } from './distill/commands'
@@ -880,7 +880,8 @@ function registerIpc(): void {
 
   // Relation-typing bridge: name an untyped link by appending a `key:: value`
   // field to the *source note* (the source of truth), then re-index. Editing the
-  // map edits the notes — never a separate map file.
+  // map edits the notes — never a separate map file. `target` is the linked
+  // note's path, or the link text when that note does not exist.
   ipcMain.handle(
     'index:typeRelation',
     async (_e, sourcePath: string, relation: string, target: string) => {
@@ -893,9 +894,12 @@ function registerIpc(): void {
       }
       const rel = relation.trim()
       if (!/^[A-Za-z][\w -]*$/.test(rel)) throw new Error('Invalid relation name')
+      const link = withinVault(target) && existsSync(target)
+        ? linkText(target, sourcePath, vaultRoot, index.linkResolver()) : target
+      if (!link) throw new Error('No link can name that note.')
       const current = readFileSync(file, 'utf8')
       const sep = current.length === 0 || current.endsWith('\n') ? '' : '\n'
-      const content = `${current}${sep}${rel}:: [[${target}]]\n`
+      const content = `${current}${sep}${rel}:: [[${link}]]\n`
       atomicWrite(file, content)
       index.indexFile(file, content, Math.floor(statSync(file).mtimeMs))
       notifyTalkDirty()

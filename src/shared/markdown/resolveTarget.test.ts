@@ -22,8 +22,8 @@ describe('targetResolver with aliases', () => {
   })
 
   it('treats an alias two notes claim like a file name two notes share', () => {
-    expect(resolve('Shared', '/v/x.md')).toEqual({ id: '/v/Ada.md', key: 'Shared', ambiguous: true })
-    expect(resolve('Shared', '/v/b/x.md')).toEqual({ id: '/v/b/Other.md', key: 'Shared', ambiguous: true })
+    expect(resolve('Shared', '/v/x.md')).toEqual({ id: '/v/Ada.md', key: 'Shared', ambiguous: true, sharedAlias: true })
+    expect(resolve('Shared', '/v/b/x.md')).toEqual({ id: '/v/b/Other.md', key: 'Shared', ambiguous: true, sharedAlias: true })
     expect(resolve('Twin', '/v/b/x.md')).toEqual({ id: '/v/b/Twin.md', key: 'Twin', ambiguous: true })
   })
 

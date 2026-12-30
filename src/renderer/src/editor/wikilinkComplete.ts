@@ -6,8 +6,7 @@ import type { NoteAlias } from '@shared/markdown/resolveTarget'
  * without rebuilding the editor — today it's the in-memory vault file list;
  * in step 4 the same callback reads from the SQLite index instead.
  *
- * An alias is offered beside the names, with the note it leads to. It is left
- * out when a note has that very name, because the link would go to that note.
+ * An alias is offered beside the names, with the note it leads to.
  */
 export function wikilinkComplete(getNames: () => string[], getAliases: () => NoteAlias[] = () => []) {
   return (context: CompletionContext): CompletionResult | null => {
@@ -19,16 +18,13 @@ export function wikilinkComplete(getNames: () => string[], getAliases: () => Not
     if (!before) return null
 
     const from = before.from + 2 // start of the typed name, after `[[`
-    const names = getNames()
-    const options: Completion[] = names.map((name) => ({
+    const options: Completion[] = getNames().map((name) => ({
       label: name,
       type: 'class',
       apply: `${name}]]` // close the link on accept
     }))
-    const taken = new Set(names)
     const owners = new Map<string, string[]>()
     for (const { alias, path } of getAliases()) {
-      if (taken.has(alias)) continue
       const note = path.split(/[\\/]/).pop()!.replace(/\.md$/i, '')
       owners.set(alias, [...(owners.get(alias) ?? []), note])
     }

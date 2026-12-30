@@ -813,6 +813,11 @@ export default function App() {
 
   const resolveTarget = useMemo(
     () => targetResolver([...noteByPath.keys()], noteAliases), [noteByPath, noteAliases])
+  // A file name wins over an alias, so do not suggest an alias a file has taken.
+  const linkAliases = useMemo(() => {
+    const byName = targetResolver([...noteByPath.keys()])
+    return noteAliases.filter(({ alias }) => !noteByPath.has(byName(alias, '').id))
+  }, [noteByPath, noteAliases])
   const resolveFile = useCallback(
     (target: string) => noteByPath.get(resolveTarget(target, active?.path ?? '').id),
     [noteByPath, resolveTarget, active?.path]
@@ -2151,7 +2156,7 @@ export default function App() {
                   notePath={active.path}
                   initialDoc={noteSaver.getContent() ?? doc ?? ''}
                   noteNames={noteNames}
-                  noteAliases={noteAliases}
+                  noteAliases={linkAliases}
                   onChange={noteSaver.onChange}
                   onOpenLink={openLink}
                   onOpenUrl={(url) => void window.nodebook.openExternal(url)}

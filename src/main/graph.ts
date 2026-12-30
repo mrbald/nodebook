@@ -1,4 +1,4 @@
-import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget'
+import { targetResolver, type NoteAlias, type ResolvedTarget } from '../shared/markdown/resolveTarget'
 import type { GraphData, GraphEdge, GraphNode, NoteKind } from '../shared/types'
 
 /**
@@ -47,10 +47,14 @@ export interface TripleRow {
   object: string
   /** The file the triple was harvested from — the subject node's identity. */
   source_file: string
+  /** The value is text, not a link. See `PLAIN_VALUE`. */
+  plain?: 0 | 1
 }
 
 /** Prefix marking a node that is linked to but has no file behind it. */
 const GHOST = 'ghost:'
+/** Id prefix of a plain property value, so `draft` is never the note `draft`. */
+const VALUE = 'value:'
 /** Synthetic overlay relation: the same note name on both sides (see `overlayGraph`). */
 export const SAME_NAME = 'same_name'
 /** The body field a merge writes when the user confirmed two notes are one thing. */
@@ -91,7 +95,8 @@ export interface SameAsGroups {
  * chains to their end. The pairs are sorted first, so a run of triples in any
  * order collapses to the same canonical note every time. An alias naming a note
  * that does not exist is not a collapse — a typo stays visible as an ordinary
- * edge to a ghost.
+ * edge to a ghost. Nor is an alias that several notes claim: that edge stays
+ * visible too, and the map counts it as ambiguous.
  *
  * The map folds the group into one dot; the reading view shows a note what its
  * twins say. Both call this, so they can never disagree.
@@ -116,9 +121,9 @@ export function sameAsGroups(
   }
   const pairs: [string, string][] = []
   for (const t of triples) {
-    if (t.relation !== SAME_AS || !pathSet.has(t.source_file)) continue
-    const { id } = resolve(t.object, t.source_file)
-    if (pathSet.has(id)) pairs.push([t.source_file, id])
+    if (t.relation !== SAME_AS || t.plain || !pathSet.has(t.source_file)) continue
+    const { id, sharedAlias } = resolve(t.object, t.source_file)
+    if (!sharedAlias && pathSet.has(id)) pairs.push([t.source_file, id])
   }
   pairs.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]))
   for (const [subject, object] of pairs) {
@@ -217,8 +222,6 @@ interface ResolvedGraph {
   canon: SameAsGroups['canon']
   aliasLabels: Map<string, Set<string>>
   ghostLabel: Map<string, string>
-  /** Ghosts no `[[link]]` points to: plain property values such as `draft`. */
-  values: Set<string>
   edges: ResolvedEdge[]
 }
 
@@ -253,12 +256,13 @@ export function resolveGraph(files: FileRow[], triples: TripleRow[]): ResolvedGr
 
   // De-dupe parallel triples (same subject/relation/object).
   const ghostLabel = new Map<string, string>()
-  const linkedGhosts = new Set<string>()
   const seen = new Set<string>()
   const allEdges: ResolvedEdge[] = []
   for (const t of triples) {
-    const { id, key, ambiguous } = resolve(t.object, t.source_file)
-    if (collapsed(t, id)) continue // the alias edge itself: the fold replaces it
+    const { id, key, ambiguous, sharedAlias }: ResolvedTarget = t.plain
+      ? { id: VALUE + t.object, key: t.object, ambiguous: false }
+      : resolve(t.object, t.source_file)
+    if (!sharedAlias && !t.plain && collapsed(t, id)) continue // the alias edge itself: the fold replaces it
     const subject = canon(t.source_file)
     const object = canon(id)
     // Self-loops (self-references, and pairs the fold just made one node).
@@ -266,11 +270,7 @@ export function resolveGraph(files: FileRow[], triples: TripleRow[]): ResolvedGr
     const dedupe = JSON.stringify([subject, t.relation, object])
     if (seen.has(dedupe)) continue
     seen.add(dedupe)
-    if (object.startsWith(GHOST)) {
-      ghostLabel.set(object, t.object)
-      // Harvest records every `[[link]]` as `links_to`, also one inside a field.
-      if (t.relation === 'links_to') linkedGhosts.add(object)
-    }
+    if (t.plain || object.startsWith(GHOST)) ghostLabel.set(object, t.object)
     allEdges.push({ subject, relation: t.relation, object, key, ambiguous })
   }
 
@@ -284,22 +284,19 @@ export function resolveGraph(files: FileRow[], triples: TripleRow[]): ResolvedGr
   const edges = allEdges.filter(
     (e) => e.relation !== 'links_to' || !typedPairs.has(`${e.subject} ${e.object}`)
   )
-  const values = new Set([...ghostLabel.keys()].filter((id) => !linkedGhosts.has(id)))
-  return { pathSet, kindOf, resolve, canon, aliasLabels, ghostLabel, values, edges }
+  return { pathSet, kindOf, resolve, canon, aliasLabels, ghostLabel, edges }
 }
 
 /** Notes within `depth` steps. A value is shown but never crossed: sharing
  *  `status: draft` does not connect two notes. */
-function neighbourhood(
-  focusId: string, depth: number, edges: ResolvedEdge[], values: Set<string>
-): Set<string> {
+function neighbourhood(focusId: string, depth: number, edges: ResolvedEdge[]): Set<string> {
   const included = new Set<string>([focusId])
   let frontier = new Set<string>([focusId])
   for (let d = 0; d < depth && frontier.size > 0; d++) {
     const next = new Set<string>()
     for (const { subject, object } of edges) {
       if (frontier.has(subject) && !included.has(object)) next.add(object)
-      if (frontier.has(object) && !values.has(object) && !included.has(subject)) next.add(subject)
+      if (frontier.has(object) && !object.startsWith(VALUE) && !included.has(subject)) next.add(subject)
     }
     for (const id of next) included.add(id)
     frontier = next
@@ -317,7 +314,7 @@ export function buildGraph(
   const cap = opts.cap ?? DEFAULT_GRAPH_CAP
   const showSources = opts.showSources ?? false
   const resolved = resolveGraph(files, triples)
-  const { canon, kindOf, pathSet, values } = resolved
+  const { canon, kindOf, pathSet } = resolved
   let shownEdges = resolved.edges
 
   // A `source` triple's (resolved) object is a source document — every note
@@ -363,10 +360,10 @@ export function buildGraph(
   let total: number // candidate nodes available (≥ shown when the global cap bites)
   if (focusId && pathSet.has(focusId)) {
     // BFS out from the focus note to `depth` hops (edges are undirected for reach).
-    nodeIds = neighbourhood(focusId, depth, allEdges, values)
+    nodeIds = neighbourhood(focusId, depth, allEdges)
     total = nodeIds.size // local slices are never capped
     // Keep the toggle available in both states when a hub can join this slice.
-    const withSources = showSources || !hubs.size ? nodeIds : neighbourhood(focusId, depth, shownEdges, values)
+    const withSources = showSources || !hubs.size ? nodeIds : neighbourhood(focusId, depth, shownEdges)
     hasSources = [...hubs].some((id) => withSources.has(id))
   } else {
     // Global: rank every referenced node by raw degree and keep the top `cap`.
@@ -383,7 +380,7 @@ export function buildGraph(
     // note, and dates would use up the cap. A note's own map shows its values.
     const deg = new Map<string, number>()
     for (const e of allEdges) {
-      if (values.has(e.object)) continue
+      if (e.object.startsWith(VALUE)) continue
       deg.set(e.subject, (deg.get(e.subject) ?? 0) + 1)
       deg.set(e.object, (deg.get(e.object) ?? 0) + 1)
     }

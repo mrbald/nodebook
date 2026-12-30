@@ -25,6 +25,8 @@ export interface ResolvedTarget {
   /** The normalised target text, for counting ambiguous *targets* not edges. */
   key: string
   ambiguous: boolean
+  /** Several notes claim this alias, so nothing says which one was meant. */
+  sharedAlias?: true
 }
 
 /**
@@ -74,11 +76,12 @@ export function targetResolver(
 
   return (object: string, from: string): ResolvedTarget => {
     const key = targetKey(object)
-    const cands = suffixToPaths.get(key) ?? aliasToPaths.get(key)
+    const named = suffixToPaths.get(key)
+    const cands = named ?? aliasToPaths.get(key)
     if (!cands || cands.length === 0) return { id: `ghost:${object}`, key, ambiguous: false }
     if (cands.length === 1) return { id: cands[0], key, ambiguous: false }
     const folder = folderOf(from)
     const sameFolder = cands.find((p) => folderOf(p) === folder)
-    return { id: sameFolder ?? cands[0], key, ambiguous: true }
+    return { id: sameFolder ?? cands[0], key, ambiguous: true, ...(named ? {} : { sharedAlias: true }) }
   }
 }

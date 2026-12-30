@@ -1030,7 +1030,7 @@ export function GraphView({
   const submitRelation = (target: string): void => {
     const rel = relInput.trim()
     if (!validRel(rel) || !selectedNode?.path) return
-    void window.nodebook.typeRelation(selectedNode.path, rel, nameOf(target)).catch(() => {})
+    void window.nodebook.typeRelation(selectedNode.path, rel, data?.nodes.find((n) => n.id === target)?.path ?? nameOf(target)).catch(() => {})
     setTypingTarget(null)
     setRelInput('')
   }

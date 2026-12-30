@@ -5,7 +5,7 @@ import { basename, dirname } from 'path'
 import { randomUUID } from 'crypto'
 import { getLoadablePath } from 'sqlite-vec'
 import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget'
-import { harvest, frontmatterKind, type Triple } from './harvest'
+import { harvest, type Triple } from './harvest'
 import { VectorStore, dropTalkTables, ftsMatch, sqliteExtensionPath, type PendingChunk } from './rag/store'
 import { chunkMarkdown, type Chunk } from './rag/chunk'
 import { rrfRank } from './rag/rrf'
@@ -18,7 +18,7 @@ import {
   type GraphRows
 } from './graph'
 import type { Backlink, GraphData, Outbound, SameAsTwin, SearchHit, VaultThemesData } from '../shared/types'
-import { readGraphRows } from './graphRows'
+import { PLAIN_VALUE, readGraphRows } from './graphRows'
 import type { VaultThemesWork } from './vaultThemes.worker'
 
 /** What the one-time header backfill is recorded under (`PRAGMA user_version`):
@@ -100,7 +100,9 @@ export class VaultIndex {
         source_file TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_triples_object ON triples(object);
-      CREATE INDEX IF NOT EXISTS idx_triples_source ON triples(source_file);
+      DROP INDEX IF EXISTS idx_triples_source;
+      -- All three columns: PLAIN_VALUE looks one exact link up for every row.
+      CREATE INDEX IF NOT EXISTS idx_triples_link ON triples(source_file, object, relation);
       CREATE INDEX IF NOT EXISTS idx_triples_relation ON triples(relation);
     `)
     this.addFileColumns()
@@ -139,18 +141,12 @@ export class VaultIndex {
       const read = this.db.prepare(
         'SELECT path, body FROM files JOIN notes_fts ON notes_fts.rowid = files.id WHERE files.id = ?'
       )
-      const setKind = this.db.prepare('UPDATE files SET kind = ? WHERE id = ?')
-      const setAliases = this.db.prepare('UPDATE files SET aliases = ? WHERE id = ?')
+      const update = this.db.prepare('UPDATE files SET kind = ?, aliases = ? WHERE id = ?')
       for (const id of ids) {
         const row = read.get(id) as { path: string; body: string } | undefined
         if (!row) continue
-        const kind = frontmatterKind(row.body)
-        if (kind !== 'note') {
-          setKind.run(kind, id)
-          continue // a generated note's header holds no properties
-        }
-        const { triples, aliases } = harvest(row.path, row.body)
-        setAliases.run(aliasColumn(aliases), id)
+        const { triples, aliases, kind } = harvest(row.path, row.body)
+        update.run(kind, aliasColumn(aliases), id)
         this.replaceTriples(row.path, triples)
       }
       this.db.pragma(`user_version = ${HEADER_BACKFILL_VERSION}`)
@@ -242,7 +238,7 @@ export class VaultIndex {
     if (!this.incoming) {
       const resolve = this.linkResolver()
       const links = this.db.prepare(
-        'SELECT source_file, relation, object FROM triples ORDER BY source_file, relation'
+        `SELECT source_file, relation, object FROM triples t WHERE NOT ${PLAIN_VALUE} ORDER BY source_file, relation`
       ).iterate() as Iterable<Pick<TripleRow, 'source_file' | 'relation' | 'object'>>
       const incoming = new Map<string, Backlink[]>()
       for (const { source_file, relation, object } of links) {
@@ -264,10 +260,14 @@ export class VaultIndex {
   outbound(sourceFile: string): Outbound[] {
     return this.db
       .prepare(
-        `SELECT DISTINCT relation, object FROM triples
+        `SELECT DISTINCT relation, object, ${PLAIN_VALUE} AS plain FROM triples t
          WHERE source_file = ? ORDER BY relation, object`
       )
-      .all(sourceFile) as Outbound[]
+      .all(sourceFile)
+      .map((row) => {
+        const { relation, object, plain } = row as { relation: string; object: string; plain: 0 | 1 }
+        return plain ? { relation, object, plain: true } : { relation, object }
+      })
   }
 
   /** Full-text search over titles + bodies, prefix-matched, best first, with a
@@ -340,7 +340,7 @@ export class VaultIndex {
     ).map((r) => r.path)
     const triples = this.db
       .prepare(
-        `SELECT subject, relation, object, source_file FROM triples
+        `SELECT subject, relation, object, source_file, ${PLAIN_VALUE} AS plain FROM triples t
          WHERE relation = ? AND source_file NOT LIKE '%.map.md'`
       )
       .all(SAME_AS) as TripleRow[]
