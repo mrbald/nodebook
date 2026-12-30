@@ -1,5 +1,5 @@
-import { mkdirSync, promises as fs, renameSync, writeFileSync } from 'fs'
-import { join } from 'path'
+import { lstatSync, mkdirSync, promises as fs, readdirSync, renameSync, writeFileSync } from 'fs'
+import { basename, dirname, join } from 'path'
 import { setImmediate as yieldToLoop } from 'timers/promises'
 import type { NoteAlias } from '../shared/markdown/resolveTarget'
 import { headerAliases } from './harvest'
@@ -49,10 +49,22 @@ export function createFolder(root: string, dir: string, name: string): string | 
   return unlessTaken(() => mkdirSync(path)) ? path : null
 }
 
+/** Is something else already called `to`? macOS and Windows find `Ada.md` under
+ *  `ada.md` too, and a rename between the two is free to happen. */
+export function taken(from: string, to: string): boolean {
+  if (!occupied(to)) return false
+  const [name, before] = [basename(to), basename(from)]
+  if (dirname(from) !== dirname(to) || name === before || name.toLowerCase() !== before.toLowerCase()) return true
+  // Where both spellings can exist, the folder lists the other file by its exact name.
+  if (readdirSync(dirname(to)).includes(name)) return true
+  const [a, b] = [lstatSync(from), lstatSync(to)]
+  return a.ino !== b.ino || a.dev !== b.dev
+}
+
 /** Move a file or folder, unless the new name is taken. A plain rename would
  *  replace that file. Synchronous, so nothing waits between check and move. */
 export function moveUnlessTaken(from: string, to: string): boolean {
-  if (occupied(to)) return false
+  if (taken(from, to)) return false
   renameSync(from, to)
   return true
 }

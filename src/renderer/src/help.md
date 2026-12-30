@@ -223,3 +223,5 @@ Use Command on macOS and Ctrl on Windows and Linux with each key below.
 - **]** indents the current line. **[** moves it back.
 
 Option+Enter on macOS, or Alt+Enter on Windows and Linux, follows the link at the cursor.
+
+In the list of notes, Up and Down move between rows, and Right and Left open and close folders. Enter opens a note.

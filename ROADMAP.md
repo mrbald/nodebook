@@ -9,7 +9,7 @@ This page tracks open product and engineering work, in order. For features you c
 | **Capture** | A page for today, new notes, books and documents, the whole vault, web research. | Nothing outside the app can send a thought to today's page. |
 | **Connect** | `[[links]]` to notes and headings that follow a rename of the note, named relationships, properties and aliases from a note's header, notes marked as the same. | Renaming a heading breaks the links to it. |
 | **Find** | Search by word, by meaning and by property, Ask with citations. | A search by property cannot be kept in a note. |
-| **Move around** | Quick open, Back and Forward, a list of headings, local map, vault map, themes. | The file tree does not follow the arrow keys. |
+| **Move around** | Quick open, Back and Forward, a list of headings, local map, vault map, themes. | A book with hundreds of notes is a long list in the sidebar. |
 | **Understand** | Themes, distilled notes, comparison notes, a suggested outline of a vault or a book. | Figures and table headings from a book import can appear among its topics. |
 | **Remember** | Older notes worth another look, a few at a time. | You must think to ask, unless a note is due when no other note is open. |
 | **Present** | Reading view, PDF, maps on screen. | A map cannot leave the app as a picture. |
@@ -34,8 +34,6 @@ The search box finds notes with `status:: active` or a given relationship. Next,
 - Introduce links, properties, backlinks and maps in a new vault.
 - Give Settings a form for common changes while keeping the TOML editor.
 - Update the app from GitHub Releases. Users download new builds by hand today.
-- Give the file tree the arrow keys that outline maps have.
-- Let a rename change only upper and lower case. macOS and Windows treat both names as the same file, so Nodebook refuses today.
 - Keep a merged vault summary's citation working when its source note is renamed. Without a snapshot, it finds the source by its old path.
 - Establish a repeatable real-provider quality check beside the offline distill evaluation: how many target concepts appear, and whether the sources support each relationship. [Book import measurements](docs/distill-documents.md) · [Quality trials](docs/quality-trials.md)
 

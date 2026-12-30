@@ -485,3 +485,29 @@ test('Back finds the row of an outline map after a branch above it was closed', 
   await back().click()
   await expect(map.getByRole('button', { name: 'B', exact: true })).toBeFocused()
 })
+
+test('the list of notes is one stop for Tab, and the arrow keys move in it', async () => {
+  await launch({ 'A.md': '# A\n', 'Z.md': '# Z\n', 'dir/In.md': '# In\n' })
+  const folder = page.locator('.tree-folder')
+  await open('Z')
+  await page.locator('.file-tree').focus()
+  await expect(note('Z')).toBeFocused() // the open note
+  await page.keyboard.press('Home')
+  await expect(folder).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(note('In')).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await expect(folder).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await expect(note('In')).toHaveCount(0)
+  await page.keyboard.press('ArrowDown')
+  await expect(note('A')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(activeNote()).toHaveText('A')
+
+  // Tab leaves the list, and comes back to the same row.
+  await page.keyboard.press('Shift+Tab')
+  await expect(page.locator('.file-tree :focus, .file-tree:focus')).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  await expect(note('A')).toBeFocused()
+})

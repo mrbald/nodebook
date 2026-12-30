@@ -69,6 +69,23 @@ it('moves a note only to a free name', () => {
   expect(read('Free.md')).toBe('old')
 })
 
+it('changes only upper and lower case, unless another file has that exact name', () => {
+  write('Ada.md', 'ada')
+  write('Notes/One.md', 'one')
+  expect(moveUnlessTaken(at('Ada.md'), at('ada.md'))).toBe(true)
+  expect(moveUnlessTaken(at('Notes'), at('notes'))).toBe(true)
+  expect(fs.readdirSync(vault).sort()).toEqual(['ada.md', 'notes'])
+  expect([read('ada.md'), read('notes/One.md')]).toEqual(['ada', 'one'])
+
+  write('Both.md', 'first')
+  write('both.md', 'second')
+  // Only some disks keep both. There, neither may replace the other.
+  if (fs.readdirSync(vault).includes('Both.md') && fs.readdirSync(vault).includes('both.md')) {
+    expect(moveUnlessTaken(at('Both.md'), at('both.md'))).toBe(false)
+    expect(read('Both.md')).toBe('first')
+  }
+})
+
 describe('planning a rename', () => {
   it('uses the text and aliases on disk now', async () => {
     write('a/Old.md', '')

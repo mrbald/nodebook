@@ -107,6 +107,19 @@ test('renaming a note updates links, including in the open note with unsaved edi
   await expect(page.locator('.tree-file.active .tree-name')).toHaveText('Цель')
 })
 
+test('a rename can change only upper and lower case', async () => {
+  await launch({ 'ada.md': '# Ada\n', 'Links.md': 'See [[ada]].\n' })
+  await note('Links').click()
+  await rename(note('ada'), 'Ada')
+  await expect(dialog()).toContainText('Update 1 link in 1 note?')
+  await choose('Update')
+  await expect(note('Ada')).toBeVisible()
+  await expect(page.locator('.tree-file')).toHaveCount(2)
+  await expect.poll(() => disk('Links.md')).toBe('See [[Ada]].\n')
+  await page.locator('.cm-wikilink').click()
+  await expect(page.locator('.tree-file.active .tree-name')).toHaveText('Ada')
+})
+
 test('an alias still opens its note after a rename, even when the new name is that alias', async () => {
   await launch({
     'Ada.md': '---\naliases: [Countess]\n---\n# Ada\n',
