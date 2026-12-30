@@ -47,20 +47,21 @@ export function findStep(
  *  going there keeps the notes between, which a visit would drop. */
 export function uncoverNote(history: NoteHistory, path: string): NoteHistory {
   if (history.entries[history.index]?.path === path) return history
-  const ahead = history.entries.findIndex((entry, i) => i > history.index && entry.path === path)
-  return ahead < 0 ? history : { ...history, index: ahead }
+  const ahead = history.entries.map((entry) => entry.path).lastIndexOf(path)
+  return ahead < history.index ? history : { ...history, index: ahead }
 }
 
 /** Follow a renamed note, or every note in a renamed folder. The new name was
- *  free, so an entry that already has it is a deleted note, and goes. */
+ *  free, so an entry that already has it is a deleted note. It keeps its position
+ *  but leads nowhere, because `index` and the way back to a map count entries. */
 export function renameInHistory(history: NoteHistory, from: string, to: string): NoteHistory {
   const slashes = (path: string): string => path.replace(/\\/g, '/')
   const inside = (path: string, folder: string): boolean => `${slashes(path)}/`.startsWith(`${slashes(folder)}/`)
-  const kept = (path: string): boolean => inside(path, from) || !inside(path, to)
-  const renamed = (path: string): string => inside(path, from) ? to + path.slice(from.length) : path
+  const renamed = (path: string): string =>
+    inside(path, from) ? to + path.slice(from.length) : inside(path, to) ? '' : path
   return {
-    entries: history.entries.filter(({ path }) => kept(path)).map((entry) => ({ ...entry, path: renamed(entry.path) })),
-    index: history.entries.slice(0, history.index + 1).filter(({ path }) => kept(path)).length - 1,
-    recent: history.recent.filter(kept).map(renamed)
+    ...history,
+    entries: history.entries.map((entry) => ({ ...entry, path: renamed(entry.path) })),
+    recent: history.recent.map(renamed).filter(Boolean)
   }
 }

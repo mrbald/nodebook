@@ -56,8 +56,8 @@ function cleanTarget(inner: string): string {
 
 /** The shown text: alias if present (`Target|Alias` → `Alias`), else the page. */
 function displayText(inner: string): string {
-  const alias = inner.split('|')[1]
-  return (alias ?? inner.split('#')[0]).trim()
+  const [target, alias] = inner.split('|')
+  return (alias ?? (cleanTarget(target) || target)).trim()
 }
 
 function stripWikilinks(s: string): string {

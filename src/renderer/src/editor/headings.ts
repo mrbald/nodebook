@@ -88,8 +88,12 @@ const plain = (text: string): string =>
 
 export function findHeading<T extends Heading>(headings: T[], target: HeadingTarget): T | undefined {
   if (typeof target === 'number') return headings[target]
-  const wanted = plain(target)
-  return headings.find((heading) => plain(heading.text) === wanted)
+  const match = (form: (text: string) => string): T | undefined => {
+    const wanted = form(target)
+    return headings.find((heading) => form(heading.text) === wanted)
+  }
+  // `foo_bar` and `foobar` are different headings until nothing closer is found.
+  return match((text) => text.normalize('NFC').toLowerCase().trim()) ?? match(plain)
 }
 
 const sameOutline = (a: Outline, b: Outline): boolean =>
@@ -122,6 +126,8 @@ export function noteOutline(onOutline: (outline: Outline) => void, onMissing: (h
       update(u: ViewUpdate): void {
         const parsed = u.docChanged || syntaxTree(u.startState) !== syntaxTree(u.state)
         if (parsed) this.stale = true
+        // Until the next parse, the list on screen still leads to the right lines.
+        if (u.docChanged) this.headings = this.headings.map((h) => ({ ...h, from: u.changes.mapPos(h.from, 1) }))
         // The reader has moved on, so a late jump would only get in the way.
         if (u.docChanged || u.selectionSet) this.target = null
         if (parsed || u.selectionSet) this.schedule(DELAY_MS)
@@ -132,6 +138,8 @@ export function noteOutline(onOutline: (outline: Outline) => void, onMissing: (h
       }
 
       goTo(target: HeadingTarget): void {
+        // A row the reader sees. It must not wait, or the numbers could change.
+        if (typeof target === 'number' && this.headings[target]) return this.show(this.headings[target])
         this.target = target
         if (this.timer !== null) clearTimeout(this.timer)
         this.timer = null
@@ -160,13 +168,16 @@ export function noteOutline(onOutline: (outline: Outline) => void, onMissing: (h
         if (target === null) return
         this.target = null
         const heading = findHeading(this.headings, target)
-        if (heading) {
-          view.dispatch({
-            selection: { anchor: heading.from },
-            effects: EditorView.scrollIntoView(heading.from, { y: 'start' })
-          })
-          view.focus()
-        } else if (typeof target === 'string') onMissing(target)
+        if (heading) this.show(heading)
+        else if (typeof target === 'string') onMissing(target)
+      }
+
+      show({ from }: PlacedHeading): void {
+        this.view.dispatch({
+          selection: { anchor: from },
+          effects: EditorView.scrollIntoView(from, { y: 'start' })
+        })
+        this.view.focus()
       }
 
       report(): void {

@@ -83,7 +83,7 @@ export function QuickOpen({ files, aliases, recent, commands, onChoose, onClose 
             )
           })}
         </ul>
-        {!rows.length && <div className="quick-open-empty">Type a note’s title, alias or folder, or a command.</div>}
+        {!rows.length && <div className="quick-open-empty">Type a note’s file name, alias or folder, or a command.</div>}
       </div>
     </div>
   )

@@ -262,3 +262,16 @@ test('an outline map can be printed', async () => {
   await menu('print')
   await expect.poll(() => page.evaluate(() => document.body.dataset.printed ?? '')).toContain('Ada')
 })
+
+test('Back returns to a map left as Code, and a map can link to its own headings', async () => {
+  await launch({ 'Plan.map.md': `# Plan\n\n- [[Ada]]\n- [[#Notes]]\n\n${filler(100)}## Notes\n\n${filler(100)}`, 'Ada.md': '# Ada\n' })
+  await note('Plan.map').click()
+  await row('#Notes').click()
+  await expect(page.getByRole('button', { name: 'View: Code' })).toBeVisible()
+  await expectAtTop('## Notes')
+  await note('Ada').click()
+  await expect(opened()).toHaveText('Ada')
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'View: Code' })).toBeVisible()
+  await expectAtTop('## Notes')
+})
