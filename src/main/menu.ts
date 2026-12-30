@@ -1,6 +1,7 @@
 import { app, dialog, shell, Menu } from 'electron'
 import type { BrowserWindow, MenuItemConstructorOptions } from 'electron'
 import type { MenuState } from '../shared/types'
+import { APP_COMMANDS, type AppCommand, type AppCommandId } from '../shared/commands'
 import { readRecents, clearRecents } from './recents'
 
 /** The project home, used by Help ▸ Learn More / About. A hard-coded constant. */
@@ -35,6 +36,15 @@ export interface MenuDeps {
  */
 export function menuTemplate(d: MenuDeps): MenuItemConstructorOptions[] {
   const { isMac, recents, send, state } = d
+  const item = (cmd: AppCommandId, arg?: string): MenuItemConstructorOptions => {
+    const command = APP_COMMANDS.find((c: AppCommand) => c.cmd === cmd && c.arg === arg) as AppCommand
+    return {
+      label: command.label,
+      accelerator: command.accelerator,
+      enabled: command.enabled?.(state),
+      click: () => send(cmd, arg)
+    }
+  }
 
   const openRecentSubmenu: MenuItemConstructorOptions[] = recents.length
     ? [
@@ -44,11 +54,7 @@ export function menuTemplate(d: MenuDeps): MenuItemConstructorOptions[] {
       ]
     : [{ label: 'No Recent Vaults', enabled: false }]
 
-  const preferences: MenuItemConstructorOptions = {
-    label: 'Preferences…',
-    accelerator: 'CmdOrCtrl+,',
-    click: () => send('settings')
-  }
+  const preferences = item('settings')
 
   const appMenu: MenuItemConstructorOptions[] = isMac
     ? [
@@ -84,25 +90,21 @@ export function menuTemplate(d: MenuDeps): MenuItemConstructorOptions[] {
     {
       label: 'File',
       submenu: [
-        { label: 'New Note', accelerator: 'CmdOrCtrl+N', enabled: state.hasVault, click: () => send('new-note') },
-        { label: 'New Vault…', click: () => send('new-vault') },
+        item('new-note'),
+        item('new-vault'),
         { type: 'separator' },
-        { label: 'Open Vault…', accelerator: 'CmdOrCtrl+O', click: () => send('open-vault-dialog') },
+        item('open-vault-dialog'),
         { label: 'Open Recent', submenu: openRecentSubmenu },
         { type: 'separator' },
-        { label: 'Find Note…', accelerator: 'CmdOrCtrl+K', enabled: state.hasVault, click: () => send('find-note') },
+        item('find-note'),
+        item('search-text'),
         { type: 'separator' },
-        // One run at a time: main refuses a second one, so don't offer it.
-        {
-          label: 'Distill a Document…',
-          enabled: state.hasVault && !state.distilling,
-          click: () => send('distill')
-        },
+        item('distill'),
         { type: 'separator' },
-        { label: 'Save', accelerator: 'CmdOrCtrl+S', enabled: state.canSave, click: () => send('save') },
+        item('save'),
         { type: 'separator' },
-        { label: 'Export PDF…', enabled: state.hasNote, click: () => send('export-pdf') },
-        { label: 'Print…', accelerator: 'CmdOrCtrl+P', enabled: state.hasNote, click: () => send('print') },
+        item('export-pdf'),
+        item('print'),
         { type: 'separator' },
         ...fileTail
       ]
@@ -111,13 +113,13 @@ export function menuTemplate(d: MenuDeps): MenuItemConstructorOptions[] {
     {
       label: 'View',
       submenu: [
-        { label: 'Code', accelerator: 'CmdOrCtrl+1', enabled: state.hasNote, click: () => send('mode-code') },
-        { label: 'Live', accelerator: 'CmdOrCtrl+2', enabled: state.hasNote, click: () => send('mode-live') },
-        { label: 'Reading', accelerator: 'CmdOrCtrl+3', enabled: state.hasNote, click: () => send('mode-reading') },
-        { label: 'Toggle Reading', accelerator: 'CmdOrCtrl+E', enabled: state.hasNote, click: () => send('toggle-read') },
+        item('mode-code'),
+        item('mode-live'),
+        item('mode-reading'),
+        item('toggle-read'),
         { type: 'separator' },
-        { label: 'Knowledge Map', accelerator: 'CmdOrCtrl+G', enabled: state.hasNote, click: () => send('map') },
-        { label: 'Ask Your Notes', enabled: state.canAsk, click: () => send('ask') },
+        item('map'),
+        item('ask'),
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },
@@ -129,13 +131,13 @@ export function menuTemplate(d: MenuDeps): MenuItemConstructorOptions[] {
           : [{ type: 'separator' }, { role: 'togglefullscreen' }]) as MenuItemConstructorOptions[])
       ]
     },
+    { label: 'Go', submenu: [item('go-back'), item('go-forward')] },
     { role: 'windowMenu' },
     {
       role: 'help',
       submenu: [
-        { label: 'Markdown & Syntax', click: () => send('help') },
-        // Same document, scrolled to its shortcuts section (not a duplicate opener).
-        { label: 'Keyboard Shortcuts', click: () => send('help', 'shortcuts') },
+        item('help'),
+        item('help', 'shortcuts'),
         { type: 'separator' },
         ...helpExtras,
         { label: 'Learn More / Report an Issue', click: () => d.openExternal(REPO_URL) },

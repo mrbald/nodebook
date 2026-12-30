@@ -100,9 +100,9 @@ test('with no chat provider, the sidebar shows an Ask setup CTA that opens Setti
   await page.locator('.tree-file').first().click()
 })
 
-test('menu command: find-note focuses the sidebar search box (⌘K)', async () => {
+test('menu command: search-text focuses the sidebar search box (⇧⌘F)', async () => {
   await page.locator('.tree-file').first().click() // focus lives in the editor
-  await menuCmd('find-note')
+  await menuCmd('search-text')
   await expect(page.locator('.search-box')).toBeFocused()
 })
 
