@@ -30,7 +30,7 @@ describe('harvest', () => {
   it('extracts typed fields, resolving wikilink values to their target', () => {
     const { triples } = harvest('/v/Paper.md', 'author:: [[Jane Doe]]\nstatus:: draft')
     expect(triples).toContainEqual({ subject: 'Paper', relation: 'author', object: 'Jane Doe' })
-    expect(triples).toContainEqual({ subject: 'Paper', relation: 'status', object: 'draft' })
+    expect(triples).toContainEqual({ subject: 'Paper', relation: 'status', object: 'draft', plain: true })
   })
 
   it('does not extract links or fields inside fenced code blocks', () => {

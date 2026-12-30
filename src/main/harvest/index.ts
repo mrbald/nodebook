@@ -21,6 +21,9 @@ export interface Triple {
   subject: string
   relation: string
   object: string
+  /** Written without `[[ ]]`, such as `status: draft`: text, even when a note
+   *  has that name. */
+  plain?: true
 }
 
 export interface Harvested {
@@ -141,7 +144,7 @@ export function harvest(
     let object = m[2].trim()
     const asLink = WIKILINK_ONLY.exec(object)
     if (asLink) object = wikilinkTarget(asLink[1])
-    if (object && (asLink || !linkedFieldsOnly)) triples.push({ subject: noteName, relation, object })
+    if (object && (asLink || !linkedFieldsOnly)) triples.push({ subject: noteName, relation, object, ...(asLink ? {} : { plain: true }) })
   }
 
   // The YAML header of a note someone wrote. Generated notes keep bookkeeping
@@ -155,7 +158,7 @@ export function harvest(
       const asLink = /^\[\[([^[\]]+)\]\]$/.exec(value)
       const object = asLink ? wikilinkTarget(asLink[1]) : relation === 'tags' ? value.replace(/^#/, '') : value
       if (!object || (linkedFieldsOnly && !asLink)) continue
-      triples.push({ subject: noteName, relation, object })
+      triples.push({ subject: noteName, relation, object, ...(asLink ? {} : { plain: true }) })
       // The markdown pass above already saw most of these links in the header.
       if (asLink && !linked.has(object)) {
         linked.add(object)

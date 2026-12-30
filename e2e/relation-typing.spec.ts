@@ -9,6 +9,8 @@ import { join, resolve, sep } from 'path'
 // typed (the bare links_to is superseded). Editing the map edits the notes.
 const projectRoot = resolve(__dirname, '..')
 const fixtureVault = join(__dirname, 'fixtures', 'vault')
+// Latin-1, as some older editors save it: the byte E9 is not valid UTF-8.
+const LATIN = Buffer.from('Caf\u00e9 with [[Graph Model]].\n', 'latin1')
 
 let app: ElectronApplication
 let page: Page
@@ -25,6 +27,7 @@ test.beforeAll(async () => {
     writeFileSync(join(vaultDir, folder, 'Sam.md'), folder === 'work' ? '---\naliases: [Doctor]\n---\n' : '# Sam\n')
   }
   writeFileSync(join(vaultDir, 'home', 'Visit.md'), 'Saw [[Doctor]].\n')
+  writeFileSync(join(vaultDir, 'Latin.md'), LATIN)
   const userDataDir = mkdtempSync(join(tmpdir(), 'nodebook-rel-userdata-'))
   app = await launchElectron({
     args: [projectRoot],
@@ -76,4 +79,16 @@ test('naming an alias link keeps the note it leads to, not a namesake nearby', a
   await page.locator('.graph-insp-input').press('Enter')
   await expect.poll(() => readFileSync(join(vaultDir, 'home', 'Visit.md'), 'utf8'))
     .toBe('Saw [[Doctor]].\nfriend:: [[work/Sam]]\n')
+})
+
+test('a relationship that cannot be saved says why and leaves the note alone', async () => {
+  await page.locator('.graph-close').click()
+  await page.locator('.tree-file', { hasText: 'Latin' }).click()
+  await page.locator('.graph-open-btn', { hasText: 'Map' }).click()
+  await page.locator('.graph-node.is-focus').click()
+  await page.locator('.graph-insp-edge', { hasText: 'Graph Model' }).locator('.graph-insp-name').click()
+  await page.locator('.graph-insp-input').fill('cites')
+  await page.locator('.graph-insp-input').press('Enter')
+  await expect(page.locator('.graph-insp-edge').getByRole('alert')).toHaveText('This note is not saved as UTF-8 text.')
+  expect(readFileSync(join(vaultDir, 'Latin.md'))).toEqual(LATIN)
 })
