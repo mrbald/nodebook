@@ -119,6 +119,7 @@ test('Today uses a folder that was just changed in Settings, and is ready to wri
   await command('mode-reading')
   await expect(editor()).toHaveAttribute('contenteditable', 'false')
   await page.getByRole('button', { name: '⚙ Settings' }).click()
+  await page.getByRole('button', { name: 'Edit the file' }).click()
   const settings = page.locator('.settings-pane .cm-content, .settings-editor .cm-content').first()
   await settings.click()
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a')

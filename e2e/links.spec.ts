@@ -232,6 +232,7 @@ test('links are updated even when the index cannot be', async () => {
 test('a question that replaces the rename question cancels the rename', async () => {
   await launch({ 'Old.md': '# Old\n', 'Links.md': 'See [[Old]].\n' }, '[editor]\nautosaveDelayMs = 4000\n')
   await page.locator('.settings-btn').click()
+  await page.getByRole('button', { name: 'Edit the file' }).click()
   await editor().click()
   await page.keyboard.insertText('# mine\n')
   writeFileSync(join(work, 'profile/settings.toml'), '[editor]\nautosaveDelayMs = 4000\n# theirs\n')

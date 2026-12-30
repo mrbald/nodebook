@@ -25,7 +25,7 @@ Check quotations against their passages. Inspect figures, search their recognize
 
 ## Use Codex or Claude Code
 
-**Ask your notes** and both distillation commands can use your existing ChatGPT or Claude account. Install the matching command-line tool and sign in with `codex login` or `claude auth login`. In Nodebook **Settings**, edit the existing `[talk.chat]` section and save.
+**Ask your notes** and both distillation commands can use your existing ChatGPT or Claude account. Install the matching command-line tool and sign in with `codex login` or `claude auth login`. In Nodebook **Settings**, choose **Codex** or **Claude Code** under **Who answers questions**. Or choose **Edit the file**, change the existing `[talk.chat]` section and save.
 
 ```toml
 [talk.chat]

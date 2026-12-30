@@ -262,6 +262,7 @@ test('Back and Forward return to the cursor and scroll position, and stop at the
 test('Cancel on unsaved text keeps the note and its place in the history', async () => {
   await launch({ 'One.md': '# One\n', 'Two.md': '# Two\n' })
   await page.getByRole('button', { name: '⚙ Settings' }).click()
+  await page.getByRole('button', { name: 'Edit the file' }).click()
   const config = page.locator('.settings-body .cm-content')
   await config.click()
   await page.keyboard.press(`${MOD}+a`)

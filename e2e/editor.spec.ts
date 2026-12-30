@@ -450,6 +450,7 @@ test('settings open as a TOML editor and the whole app recolors per theme', asyn
   await expect.poll(bg, { timeout: 3000 }).toBe('#1e1e22')
 
   await page.locator('.settings-btn').click()
+  await page.getByRole('button', { name: 'Edit the file' }).click()
   await expect(page.locator('.cm-content')).toContainText('followSystem')
   await expect(page.locator('.backlinks')).toHaveCount(0) // panel hidden while settings open
 

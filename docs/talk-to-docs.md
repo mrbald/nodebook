@@ -12,7 +12,7 @@ Search by meaning sends no note text to a chat service. New and changed notes ar
 
 ## Set up Ask
 
-Choose **Settings** at the bottom of the sidebar, edit the existing `[talk.chat]` section and save. The default `provider = "none"` keeps chat off. Choose a provider based on where you want your questions and passages processed.
+Choose **Settings** at the bottom of the sidebar and pick a provider under **Who answers questions**. The form shows the fields that provider needs and says where your text goes. The default, **Nobody**, keeps chat off. **Edit the file** shows the same settings in the `[talk.chat]` section, under the names in this table.
 
 | Provider | What to set |
 | --- | --- |
@@ -22,7 +22,7 @@ Choose **Settings** at the bottom of the sidebar, edit the existing `[talk.chat]
 | `codex-cli`, `claude-cli` | Sign in to the installed CLI. The service behind that account processes the request. [CLI setup](cli-providers.md) |
 | `cli` | Supply a text command. The command determines where the request goes. [Custom command](cli-providers.md#use-your-own-text-command) |
 
-For example, with that Ollama model installed, use these values in Preferences.
+For example, with that Ollama model installed, use these values in the settings file.
 
 ```toml
 [talk.chat]
@@ -42,7 +42,7 @@ Select an inline citation or an entry under **Cited** to inspect the source. **A
 
 ## Tune local indexing
 
-In `[talk.embed]`, the default `model` is `Xenova/multilingual-e5-base`. A lighter multilingual option is `Xenova/multilingual-e5-small` (about 115 MB). For English-only notes and queries, `Xenova/bge-small-en-v1.5` is about 34 MB. Changing the model rebuilds its vectors. The default `threads = 0` uses about half the CPU cores, up to four, when threading is available. [Settings defaults](../src/main/settings.ts) · [Local search trials](quality-trials.md)
+In `[talk.embed]`, the default `model` is `Xenova/multilingual-e5-base`. A lighter multilingual option is `Xenova/multilingual-e5-small` (about 115 MB). For English-only notes and queries, `Xenova/bge-small-en-v1.5` is about 34 MB. Changing the model rebuilds its vectors. The default `threads = 0` uses about half the CPU cores, up to four, when threading is available. [Settings defaults](../src/shared/settings.ts) · [Local search trials](quality-trials.md)
 
 ## How retrieval works
 

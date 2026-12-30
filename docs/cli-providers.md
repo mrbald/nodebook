@@ -11,7 +11,7 @@ Nodebook can use a CLI (command-line tool) you already use for chat. One app-wid
    | [OpenAI Codex CLI](https://developers.openai.com/codex/cli/) | `codex login` | `codex login status` |
    | [Claude Code](https://code.claude.com/docs/en/quickstart) | `claude auth login` | `claude auth status --text` |
 
-2. Open **Settings** at the bottom of the Nodebook sidebar. Edit the matching lines in the existing `[talk.chat]` section. Use **one** of these examples. Save with **⌘S** on Mac or **Ctrl+S** on Windows or Linux.
+2. Open **Settings** at the bottom of the Nodebook sidebar. Under **Who answers questions**, choose **Codex** or **Claude Code**, and leave **Model** and **Command** empty. The change applies at once. To do the same in the settings file, choose **Edit the file** and change the matching lines in the existing `[talk.chat]` section. Use **one** of these examples. Save with **⌘S** on Mac or **Ctrl+S** on Windows or Linux.
 
    **Codex**
 
@@ -37,7 +37,7 @@ Nodebook can use a CLI (command-line tool) you already use for chat. One app-wid
 
 - Leave `model` empty to let the CLI choose for that run. To pin a model, use an ID your account can run, such as `model = "gpt-6.2-sol"` for Codex or `model = "sonnet"` for Claude Code. Codex ignores its user config for vault distillation and figure analysis, so an explicit model in Nodebook is the way to use the same model across those features.
 - Leave `command` empty for the standard `codex` or `claude` executable. If Nodebook cannot find a CLI that works in your terminal, use `command -v codex` or `command -v claude` on macOS or Linux, or `where.exe codex` or `where.exe claude` on Windows. Set `command` to the absolute executable path. Use single quotes around a Windows path in TOML to keep the backslashes literal.
-- To switch CLIs, change `provider` and clear any previous model or executable override. Save Settings. The next Ask request or new distillation uses the new values.
+- To switch CLIs, change the provider and clear any previous model or command. If you do this in the file, save it. The next Ask request or new distillation uses the new values.
 - The CLI’s active credentials determine billing. For example, if Nodebook inherits `ANTHROPIC_API_KEY`, Claude Code in print mode can use that key for API billing. To use your Claude sign-in, remove the key from Nodebook’s launch environment and relaunch. [Claude Code credential order](https://code.claude.com/docs/en/authentication#authentication-precedence)
 
 ## What each feature uses
@@ -55,7 +55,7 @@ Keyword search and local semantic search work with `provider = "none"`. Enabling
 
 | Symptom | What to check |
 | --- | --- |
-| Ask still opens Settings | Check the provider spelling and save the existing `[talk.chat]` section. Fix any TOML error shown in the editor. |
+| Ask still opens Settings | Check **Who answers questions** in **Settings**. In the file, check the provider spelling and save the existing `[talk.chat]` section. Fix any TOML error shown in the editor. |
 | Nodebook reports that you are signed out | Run the login check above for the selected CLI. Sign in again if needed. |
 | Sign-in works but the model request fails | Clear `model` and retry, or select a model your account can access. Distill checks sign-in before its first model request. The login check alone does not test model access. |
 | Ask finds no passages | Save the note first and include a word from it in the question. Nodebook calls the CLI only after it finds evidence. |
