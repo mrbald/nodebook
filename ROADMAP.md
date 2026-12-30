@@ -26,7 +26,7 @@ This page tracks open product and engineering work, in order. For features you c
 
 ## 3. First use and upkeep
 
-- Update the app from GitHub Releases. Users download new builds by hand today.
+- Let the app install a new version by itself. It can only say that there is one and open the download page. On macOS this needs an Apple Developer signature.
 - Keep a merged vault summary's citation working when its source note is renamed. Without a snapshot, it finds the source by its old path.
 - Establish a repeatable real-provider quality check beside the offline distill evaluation: how many target concepts appear, and whether the sources support each relationship. [Book import measurements](docs/distill-documents.md) · [Quality trials](docs/quality-trials.md)
 

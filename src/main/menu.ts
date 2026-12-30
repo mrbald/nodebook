@@ -1,8 +1,9 @@
-import { app, dialog, shell, Menu } from 'electron'
-import type { BrowserWindow, MenuItemConstructorOptions } from 'electron'
+import { app, dialog, net, shell, Menu } from 'electron'
+import type { BrowserWindow, MenuItemConstructorOptions, MessageBoxOptions, MessageBoxReturnValue } from 'electron'
 import type { MenuState } from '../shared/types'
 import { APP_COMMANDS, type AppCommand, type AppCommandId } from '../shared/commands'
 import { readRecents, clearRecents } from './recents'
+import { newerRelease } from './updates'
 
 /** The project home, used by Help ▸ Learn More / About. A hard-coded constant. */
 const REPO_URL = 'https://github.com/mrbald/nodebook'
@@ -25,6 +26,8 @@ export interface MenuDeps {
   openExternal: (url: string) => void
   /** Show the About box (used on Windows/Linux, which have no app menu). */
   showAbout: () => void
+  /** Ask GitHub for a newer version, and say what it answered. */
+  checkForUpdates: () => void
   /** Forget recent vaults and rebuild the menu. */
   clearRecents: () => void
 }
@@ -55,6 +58,7 @@ export function menuTemplate(d: MenuDeps): MenuItemConstructorOptions[] {
     : [{ label: 'No Recent Vaults', enabled: false }]
 
   const preferences = item('settings')
+  const updates: MenuItemConstructorOptions = { label: 'Check for Updates…', click: () => d.checkForUpdates() }
 
   const appMenu: MenuItemConstructorOptions[] = isMac
     ? [
@@ -62,6 +66,7 @@ export function menuTemplate(d: MenuDeps): MenuItemConstructorOptions[] {
           label: d.appName,
           submenu: [
             { role: 'about' },
+            updates,
             { type: 'separator' },
             preferences,
             { type: 'separator' },
@@ -83,7 +88,7 @@ export function menuTemplate(d: MenuDeps): MenuItemConstructorOptions[] {
 
   const helpExtras: MenuItemConstructorOptions[] = isMac
     ? []
-    : [{ label: 'About Nodebook', click: () => d.showAbout() }]
+    : [updates, { label: 'About Nodebook', click: () => d.showAbout() }]
 
   return [
     ...appMenu,
@@ -150,13 +155,48 @@ export function menuTemplate(d: MenuDeps): MenuItemConstructorOptions[] {
   ]
 }
 
+let checking = false
+
+/** Only the reader starts this: Nodebook never looks by itself. It cannot replace
+ *  its own copy, because the macOS build has no Apple signature. */
+async function checkForUpdates(tell: (options: MessageBoxOptions) => Promise<MessageBoxReturnValue>): Promise<void> {
+  if (checking) return
+  checking = true
+  try {
+    const current = app.getVersion()
+    const newer = await newerRelease(current, (url, init) => net.fetch(url, init))
+    if (!newer) {
+      await tell({ type: 'info', message: 'You have the newest version', detail: `This is Nodebook ${current}.`, buttons: ['OK'] })
+      return
+    }
+    const { response } = await tell({
+      type: 'info',
+      message: `Nodebook ${newer} is available`,
+      detail: `This is Nodebook ${current}. Download the new version and install it over this one. Your notes and settings stay.`,
+      buttons: ['Open Download Page', 'Not Now'],
+      defaultId: 0,
+      cancelId: 1
+    })
+    if (response === 0) await shell.openExternal(`${REPO_URL}/releases/latest`)
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err)
+    await tell({ type: 'warning', message: 'Could not check for updates', detail: why, buttons: ['OK'] })
+  } finally {
+    checking = false
+  }
+}
+
 /** Build + install the application menu. Reads the live recents list; pass a
  *  getter for the window so the menu works regardless of build/create order and
  *  across window recreation, plus the current enabled-state. Call again whenever
  *  recents or the state change. */
 export function buildAppMenu(getWin: () => BrowserWindow | null, state: MenuState): void {
+  const tell = (options: MessageBoxOptions): Promise<MessageBoxReturnValue> => {
+    const win = getWin()
+    return win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)
+  }
   const showAbout = (): void => {
-    void dialog.showMessageBox(getWin() ?? undefined!, {
+    void tell({
       type: 'info',
       title: 'About Nodebook',
       message: 'Nodebook',
@@ -172,6 +212,7 @@ export function buildAppMenu(getWin: () => BrowserWindow | null, state: MenuStat
     send: (cmd, arg) => getWin()?.webContents.send('menu:command', cmd, arg),
     openExternal: (url) => void shell.openExternal(url),
     showAbout,
+    checkForUpdates: () => void checkForUpdates(tell),
     clearRecents: () => {
       clearRecents()
       buildAppMenu(getWin, state)

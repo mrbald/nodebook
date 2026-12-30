@@ -129,3 +129,26 @@ test('the live menu enables note actions once a note is open (states wiring)', a
   await expect.poll(() => menuItemEnabled('File', 'Save')).toBe(true)
   await expect.poll(() => menuItemEnabled('View', 'Knowledge Map')).toBe(true)
 })
+
+test('Check for Updates says what GitHub answered, and opens only the download page', async () => {
+  const check = (answer: { tag?: string; status?: number }) => app.evaluate(async ({ dialog, Menu, net, shell }, { tag, status }) => {
+    const said: string[] = []
+    net.fetch = async () => new Response(JSON.stringify({ tag_name: tag, html_url: 'https://elsewhere.example' }), { status })
+    shell.openExternal = async (url) => { said.push(url) }
+    const shown = new Promise<void>((done) => {
+      dialog.showMessageBox = (async (...args: unknown[]) => {
+        said.push((args.at(-1) as { message: string }).message)
+        setTimeout(done, 50)
+        return { response: 0, checkboxChecked: false }
+      }) as typeof dialog.showMessageBox
+    })
+    Menu.getApplicationMenu()!.items.flatMap((top) => top.submenu?.items ?? [])
+      .find(({ label }) => label === 'Check for Updates…')!.click()
+    await shown
+    return said
+  }, answer)
+  expect(await check({ tag: 'v99.0.0' }))
+    .toEqual(['Nodebook 99.0.0 is available', 'https://github.com/mrbald/nodebook/releases/latest'])
+  expect(await check({ tag: 'v0.0.1' })).toEqual(['You have the newest version'])
+  expect(await check({ status: 500 })).toEqual(['Could not check for updates'])
+})

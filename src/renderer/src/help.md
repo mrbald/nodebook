@@ -225,6 +225,10 @@ Choose **Merge** to add editable notes under `Distilled/` and a converted source
 - **Discard** beside a run deletes its staged copy. For a paused run this loses its progress. For a merged run the vault copies stay, but you lose **Undo merge**. Include the hidden `.distill/` folder in vault backups to keep staged runs and their undo records. Keep the original documents separately.
 - If an older staged text or Markdown source shows damaged characters, choose **Standalone** and open the **Note map**. Open its source document and choose **Locate original…**. Select the original bytes, check the preview and choose **Use reading copy**. This copy is for reading in this app profile. The existing notes, citations and merge still use the historical text. Import the original again for notes based on the corrected text.
 
+## Get a new version
+
+**Check for Updates…** asks GitHub whether there is a newer Nodebook, and can open the page to download it. It is in the **Nodebook** menu on macOS, and in the **Help** menu on Windows and Linux. Nodebook never looks for a new version by itself.
+
 ## Keyboard shortcuts
 
 Use Command on macOS and Ctrl on Windows and Linux with each key below.
