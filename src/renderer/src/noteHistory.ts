@@ -10,6 +10,8 @@ export interface HistoryEntry {
 export interface NoteHistory {
   entries: HistoryEntry[]
   index: number
+  /** The entry a map covers, when Back to the map went to an earlier one. */
+  covered?: number
   /** Every note opened, latest first. Unlike `entries`, going back and on elsewhere forgets nothing. */
   recent: string[]
 }
@@ -43,12 +45,17 @@ export function findStep(
   return null
 }
 
+/** Back to the map: the position is again the one the map was opened from. */
+export function coverNote(history: NoteHistory, index: number): NoteHistory {
+  return { ...history, index, covered: history.index }
+}
+
 /** A closing map uncovers `path`. Back to the map may have left it ahead, and
  *  going there keeps the notes between, which a visit would drop. */
-export function uncoverNote(history: NoteHistory, path: string): NoteHistory {
-  if (history.entries[history.index]?.path === path) return history
-  const ahead = history.entries.map((entry) => entry.path).lastIndexOf(path)
-  return ahead < history.index ? history : { ...history, index: ahead }
+export function uncoverNote({ covered = -1, ...history }: NoteHistory, path: string): NoteHistory {
+  const { entries, index } = history
+  return covered > index && entries[index]?.path !== path && entries[covered]?.path === path
+    ? { ...history, index: covered } : history
 }
 
 /** Follow a renamed note, or every note in a renamed folder. The new name was

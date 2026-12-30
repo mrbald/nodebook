@@ -1,6 +1,7 @@
 import { basename } from 'path'
 import { parser as markdownParser } from '@lezer/markdown'
 import { WikilinkExtension, wikilinkTarget } from '../../shared/markdown/wikilink'
+import { FIELD_NAME } from '../../shared/properties'
 import type { NoteKind } from '../../shared/types'
 import { headerProperties } from './yamlHeader'
 
@@ -80,8 +81,9 @@ function fastTitle(content: string, fallback: string): string {
 const RESERVED_KEY = /^(?:kind|source|cite|hash|document|where|quote|span|chunk|vault-.*)$/
 
 /** A line-level Dataview-style typed field: `key:: value` (also under `>` quotes). */
-const FIELD_RE = /^[ \t>]*([A-Za-z][\w -]*?)\s*::\s*(\S.*?)\s*$/
-const WIKILINK_ONLY = /^\[\[(.+)\]\]$/
+const FIELD_RE = new RegExp(`^[ \\t>]*(${FIELD_NAME}?)\\s*::\\s*(\\S.*?)\\s*$`, 'u')
+/** One link, or several with commas between them: `author:: [[Ada]], [[Bob]]`. */
+const LINKS_ONLY = /^\[\[[^[\]]+\]\](?:\s*,\s*\[\[[^[\]]+\]\])*$/
 
 export function harvest(
   path: string,
@@ -141,10 +143,13 @@ export function harvest(
     const m = FIELD_RE.exec(line)
     if (!m) continue
     const relation = m[1].trim()
-    let object = m[2].trim()
-    const asLink = WIKILINK_ONLY.exec(object)
-    if (asLink) object = wikilinkTarget(asLink[1])
-    if (object && (asLink || !linkedFieldsOnly)) triples.push({ subject: noteName, relation, object, ...(asLink ? {} : { plain: true }) })
+    const value = m[2].trim()
+    if (LINKS_ONLY.test(value)) {
+      for (const [, inner] of value.matchAll(/\[\[([^[\]]+)\]\]/g)) {
+        const object = wikilinkTarget(inner)
+        if (object) triples.push({ subject: noteName, relation, object })
+      }
+    } else if (!linkedFieldsOnly) triples.push({ subject: noteName, relation, object: value, plain: true })
   }
 
   // The YAML header of a note someone wrote. Generated notes keep bookkeeping

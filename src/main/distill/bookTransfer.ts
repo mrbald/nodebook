@@ -6,6 +6,7 @@ import type { BookEntry, BookEvidence, BookExportOptions, BookProvenance } from 
 import { figureMarkdown, figurePath, parseFigurePath, type FigureRef } from '../../shared/figures'
 import { parseCitations, parseDocumentNote } from '../../shared/markdown/noteCitations'
 import { WikilinkExtension } from '../../shared/markdown/wikilink'
+import { FIELD_NAME } from '../../shared/properties'
 import { harvest } from '../harvest'
 import {
   archivedFigureRunIds, archivedVaultRunIds, atomicWrite, contentHash, distillRoot, planRunFiles, readingOutcome,
@@ -69,7 +70,7 @@ function collectProvenance(vault: string, id: string, exchange: BookExchangeReco
 const FRONTMATTER = /^(?:\uFEFF)?---[ \t]*\r?\n[\s\S]*?^---[ \t]*(?:\r?\n|$)(?:\r?\n)?/m
 const NOTE_TITLE = /^# [^\r\n]+(?:\r?\n|$)(?:\r?\n)?/
 const GENERATED_FIELD = /^([A-Za-z][\w -]*)::[ \t]+\[\[.+\]\]\r?$/
-const TYPED_FIELD = /^([ \t>]*[A-Za-z][\w -]*?[ \t]*)::(?=[ \t]*\S)/gm
+const TYPED_FIELD = new RegExp(`^([ \\t>]*${FIELD_NAME}?[ \\t]*)::(?=[ \\t]*\\S)`, 'gmu')
 const FIGURE_IMAGE = /!\[((?:\\.|[^\\\]\r\n])*)\]\(((?:\.\/)?figures\/[a-f0-9]{64}\.(?:png|jpg|gif|webp))\)/g
 const LINK_END = /^\]\((?:\\.|[^\\()\r\n]|\([^()\r\n]*\))*\)/
 const ALLOWED_RELATIONS = new Set<string>([...RELATIONS, 'related_to', 'mentions', 'links_to'])
@@ -91,7 +92,7 @@ function rewriteWiki(body: string, targets: Map<string, string>): string {
     if (node.name === 'Blockquote') return false
     if (node.name !== 'Wikilink') return
     const target = body.slice(node.from + 2, node.to - 2)
-    const marker = target.search(/[|#]/)
+    const marker = target.search(/\\?\||#/)
     const name = (marker < 0 ? target : target.slice(0, marker)).trim()
     const replacement = targets.get(name.toLowerCase())
     const suffix = marker < 0 ? '' : target.slice(marker)

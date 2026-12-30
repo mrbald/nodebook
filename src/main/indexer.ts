@@ -24,9 +24,10 @@ import type { NoteQuery, NoteQueryRow } from '../shared/properties'
 import type { VaultThemesWork } from './vaultThemes.worker'
 
 /** What the notes in an index were last read for (`PRAGMA user_version`): 1 is
- *  `kind`, 2 is header properties and aliases, 3 is plain values. Bump it when
- *  notes already indexed need reading again. */
-const READ_VERSION = 3
+ *  `kind`, 2 is header properties and aliases, 3 is plain values, 4 is property
+ *  names in any alphabet and several links in one property. Bump it when notes
+ *  already indexed need reading again. */
+const READ_VERSION = 4
 
 /** Aliases as `files.aliases` stores them: null for the many notes with none. */
 function aliasColumn(aliases: string[]): string | null {

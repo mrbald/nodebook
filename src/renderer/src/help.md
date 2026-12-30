@@ -61,6 +61,8 @@ The right panel shows which notes link here. Give a link a name when the relatio
 author:: [[Ada Lovelace]]
 ```
 
+For several notes, put commas between the links: `author:: [[Ada Lovelace]], [[Charles Babbage]]`.
+
 You can also record a plain value such as `status:: draft`. It stays text, even if a note is called `draft`. Put fields in the body of the note, outside code blocks, so Nodebook can index them.
 
 Notes from Obsidian and similar editors often start with a block of properties between two `---` lines. Nodebook reads it too. The first `---` must be the first line of the note.

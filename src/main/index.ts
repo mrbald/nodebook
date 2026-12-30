@@ -1,7 +1,7 @@
 import { ResearchCommands } from './research/commands'
 import { codexResearchDependencies } from './research/codex'
 import type { ResearchRequest } from '../shared/research'
-import type { NoteQuery } from '../shared/properties'
+import { FIELD_NAME, type NoteQuery } from '../shared/properties'
 import { handleFigureRequest, searchFigureSources } from './figureProtocol'
 import { registerBookIpc } from './distill/bookIpc'
 import { FigureAnalyses } from './distill/figureAnalysis'
@@ -818,7 +818,7 @@ function registerIpc(): void {
         throw new Error('Only a note in the open vault can be edited from the map.')
       }
       const rel = relation.trim()
-      if (!/^[A-Za-z][\w -]*$/.test(rel)) throw new Error('Invalid relation name')
+      if (!new RegExp(`^${FIELD_NAME}$`, 'u').test(rel)) throw new Error('Invalid relation name')
       const link = withinVault(target) && existsSync(target)
         ? linkText(target, sourcePath, vaultRoot, index.linkResolver()) : target
       if (!link) throw new Error('No link can name that note.')

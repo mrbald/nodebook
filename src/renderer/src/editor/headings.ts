@@ -82,9 +82,10 @@ export function noteHeadings(state: EditorState, tree: Tree): PlacedHeading[] {
   return headings
 }
 
-/** What two spellings of one heading share: no case, no Markdown marks. */
+/** What two spellings of one heading share: no case, no Markdown marks. Inside a
+ *  word `_` is a letter like any other. */
 const plain = (text: string): string =>
-  text.normalize('NFC').toLowerCase().replace(/[*_`~\\[\]]/g, '').replace(/\s+/g, ' ').trim()
+  text.normalize('NFC').toLowerCase().replace(/[*`~\\[\]]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '').replace(/\s+/g, ' ').trim()
 
 export function findHeading<T extends Heading>(headings: T[], target: HeadingTarget): T | undefined {
   if (typeof target === 'number') return headings[target]
@@ -92,7 +93,7 @@ export function findHeading<T extends Heading>(headings: T[], target: HeadingTar
     const wanted = form(target)
     return headings.find((heading) => form(heading.text) === wanted)
   }
-  // `foo_bar` and `foobar` are different headings until nothing closer is found.
+  // The same spelling wins over one that differs only in its marks.
   return match((text) => text.normalize('NFC').toLowerCase().trim()) ?? match(plain)
 }
 

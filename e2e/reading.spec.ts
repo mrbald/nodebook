@@ -18,7 +18,7 @@ test.beforeAll(async () => {
     [
       '# Note',
       '',
-      'A link to [[Real]] and a [[Missing]] one.',
+      'A link to [[Real|the real one]] and a [[Missing]] one.',
       'An external [site](https://example.com).',
       '',
       '```js',
@@ -61,11 +61,12 @@ test('Reading mode hides the ``` fences but keeps the code', async () => {
 })
 
 test('a wikilink to a missing note is marked as a ghost', async () => {
-  await expect(page.locator('.cm-wikilink', { hasText: 'Real' })).not.toHaveClass(/is-ghost/)
+  // A link with its own text shows only that text, as in print.
+  await expect(page.getByText('the real one', { exact: true })).not.toHaveClass(/is-ghost/)
   await expect(page.locator('.cm-wikilink.is-ghost', { hasText: 'Missing' })).toBeVisible()
 })
 
 test('external links are visually distinct (separate class from wikilinks)', async () => {
   await expect(page.locator('.cm-md-link', { hasText: 'site' })).toBeVisible()
-  await expect(page.locator('.cm-wikilink')).toHaveCount(2) // Real + Missing, not the external one
+  await expect(page.locator('.cm-wikilink')).toHaveText(['the real one', 'Missing']) // Real + Missing, not the external one
 })

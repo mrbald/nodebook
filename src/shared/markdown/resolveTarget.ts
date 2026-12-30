@@ -74,14 +74,24 @@ export function targetResolver(
   }
   for (const list of aliasToPaths.values()) list.sort()
 
+  // The first file of each folder, for a name many folders use.
+  const byFolder = new Map<string[], Map<string, string>>()
+  const inFolder = (cands: string[], folder: string): string | undefined => {
+    let first = byFolder.get(cands)
+    if (!first) {
+      first = new Map()
+      for (const path of cands) if (!first.has(folderOf(path))) first.set(folderOf(path), path)
+      byFolder.set(cands, first)
+    }
+    return first.get(folder)
+  }
+
   return (object: string, from: string): ResolvedTarget => {
     const key = targetKey(object)
     const named = suffixToPaths.get(key)
     const cands = named ?? aliasToPaths.get(key)
     if (!cands || cands.length === 0) return { id: `ghost:${object}`, key, ambiguous: false }
     if (cands.length === 1) return { id: cands[0], key, ambiguous: false }
-    const folder = folderOf(from)
-    const sameFolder = cands.find((p) => folderOf(p) === folder)
-    return { id: sameFolder ?? cands[0], key, ambiguous: true, ...(named ? {} : { sharedAlias: true }) }
+    return { id: inFolder(cands, folderOf(from)) ?? cands[0], key, ambiguous: true, ...(named ? {} : { sharedAlias: true }) }
   }
 }

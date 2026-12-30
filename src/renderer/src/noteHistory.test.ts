@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findStep, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote, type NoteHistory } from './noteHistory'
+import { coverNote, findStep, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote, type NoteHistory } from './noteHistory'
 
 const visits = (...paths: string[]): NoteHistory => paths.reduce(visitNote, NO_HISTORY)
 const paths = (history: NoteHistory): string[] => history.entries.map((entry) => entry.path)
@@ -64,11 +64,16 @@ describe('note history', () => {
   })
 
   it('keeps the notes between when a closing map uncovers a later one', () => {
-    const history = { ...visits('/a', '/b', '/c'), index: 0 }
+    const history = coverNote(visits('/a', '/b', '/c'), 0)
     expect(visitNote(uncoverNote(history, '/c'), '/c')).toMatchObject({ entries: history.entries, index: 2 })
-    expect(uncoverNote({ ...visits('/a', '/b', '/c', '/b'), index: 0 }, '/b').index).toBe(3)
-    expect(uncoverNote(history, '/a')).toBe(history)
-    expect(uncoverNote(history, '/new')).toBe(history)
+    expect(uncoverNote(history, '/a').index).toBe(0)
+    expect(uncoverNote(history, '/new').index).toBe(0)
+  })
+
+  it('uncovers the visit the reader left, not another visit to the same note', () => {
+    const twice = visits('/a', '/b', '/c', '/b')
+    expect(uncoverNote(coverNote({ ...twice, index: 1 }, 0), '/b').index).toBe(1)
+    expect(uncoverNote(coverNote(twice, 0), '/b').index).toBe(3)
   })
 
   it('follows a renamed folder on Windows, where separators can differ', () => {

@@ -97,10 +97,10 @@ export function MapView({ content, onOpen }: MapViewProps) {
           {parsed.edges.map((edge, i) => (
             <div key={i} className="map-edge">
               <button type="button" className="map-link"
-                onClick={() => onOpen(linkTo(edge.source, edge.sourceHeading))}>{edge.source}</button>
+                onClick={() => onOpen(linkTo(edge.source, edge.sourceHeading))}>{edge.source || `#${edge.sourceHeading}`}</button>
               <span className="map-edge-rel">{edge.relation}</span>
               <button type="button" className="map-link"
-                onClick={() => onOpen(linkTo(edge.target, edge.targetHeading))}>{edge.target}</button>
+                onClick={() => onOpen(linkTo(edge.target, edge.targetHeading))}>{edge.target || `#${edge.targetHeading}`}</button>
             </div>
           ))}
         </div>

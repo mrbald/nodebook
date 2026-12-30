@@ -1,5 +1,6 @@
 import { parseFigurePath } from '@shared/figures'
 import { figureUrl } from '@shared/figureUrl'
+import { wikilinkAlias } from '@shared/markdown/wikilink'
 import type { EditorState, Extension, Range } from '@codemirror/state'
 import {
   Decoration,
@@ -256,7 +257,7 @@ class WikilinkWidget extends WidgetType {
   toDOM(): HTMLElement {
     const el = document.createElement('span')
     el.className = this.ghost ? 'cm-wikilink is-ghost' : 'cm-wikilink'
-    el.textContent = this.target
+    el.textContent = wikilinkAlias(this.target) ?? this.target
     el.dataset.target = this.target
     if (this.ghost) el.title = 'This note does not exist yet'
     if (this.onOpen) {

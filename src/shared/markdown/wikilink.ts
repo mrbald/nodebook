@@ -32,14 +32,23 @@ export const WikilinkExtension: MarkdownConfig = {
   ]
 }
 
+/** Where the shown text of a link starts. In a table the bar needs a backslash. */
+const BAR = /\\?\|/
+
+/** The text a link shows instead of its target, if it has one. */
+export function wikilinkAlias(inner: string): string | undefined {
+  const at = inner.search(BAR)
+  return at < 0 ? undefined : inner.slice(inner.indexOf('|', at) + 1).trim() || undefined
+}
+
 /** The note a link names: `Target|Alias` and `Target#Heading` both give `Target`. */
 export function wikilinkTarget(inner: string): string {
-  return inner.split('|')[0].split('#')[0].trim()
+  return inner.split(BAR)[0].split('#')[0].trim()
 }
 
 /** The heading a link names: `Target#Heading|Alias` and `#Heading` both give `Heading`. */
 export function wikilinkHeading(inner: string): string | undefined {
-  const target = inner.split('|')[0]
+  const target = inner.split(BAR)[0]
   const at = target.indexOf('#')
   return at < 0 ? undefined : target.slice(at + 1).trim() || undefined
 }

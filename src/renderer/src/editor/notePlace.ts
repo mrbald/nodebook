@@ -1,3 +1,4 @@
+import type { Text } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 
 /** Where a reader was in a note: the cursor or selection, and the scroll position. */
@@ -5,10 +6,10 @@ export interface NotePlace {
   anchor: number
   head: number
   scroll?: ReturnType<EditorView['scrollSnapshot']>
-  /** The selected text, to tell whether the same words are still there. */
-  selected?: string
+  /** The text then, if some of it was selected, to tell whether it has changed. */
+  doc?: Text
   /** For an outline map, which has no cursor: its scroll position and focused row. */
-  map?: { top: number; row: number }
+  map?: { top: number; row: number; label: string }
 }
 
 export const NOTE_START: NotePlace = { anchor: 0, head: 0 }
@@ -20,6 +21,8 @@ function noteView(): EditorView | null {
 
 const mapView = (): HTMLElement | null => document.querySelector<HTMLElement>('.note-content .map-view')
 const mapRows = (map: HTMLElement): HTMLElement[] => [...map.querySelectorAll<HTMLElement>('.map-node-main')]
+/** The words of a row, without the triangle that shows whether it is open. */
+const rowLabel = (row?: HTMLElement): string => (row?.querySelector('.map-node-label') ?? row)?.textContent ?? ''
 
 export function readNotePlace(): NotePlace | undefined {
   const view = noteView()
@@ -27,10 +30,10 @@ export function readNotePlace(): NotePlace | undefined {
     const map = mapView()
     if (!map) return undefined
     const row = mapRows(map).findIndex((button) => button === document.activeElement)
-    return { ...NOTE_START, map: { top: map.scrollTop, row } }
+    return { ...NOTE_START, map: { top: map.scrollTop, row, label: rowLabel(mapRows(map)[row]) } }
   }
-  const { anchor, head, from, to } = view.state.selection.main
-  return { anchor, head, scroll: view.scrollSnapshot(), selected: view.state.sliceDoc(from, to) }
+  const { anchor, head, empty } = view.state.selection.main
+  return { anchor, head, scroll: view.scrollSnapshot(), ...(empty ? {} : { doc: view.state.doc }) }
 }
 
 /** Return to `place`, and put the keyboard in the note if asked. */
@@ -41,14 +44,17 @@ export function showNotePlace(place: NotePlace, focus: boolean): void {
     if (!map) return
     const rows = mapRows(map)
     map.scrollTop = place.map?.top ?? 0
-    if (focus) (rows[place.map?.row ?? 0] ?? rows[0])?.focus({ preventScroll: true })
+    if (!focus) return
+    // Closed branches are open again, so the row can be further down.
+    const same = (row: HTMLElement): boolean => rowLabel(row) === place.map?.label
+    const row = rows.slice(Math.max(place.map?.row ?? 0, 0)).find(same) ?? rows.find(same) ?? rows[0]
+    row?.focus({ preventScroll: true })
     return
   }
   const end = view.state.doc.length
   // If the note changed since, a selection could cover other words, and typing
   // would replace them. Then keep only the cursor.
-  const same = view.state.sliceDoc(Math.min(place.anchor, place.head), Math.max(place.anchor, place.head)) === (place.selected ?? '')
-  const anchor = same ? place.anchor : place.head
+  const anchor = place.doc?.eq(view.state.doc) ? place.anchor : place.head
   view.dispatch({
     selection: { anchor: Math.min(anchor, end), head: Math.min(place.head, end) },
     effects: place.scroll ?? []

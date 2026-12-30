@@ -1,3 +1,5 @@
+import { FIELD_NAME } from '../properties'
+
 /** A quote, on one line, short enough to sit under a citation. */
 export function quoteLine(quote: string): string {
   const flat = quote.replace(/\s+/g, ' ').trim()
@@ -14,7 +16,7 @@ export interface NoteGist {
 
 const FRONTMATTER_RE = /^---\n[\s\S]*?(?:\n---(?:\n|$)|$)/
 /** A line-level `key:: value` field — the same shape `harvest` reads. */
-const FIELD_RE = /^[ \t]*[A-Za-z][\w -]*?\s*::/
+const FIELD_RE = new RegExp(`^[ \\t]*${FIELD_NAME}?\\s*::`, 'u')
 const WIKILINK_RE = /\[\[([^[\]]+)\]\]/g
 /** A bullet or numbered-list marker at the start of a line. */
 const LIST_MARKER_RE = /^(?:[-*+]|\d+[.)])\s+/

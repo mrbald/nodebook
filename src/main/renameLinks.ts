@@ -66,7 +66,7 @@ function headerLength(content: string): number {
 }
 
 function linkSite(content: string, from: number, to: number, quote = ''): Site | null {
-  const raw = content.slice(from + 2, to - 2).split(/[|#]/, 1)[0]
+  const raw = content.slice(from + 2, to - 2).split(/\\?\||#/, 1)[0]
   const text = raw.trim()
   if (!text) return null
   const start = from + 2 + raw.length - raw.trimStart().length

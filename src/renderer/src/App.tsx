@@ -36,7 +36,7 @@ import { ipcMessage } from './ipcMessage'
 import { MapView } from './MapView'
 import { ConfigEditor } from './editor/ConfigEditor'
 import { NOTE_START, readNotePlace, showNotePlace, type NotePlace } from './editor/notePlace'
-import { findStep, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote } from './noteHistory'
+import { coverNote, findStep, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote } from './noteHistory'
 import { QuickOpen } from './QuickOpen'
 import type { QuickRow } from './quickRows'
 import { propertyHits } from './propertySearch'
@@ -304,7 +304,7 @@ export default function App() {
   // The notes shown in this window, for Back, Forward and the ⌘K box.
   const [history, setHistory] = useState(NO_HISTORY)
   // The place to show once the note being opened is on screen.
-  const placeToShow = useRef<{ place: NotePlace; focus: boolean } | null>(null)
+  const placeToShow = useRef<{ path: string; place: NotePlace; focus: boolean } | null>(null)
   const navigation = useRef(false)
   const navigationVersion = useRef(0)
   const [navigating, setNavigating] = useState(false)
@@ -800,6 +800,8 @@ export default function App() {
   }
 
   const { ready: talkReady, searchSemantic } = talk
+  // A saved note can gain or lose the value searched for.
+  const propertyEpoch = parseProperty(query.trim()) ? graphEpoch : 0
   useEffect(() => {
     const q = query.trim()
     if (!q) {
@@ -830,7 +832,7 @@ export default function App() {
       ignore = true
       clearTimeout(t)
     }
-  }, [query, talkReady, searchSemantic, vault])
+  }, [query, talkReady, searchSemantic, vault, propertyEpoch])
 
   const noteByPath = useMemo(() => new Map(files.map((f) => [f.path, f])), [files])
   const openPathInEditor = useCallback((path: string, trigger?: HTMLElement | SVGElement): void => {
@@ -846,7 +848,7 @@ export default function App() {
       setDistillRun(readerOrigin.book)
       setGraphOpen(readerOrigin.book === null)
       setReaderOrigin(null)
-      setHistory((h) => ({ ...h, index: readerOrigin.historyIndex }))
+      setHistory((h) => coverNote(h, readerOrigin.historyIndex))
       return true
     })
   }
@@ -862,7 +864,7 @@ export default function App() {
     const entry = history.entries[history.index]
     if (covered.current === noteEpoch && entry?.path === shownPath && entry.place) {
       // Whatever covered it decides where the focus goes.
-      placeToShow.current ??= { place: entry.place, focus: false }
+      placeToShow.current ??= { path: shownPath, place: entry.place, focus: false }
     }
     covered.current = null
     setHistory((h) => visitNote(h, shownPath))
@@ -880,7 +882,7 @@ export default function App() {
     if (step === null || !file) return
     void navigate(async () => {
       if (await readAndOpen(file) === null) return null
-      placeToShow.current = { place: entry.place ?? NOTE_START, focus: true }
+      placeToShow.current = { path: entry.path, place: entry.place ?? NOTE_START, focus: true }
       // An outline map left as Code comes back as Code.
       if (entry.place && !entry.place.map) setCodeMap(entry.path)
       if (step > history.index && (graphOpen || distillRun)) {
@@ -903,7 +905,8 @@ export default function App() {
     const frame = requestAnimationFrame(() => {
       const next = placeToShow.current
       placeToShow.current = null
-      if (next) showNotePlace(next.place, next.focus)
+      // Another note may have opened meanwhile.
+      if (next?.path === shownPath) showNotePlace(next.place, next.focus)
     })
     return () => cancelAnimationFrame(frame)
   }, [navigating, noteEpoch, shownPath])
@@ -1883,7 +1886,7 @@ export default function App() {
     if (row.kind === 'command') runCommandByName(row.command.cmd, row.command.arg)
     else if (row.kind === 'search') searchFor(row.text)
     else if (row.file.path !== shownPath) {
-      placeToShow.current = { place: NOTE_START, focus: true }
+      placeToShow.current = { path: row.file.path, place: NOTE_START, focus: true }
       void openFile(row.file).then((content) => {
         if (content === null) placeToShow.current = null
       })

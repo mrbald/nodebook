@@ -33,6 +33,7 @@ describe('renamePlanner', () => {
     ['a heading', '[[Old#Part 2]]', '[[New#Part 2]]'],
     ['a heading and an alias', '[[Old#Part 2|here]]', '[[New#Part 2|here]]'],
     ['padding', '[[ Old | x ]]', '[[ New | x ]]'],
+    ['an alias in a table', '| a |\n| - |\n| [[Old\\|x]] |', '| a |\n| - |\n| [[New\\|x]] |'],
     ['a written extension', '[[Old.md]]', '[[New.md]]'],
     ['a typed field', 'supports:: [[Old]]', 'supports:: [[New]]'],
     ["a link in the reader's own quote", '> as [[Old]] says', '> as [[New]] says'],

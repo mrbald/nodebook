@@ -33,6 +33,26 @@ describe('harvest', () => {
     expect(triples).toContainEqual({ subject: 'Paper', relation: 'status', object: 'draft', plain: true })
   })
 
+  it('reads a property name in any alphabet', () => {
+    const { triples } = harvest('/v/A.md', 'дата:: 1815\nétat civil:: née\n1st:: no\n')
+    expect(triples).toEqual([
+      { subject: 'A', relation: 'дата', object: '1815', plain: true },
+      { subject: 'A', relation: 'état civil', object: 'née', plain: true }
+    ])
+  })
+
+  it('reads several links with commas as several values, and a sentence as text', () => {
+    const typed = (line: string): string[] => harvest('/v/A.md', line).triples
+      .filter(({ relation }) => relation === 'author').map(({ object, plain }) => plain ? `text ${object}` : object)
+    expect(typed('author:: [[Ada|Countess]], [[Bob]]')).toEqual(['Ada', 'Bob'])
+    expect(typed('author:: [[Ada]] and [[Bob]]')).toEqual(['text [[Ada]] and [[Bob]]'])
+  })
+
+  it('names the note of a link with its own text in a table', () => {
+    expect(harvest('/v/A.md', '| Who |\n| --- |\n| [[Ada\\|her]] |\n').triples)
+      .toEqual([{ subject: 'A', relation: 'links_to', object: 'Ada' }])
+  })
+
   it('does not extract links or fields inside fenced code blocks', () => {
     const doc = ['```', 'see [[NotALink]]', 'key:: not a field', '```', 'real [[Link]]'].join('\n')
     const { triples } = harvest('/v/A.md', doc)

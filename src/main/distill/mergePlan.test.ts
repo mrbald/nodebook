@@ -83,6 +83,8 @@ describe('rewriteLinks', () => {
 
   it('keeps the alias and the heading anchor', () => {
     expect(rewriteLinks('[[Faction|factions]]', renames)).toBe('[[Faction (Federalist)|factions]]')
+    // A table cell needs a backslash before the bar.
+    expect(rewriteLinks('| [[Faction\\|factions]] |', renames)).toBe('| [[Faction (Federalist)\\|factions]] |')
     expect(rewriteLinks('[[Faction#Causes]]', renames)).toBe('[[Faction (Federalist)#Causes]]')
     expect(rewriteLinks('[[Faction#Causes|why]]', renames)).toBe(
       '[[Faction (Federalist)#Causes|why]]'
