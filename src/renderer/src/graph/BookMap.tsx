@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import type { BookLinkEvidence, BookOverview, BookThemeDetails, BookThemeSummary } from '@shared/types'
 import { StatusSelect } from '../StatusSelect'
 import { StagedNoteView } from '../StagedNoteView'
@@ -90,7 +90,13 @@ function backLabel(parent: Visit): string {
   }
 }
 
+/** What the window can ask of an open book. */
+export interface BookMapHandle {
+  openNote: (path: string, title: string) => void
+}
+
 export function BookMap({
+  ref,
   runId,
   title = runId,
   gallery,
@@ -108,6 +114,7 @@ export function BookMap({
   active = true,
   vaultRevision
 }: {
+  ref?: Ref<BookMapHandle>
   runId: string
   title?: string
   gallery?: string
@@ -184,6 +191,11 @@ export function BookMap({
     if (theme) trail.push(themeCrumb(theme))
     goTo({ kind: 'note', path, label, trail, backLabel }, origin)
   }
+
+  useImperativeHandle(ref, () => ({
+    openNote: (path, title) => openStagedNote(path, title, backLabel(current),
+      document.activeElement instanceof HTMLElement ? document.activeElement : undefined)
+  }))
 
   const openGraphNote: GraphProps['onOpenInEditor'] = (path, trigger, node) => {
     const origin = trigger ?? (document.activeElement instanceof HTMLElement || document.activeElement instanceof SVGElement

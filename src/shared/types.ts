@@ -652,6 +652,8 @@ export interface DistillMergeStatus {
   merged: boolean
   folder?: string
   count?: number
+  /** The merged document's own note, unless it moved since. */
+  document?: string
 }
 
 /** What a rename would do to links, for the question asked before it. */

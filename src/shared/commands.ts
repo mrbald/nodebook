@@ -30,6 +30,7 @@ export const APP_COMMANDS = [
   { cmd: 'mode-reading', label: 'Reading', accelerator: 'CmdOrCtrl+3', enabled: (s) => s.hasNote },
   { cmd: 'toggle-read', label: 'Toggle Reading', accelerator: 'CmdOrCtrl+E', enabled: (s) => s.hasNote },
   { cmd: 'map', label: 'Knowledge Map', accelerator: 'CmdOrCtrl+G', enabled: (s) => s.hasNote },
+  { cmd: 'suggest-outline', label: 'Suggest an Outline…', enabled: (s) => s.hasVault },
   { cmd: 'ask', label: 'Ask Your Notes', enabled: (s) => s.canAsk },
   // Not ⌘[ and ⌘]: those indent text in the editor.
   { cmd: 'go-back', label: 'Back', accelerator: 'CmdOrCtrl+Alt+Left', enabled: (s) => s.canGoBack },
