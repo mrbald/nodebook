@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { parser as markdownParser } from '@lezer/markdown'
 import type { BookEntry, BookEvidence, BookExportOptions, BookProvenance } from '../../shared/bookExchange'
 import { figureMarkdown, figurePath, parseFigurePath, type FigureRef } from '../../shared/figures'
 import { parseCitations, parseDocumentNote } from '../../shared/markdown/noteCitations'
-import { WikilinkExtension } from '../../shared/markdown/wikilink'
-import { FIELD_NAME } from '../../shared/properties'
+import { noteParser } from '../../shared/markdown/noteParser'
+import { readField } from '../../shared/properties'
 import { harvest } from '../harvest'
 import {
   archivedFigureRunIds, archivedVaultRunIds, atomicWrite, contentHash, distillRoot, planRunFiles, readingOutcome,
@@ -70,11 +69,9 @@ function collectProvenance(vault: string, id: string, exchange: BookExchangeReco
 const FRONTMATTER = /^(?:\uFEFF)?---[ \t]*\r?\n[\s\S]*?^---[ \t]*(?:\r?\n|$)(?:\r?\n)?/m
 const NOTE_TITLE = /^# [^\r\n]+(?:\r?\n|$)(?:\r?\n)?/
 const GENERATED_FIELD = /^([A-Za-z][\w -]*)::[ \t]+\[\[.+\]\]\r?$/
-const TYPED_FIELD = new RegExp(`^([ \\t>]*${FIELD_NAME}?[ \\t]*)::(?=[ \\t]*\\S)`, 'gmu')
 const FIGURE_IMAGE = /!\[((?:\\.|[^\\\]\r\n])*)\]\(((?:\.\/)?figures\/[a-f0-9]{64}\.(?:png|jpg|gif|webp))\)/g
 const LINK_END = /^\]\((?:\\.|[^\\()\r\n]|\([^()\r\n]*\))*\)/
 const ALLOWED_RELATIONS = new Set<string>([...RELATIONS, 'related_to', 'mentions', 'links_to'])
-const parser = markdownParser.configure([WikilinkExtension])
 
 function metadataLength(text: string): number {
   const header = FRONTMATTER.exec(text)
@@ -88,7 +85,7 @@ function trimBlankLines(text: string): string {
 function rewriteWiki(body: string, targets: Map<string, string>): string {
   const pieces: string[] = []
   let from = 0
-  parser.parse(body).iterate({ enter(node) {
+  noteParser.parse(body).iterate({ enter(node) {
     if (node.name === 'Blockquote') return false
     if (node.name !== 'Wikilink') return
     const target = body.slice(node.from + 2, node.to - 2)
@@ -192,11 +189,17 @@ function nativeBody(content: string): string {
  * fields for the validated graph. Fenced examples are already inert. */
 function inertTypedFields(body: string): string {
   const code: [number, number][] = []
-  parser.parse(body).iterate({ enter(node) {
+  noteParser.parse(body).iterate({ enter(node) {
     if (node.name === 'FencedCode' || node.name === 'CodeBlock') code.push([node.from, node.to])
   } })
-  return body.replace(TYPED_FIELD, (line, prefix: string, offset: number) =>
-    code.some(([start, end]) => offset >= start && offset < end) ? line : `${prefix}\\::`)
+  let from = 0
+  return body.split('\n').map((line) => {
+    const start = from
+    from += line.length + 1
+    if (code.some(([a, b]) => start < b && start + line.length > a)) return line
+    const field = readField(line)
+    return field?.value ? `${line.slice(0, field.at)}\\${line.slice(field.at)}` : line
+  }).join('\n')
 }
 
 async function exportFigures(vault: string, id: string, refs: FigureRef[]) {
@@ -401,7 +404,9 @@ export function importReading(vault: string, { book, images }: BookBundle): stri
       fields.add(`${relation}:: [[${names.get(target)}]]`)
     }
     for (const theme of membership.get(entry.id) ?? []) fields.add(`part_of:: [[${names.get(theme)}]]`)
-    const body = rewriteWiki(rewriteImages(inertTypedFields(book.bodies[entry.id]), figurePaths).text, names)
+    const body = inertTypedFields(
+      // A link can turn into plain words here, and those can look like a field.
+      rewriteWiki(rewriteImages(book.bodies[entry.id], figurePaths).text, names))
     const members = entry.kind === 'theme' ? entry.members.map((member) => `- ${names.get(member)}`).join('\n') : ''
     const content = [fm.join('\n'), `# ${entry.title}`, [...fields].join('\n'), members, body].filter(Boolean).join('\n\n') + '\n'
     return { name, fileName: `${name}.md`, content }

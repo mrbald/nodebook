@@ -98,10 +98,12 @@ describe('portable staged books', () => {
 
   it('keeps a field in the text of a book from becoming a property, in any alphabet', () => {
     const input = fixture()
-    input.book.bodies.n2 = 'status:: draft\nдата:: 1815\nétat:: prêt'
+    input.book.bodies.n2 = 'status:: draft\nдата:: 1815\nétat:: prêt\nпроект::\u00a0[[n1]]\n[[x|тема]]:: [[n1]]\n\nCode:\n\n    год:: 1815\n'
     const notes = readRunNotes(vault, importReading(vault, decodeBook(encodeBook(input))))
     const theme = notes.find((note) => note.name === '2 Café')!
-    expect(theme.content).toContain('status\\:: draft\nдата\\:: 1815\nétat\\:: prêt')
+    expect(theme.content).toContain('status\\:: draft\nдата\\:: 1815\nétat\\:: prêt\nпроект\\::\u00a0[[Café]]\nтема\\:: [[Café]]')
+    expect(theme.content).toContain('\n    год:: 1815')
+    expect(harvest('/v/T.md', theme.content).triples.map(({ relation }) => relation)).not.toContain('тема')
   })
 
   it('removes local headers and turns positions into exact code point spans', async () => {

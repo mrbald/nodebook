@@ -21,9 +21,9 @@ export const NO_HISTORY: NoteHistory = { entries: [], index: -1, recent: [] }
 /** A note came on screen. The one already current adds nothing. */
 export function visitNote(history: NoteHistory, path: string): NoteHistory {
   const recent = [path, ...history.recent.filter((other) => other !== path)]
-  if (history.entries[history.index]?.path === path) return { ...history, recent }
-  const entries = [...history.entries.slice(0, history.index + 1), { path }]
-  return { entries, index: entries.length - 1, recent }
+  const { entries, index } = history
+  if (entries[index]?.path === path) return { entries, index, recent }
+  return { entries: [...entries.slice(0, index + 1), { path }], index: index + 1, recent }
 }
 
 export function keepPlace(history: NoteHistory, path: string, place?: NotePlace): NoteHistory {
@@ -52,10 +52,13 @@ export function coverNote(history: NoteHistory, index: number): NoteHistory {
 
 /** A closing map uncovers `path`. Back to the map may have left it ahead, and
  *  going there keeps the notes between, which a visit would drop. */
-export function uncoverNote({ covered = -1, ...history }: NoteHistory, path: string): NoteHistory {
-  const { entries, index } = history
-  return covered > index && entries[index]?.path !== path && entries[covered]?.path === path
-    ? { ...history, index: covered } : history
+export function uncoverNote({ covered, ...history }: NoteHistory, path: string): NoteHistory {
+  return covered !== undefined && history.entries[covered]?.path === path ? { ...history, index: covered } : history
+}
+
+/** Back or Forward to an entry. */
+export function goToEntry({ entries, recent }: NoteHistory, index: number): NoteHistory {
+  return { entries, index, recent }
 }
 
 /** Follow a renamed note, or every note in a renamed folder. The new name was

@@ -24,8 +24,7 @@
  */
 
 import { noteName } from './link'
-import { parser as markdownParser } from '@lezer/markdown'
-import { WikilinkExtension } from '../../shared/markdown/wikilink'
+import { noteParser } from '../../shared/markdown/noteParser'
 
 /** What a merge would do with one staged note. */
 export type MergeAction = 'new' | 'identical' | 'collides'
@@ -149,7 +148,6 @@ export function mergePlan(
 
 /** `[[target]]`, `[[target|alias]]`, `[[target#heading]]` — the same shape the
  *  editor, `harvest()` and `markdownRender` all read. */
-const markdown = markdownParser.configure([WikilinkExtension])
 
 /**
  * Re-point every `[[link]]` whose target was renamed by the merge plan, leaving
@@ -171,7 +169,7 @@ export function rewriteLinks(content: string, renames: Map<string, string>): str
   const header = /^---\n[\s\S]*?\n---(?:\n|$)/.exec(content)?.[0].length ?? 0
   const chunks: string[] = []
   let from = 0
-  markdown.parse(content.slice(header)).iterate({ enter(node) {
+  noteParser.parse(content.slice(header)).iterate({ enter(node) {
     if (node.name === 'Blockquote') return false
     if (node.name !== 'Wikilink') return
     const start = node.from + header

@@ -25,7 +25,7 @@ test.beforeAll(async () => {
     // Sorts before the note at the top of the vault, and must not be taken for it.
     'a/Ada': '# The other Ada\n',
     Engine: '# Engine\n\nstatus:: active\nworks_with:: [[Countess]]\nauthor:: [[Countess]]\n',
-    Loom: '---\nStatus: Active\nauthor: "[[Ada]]"\n---\n# Loom\n',
+    Loom: '---\n"price [USD]": 10\nStatus: Active\nauthor: "[[Ada]]"\n---\n# Loom\n',
     Notes: '# Notes\n\nstatus:: done\nauthor:: Ada\n',
     Prose: '# Prose\n\nThe status is active. In C++ this is std::vector.\n'
   }
@@ -113,6 +113,14 @@ test('the right panel searches for a property or its value, and links still open
   await expect(box).toHaveValue('works_with::')
   await expect(panel.getByRole('button', { name: 'Countess', exact: true })).toHaveCount(0)
   await expect(panel.locator('.backlinks-item').first()).toHaveText('Engine')
+})
+
+test('a property the search box would read otherwise is not a button', async () => {
+  await tree('Loom').click()
+  const panel = page.getByRole('complementary', { name: 'Note connections' })
+  await expect(panel.getByText('price [USD]')).toBeVisible()
+  await expect(panel.getByRole('button', { name: '10', exact: true })).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: 'Active', exact: true })).toBeVisible()
 })
 
 test('the quick open box offers the same search', async () => {

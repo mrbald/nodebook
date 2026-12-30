@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseProperty } from './properties'
+import { parseProperty, readField } from './properties'
 
 describe('parseProperty', () => {
   it.each([
@@ -28,4 +28,17 @@ describe('parseProperty', () => {
     'leaves %j to the words search', (text) => {
       expect(parseProperty(text)).toBeNull()
     })
+})
+
+describe('readField', () => {
+  it('reads a property line, and is quick on a long line that is not one', () => {
+    expect(readField('> date of birth\t:: 1815 ')).toEqual({ name: 'date of birth', value: '1815', at: 16 })
+    expect(readField('a::')).toEqual({ name: 'a', value: '', at: 1 })
+    expect(readField('1st:: no')).toBeNull()
+    expect(readField('- a:: no')).toBeNull()
+    const start = performance.now()
+    expect(readField(`дата${' '.repeat(200_000)}x`)).toBeNull()
+    expect(readField(`дата${' '.repeat(200_000)}x::`)?.value).toBe('')
+    expect(performance.now() - start).toBeLessThan(200)
+  })
 })

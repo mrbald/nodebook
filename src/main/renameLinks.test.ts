@@ -44,6 +44,7 @@ describe('renamePlanner', () => {
 
   it.each([
     ['inline code', '`[[Old]]`'],
+    ['code in a table', '| a | b |\n| - | - |\n| ` | `[[Old\\|x]]` |'],
     ['a fenced block', '```\n[[Old]]\n```'],
     ['an indented block', 'Text\n\n    [[Old]]\n'],
     ['plain text', 'Old is a word, and author:: Old is a value'],

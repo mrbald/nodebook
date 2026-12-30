@@ -9,7 +9,7 @@ export interface NotePlace {
   /** The text then, if some of it was selected, to tell whether it has changed. */
   doc?: Text
   /** For an outline map, which has no cursor: its scroll position and focused row. */
-  map?: { top: number; row: number; label: string }
+  map?: { top: number; at?: string; label: string }
 }
 
 export const NOTE_START: NotePlace = { anchor: 0, head: 0 }
@@ -30,8 +30,8 @@ export function readNotePlace(): NotePlace | undefined {
   if (!view) {
     const map = mapView()
     if (!map) return undefined
-    const row = mapRows(map).findIndex((button) => button === document.activeElement)
-    return { ...NOTE_START, map: { top: map.scrollTop, row, label: rowLabel(mapRows(map)[row]) } }
+    const row = mapRows(map).find((button) => button === document.activeElement)
+    return { ...NOTE_START, map: { top: map.scrollTop, at: row?.dataset.at, label: rowLabel(row) } }
   }
   const { anchor, head, empty } = view.state.selection.main
   return { anchor, head, scroll: view.scrollSnapshot(), ...(empty ? {} : { doc: view.state.doc }) }
@@ -46,9 +46,9 @@ export function showNotePlace(place: NotePlace, focus: boolean): void {
     const rows = mapRows(map)
     map.scrollTop = place.map?.top ?? 0
     if (!focus) return
-    // Closed branches are open again, so the row can be further down.
-    const same = (row: HTMLElement): boolean => rowLabel(row) === place.map?.label
-    const row = rows.slice(Math.max(place.map?.row ?? 0, 0)).find(same) ?? rows.find(same) ?? rows[0]
+    // The outline can have changed. Then look for the same words elsewhere.
+    const same = rows.filter((row) => rowLabel(row) === place.map?.label)
+    const row = same.find(({ dataset }) => dataset.at === place.map?.at) ?? same[0] ?? rows[0]
     row?.focus({ preventScroll: true })
     return
   }

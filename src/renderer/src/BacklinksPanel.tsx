@@ -8,6 +8,13 @@ import { parseProperty } from '@shared/properties'
 import { HeadingList } from './HeadingList'
 import type { Outline } from './editor/headings'
 
+/** Does a search for this property, or for this value of it, mean what it says?
+ *  A name in a YAML header can hold characters the search box reads otherwise. */
+function searchable(relation: string, value?: string): boolean {
+  const read = parseProperty(value === undefined ? `${relation}::` : `${relation}:: ${value}`)
+  return read?.property === relation && (value === undefined ? !read.value : !!read.value?.plain && read.value.text === value)
+}
+
 interface Props {
   active: MarkdownFile
   files: MarkdownFile[]
@@ -224,13 +231,13 @@ export function BacklinksPanel({
           <h2>{hasProperties ? 'Links & properties' : 'Linked notes'}</h2>
           {outboundGroups.map(([relation, items]) => (
             <div key={relation}>
-              {relation === 'links_to' || !parseProperty(`${relation}::`)
+              {relation === 'links_to' || !searchable(relation)
                 ? hasProperties && <h3 className="outbound-relation" title={relation}>{relationLabel(relation)}</h3>
                 : <h3 className="outbound-relation">
                     <button type="button" className="property-search" title={`Search for ${relation}::`}
                       onClick={() => onSearch(`${relation}::`)}>{relationLabel(relation)}</button>
                   </h3>}
-              {items.sort(compareRows).map(item => item.plain && parseProperty(`${relation}:: ${item.label}`)
+              {items.sort(compareRows).map(item => item.plain && searchable(relation, item.label)
                 ? <button key={`text:${item.label}`} type="button" className="inspector-row outbound-item property-search"
                     title={`Search for ${relation}:: ${item.label}`}
                     onClick={() => onSearch(`${relation}:: ${item.label}`)}>{item.label}</button>
