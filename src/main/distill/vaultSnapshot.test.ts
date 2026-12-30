@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { unzipSync, strFromU8 } from 'fflate'
@@ -138,6 +138,13 @@ describe('vault snapshots through the distillation pipeline', () => {
     expect(resolve(a)?.kind).toBe('snapshot')
     expect(readVaultCitation(root, visibleSource, a.start, a.end, a.quote!)?.kind).toBe('snapshot')
     expect(previousVaultOutputs(root)).toEqual(new Set(merged.written))
+
+    // The reader can rename that source. Other text under a new name is not the source.
+    const renamed = join(root, 'My vault in June.md')
+    renameSync(visibleSource, renamed)
+    expect(readVaultCitation(root, renamed, a.start, a.end, a.quote!)?.kind).toBe('snapshot')
+    appendFileSync(renamed, 'More.\n')
+    expect(readVaultCitation(root, renamed, a.start, a.end, a.quote!)).toBeNull()
   })
 
   it('falls back to the snapshot when a live note is replaced with a file symlink', async ({ skip }) => {

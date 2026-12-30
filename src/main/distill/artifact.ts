@@ -1006,7 +1006,10 @@ export function readVaultCitation(
   if (!source?.vaultSnapshot) return null
   if (sourcePath) {
     const manifest = readMergeManifest(vaultRoot, id) ?? parseMergeManifest(vaultRoot, id, join(archive, 'merge.json'))
-    if (!manifest?.files.some((file) => file.action === 'shared' && join(vaultRoot, file.path) === sourcePath)) return null
+    // A source the reader has renamed since then still has the bytes of the receipt.
+    const hash = sha1(bytes!)
+    if (!manifest?.files.some((file) => file.action === 'shared' &&
+      (join(vaultRoot, file.path) === sourcePath || file.hash === hash))) return null
   }
   if (vaultRootIdentity(vaultRoot) !== identity) return null
   const offset = renderDocumentNote(source).citeOffset
