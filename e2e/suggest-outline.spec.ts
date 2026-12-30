@@ -336,7 +336,8 @@ test('works by keyboard alone in a small window with a long tree', async () => {
   await launch(notes)
   await resize(550, 420)
   await open('Hub')
-  await page.locator('.note-content .cm-content').click()
+  // The middle of this note is a list of links, and a click on one opens it.
+  await page.locator('.note-content .cm-line').first().click()
   await suggest()
   await expect(save()).toHaveText('Save outline (57 notes)')
   const centre = dialog().getByRole('combobox', { name: 'Start from' })
