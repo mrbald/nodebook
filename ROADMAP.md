@@ -23,7 +23,6 @@ This page tracks open product and engineering work, in order. For features you c
 ## 2. First use and upkeep
 
 - Let the app install a new version by itself. It can only say that there is one and open the download page. On macOS this needs an Apple Developer signature.
-- Keep a merged vault summary's citation working when its source note is renamed. Without a snapshot, it finds the source by its old path.
 
 ## Not now
 
