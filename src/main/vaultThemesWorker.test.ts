@@ -63,3 +63,23 @@ it('retries a worker that read before a committed note revision, then caches onl
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+it('stops an outline suggestion that is no longer wanted', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'outline-worker-'))
+  const index = new VaultIndex(join(root, 'index.db'))
+  const worker = new HeldWorker()
+  makeWorker.mockReset().mockReturnValue(worker)
+  const controller = new AbortController()
+  try {
+    const options = { centre: join(root, 'Note.md') }
+    const pending = index.suggestOutline(root, null, options, controller.signal)
+    await vi.waitFor(() => expect(makeWorker).toHaveBeenCalledOnce())
+    expect(makeWorker.mock.calls[0][0].workerData).toMatchObject({ root, semantic: null, outline: options })
+    controller.abort()
+    await expect(pending).resolves.toBeNull()
+    expect(worker.terminate).toHaveBeenCalledOnce()
+  } finally {
+    index.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})

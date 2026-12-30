@@ -125,6 +125,74 @@ export interface VaultThemesData {
   embeddedCount: number
 }
 
+/** One note in a suggested outline. */
+export interface OutlineNote {
+  path: string
+  title: string
+  /** The outline has it. Shown so new notes have a place, never added again. */
+  known?: true
+  /** Only similar meaning joins it to the note above it, not a link. */
+  similar?: true
+  /** Whether to tick it at first. Similar notes and notes under them are not. */
+  ticked: boolean
+  children: OutlineNote[]
+  /** Children not listed. To list more, ask again with this path in `more`. */
+  more: number
+}
+
+/** A relationship written in a note, as `[[from]] relation [[to]]`. */
+export interface OutlineLink {
+  from: string
+  relation: string
+  to: string
+}
+
+/** What an outline is missing. With no outline, that is all of it. */
+export interface OutlineSuggestion {
+  notes: OutlineNote[]
+  /** First-level notes not listed. Ask again with `''` in `more`. */
+  more: number
+  /** Links the tree does not show, strongest first. */
+  links: OutlineLink[]
+  /** The best-connected notes, to offer as another centre. */
+  centres: { path: string; title: string }[]
+}
+
+export interface OutlineRequest {
+  /** A note to start from. A book starts from its themes. */
+  centre?: string
+  /** The `.map.md` to add to. */
+  outline?: string
+  /** A staged run, to suggest from a book that is not merged. */
+  runId?: string
+  /** Paths to list more notes under. Each mention lists another few. */
+  more?: string[]
+}
+
+export interface OutlinePreview extends OutlineSuggestion {
+  /** The outline's text when this was made. Saving compares the file with it. */
+  base: string
+  /** Why this cannot be saved, in words for the reader. */
+  blocked?: string
+}
+
+export interface SaveOutlineRequest {
+  /** An existing outline and the `base` its suggestion had, or a new name. A
+   *  new outline goes beside the `beside` note, or in the vault's top folder. */
+  file: { path: string; base: string } | { name: string; beside?: string }
+  /** The ticked notes in tree order, each with the note above it in the tree. */
+  notes: { path: string; parent: string | null }[]
+  /** The suggestion's links. Only those between notes in the outline are used. */
+  links: OutlineLink[]
+}
+
+export type SaveOutlineResult =
+  /** `skipped` are notes no link can name, or that are gone. */
+  | { status: 'saved'; path: string; added: number; skipped: string[] }
+  | { status: 'taken' }
+  | { status: 'changed' }
+  | { status: 'refused'; reason: string }
+
 /** A real staged note, identified by its path within the selected run. */
 export interface BookNoteRef {
   id: string

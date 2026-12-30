@@ -26,10 +26,14 @@ import type {
   GraphData,
   MenuState,
   Outbound,
+  OutlinePreview,
+  OutlineRequest,
   RenamePlan,
   RenameResult,
   SameAsTwin,
   SaveFileResult,
+  SaveOutlineRequest,
+  SaveOutlineResult,
   SearchHit,
   Settings,
   StagedNoteRead,
@@ -77,6 +81,9 @@ export interface NodebookApi {
   ) => Promise<GraphData>
   vaultThemes: (root: string, id: string) => Promise<VaultThemesData | null>
   cancelVaultThemes: (id: string) => void
+  suggestOutline: (root: string, id: string, request: OutlineRequest) => Promise<OutlinePreview | null>
+  cancelSuggestOutline: (id: string) => void
+  saveOutline: (root: string, request: SaveOutlineRequest) => Promise<SaveOutlineResult>
   onVaultThemesChanged: (cb: () => void) => () => void
   typeRelation: (sourcePath: string, relation: string, target: string) => Promise<boolean>
   talkStatus: () => Promise<TalkStatus>

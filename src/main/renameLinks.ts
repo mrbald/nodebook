@@ -59,7 +59,7 @@ const escapeYaml = (text: string, quote: string): string =>
 const isMap = (path: string): boolean => /\.map\.md$/i.test(path)
 
 /** Length of a real YAML header. A note can also open with a `---` rule. */
-function headerLength(content: string): number {
+export function headerLength(content: string): number {
   const match = HEADER.exec(content)
   const first = match?.[1].split('\n').find((line) => line.trim() && !line.startsWith('#'))
   return match && first && /^[^\s:-][^:]*:(?:\s|$)/.test(first) ? match[0].length : 0
