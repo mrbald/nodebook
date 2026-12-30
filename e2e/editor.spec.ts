@@ -107,7 +107,7 @@ test('the backlinks panel lists linking notes and navigates', async () => {
   // We are on Graph Model.md (from the previous test); welcome.md and
   // projects/Roadmap.md both link to it.
   const panel = page.locator('.backlinks')
-  await expect(panel.locator('.backlinks-relation', { hasText: 'links_to' })).toBeVisible()
+  await expect(panel.getByRole('heading', { name: 'Backlinks', exact: true })).toBeVisible()
   await expect(panel.locator('.backlinks-item', { hasText: 'welcome' })).toBeVisible()
   await expect(panel.locator('.backlinks-item', { hasText: 'Roadmap' })).toBeVisible()
 
@@ -127,7 +127,7 @@ test('the panel surfaces outbound links/properties and they navigate', async () 
   await page.locator('.tree-file', { hasText: 'welcome' }).click()
   const panel = page.locator('.backlinks')
   // welcome links out to [[Graph Model]] and [[projects/Roadmap]].
-  await expect(panel.locator('.outbound-relation', { hasText: 'links_to' })).toBeVisible()
+  await expect(panel.getByRole('heading', { name: /Linked notes|Links & properties/ })).toBeVisible()
   await expect(panel.locator('.outbound-item', { hasText: 'Graph Model' })).toBeVisible()
   // A target that resolves to a note is navigable.
   await panel.locator('.outbound-item.is-link', { hasText: 'Graph Model' }).click()

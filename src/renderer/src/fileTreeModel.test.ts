@@ -19,6 +19,27 @@ describe('buildFileTree', () => {
     if (projects.type === 'folder') expect(names(projects.children)).toEqual(['Roadmap'])
   })
 
+  it('orders numbered notes and folders numerically at each level', () => {
+    const findings = ['Finding 19.md', 'Finding 2.md', 'Finding 10.md', 'Finding 1.md']
+    const tree = buildFileTree(
+      [...findings, ...findings.map((name) => `Report/${name}`)].map(mk),
+      ['Section 10', 'Report/Part 10', 'Section 2', 'Report/Part 2']
+    )
+    const sortedFindings = ['Finding 1', 'Finding 2', 'Finding 10', 'Finding 19']
+    expect(names(tree)).toEqual(['Report', 'Section 2', 'Section 10', ...sortedFindings])
+    const report = tree[0]
+    expect(report.type === 'folder' && names(report.children)).toEqual([
+      'Part 2',
+      'Part 10',
+      ...sortedFindings
+    ])
+  })
+
+  it('uses alphabetical order to break numeric ties', () => {
+    const files = [mk('Finding 2.md'), mk('Finding 02.md')]
+    expect(names(buildFileTree(files))).toEqual(['Finding 02', 'Finding 2'])
+  })
+
   it('compacts single-child folder chains into one row', () => {
     const tree = buildFileTree([mk('a/b/c/Note.md')])
     expect(names(tree)).toEqual(['a/b/c'])
