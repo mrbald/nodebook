@@ -1,6 +1,6 @@
 import { test, expect, launchElectron, closeElectron } from './electron'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { cpSync, mkdtempSync, writeFileSync, existsSync } from 'fs'
+import { cpSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve, sep } from 'path'
 
@@ -539,4 +539,25 @@ test('Help menu opens the Markdown reference (read-only) and closes', async () =
 
   await page.locator('.settings-reset', { hasText: 'Close' }).click()
   await expect(page.locator('.settings-title')).toHaveCount(0)
+})
+
+test('editing a note made on Windows changes only the edited line', async () => {
+  const path = join(vaultDir, 'Windows.md')
+  const original = '---\r\nstatus: draft\r\n---\r\n# Windows\r\n\r\nFirst\r\nLast'
+  writeFileSync(path, original)
+  await page.locator('.tree-file', { hasText: 'Windows' }).click()
+  await page.locator('.cm-content').click()
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End')
+  await page.keyboard.type('!')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('New')
+  await page.keyboard.press('ControlOrMeta+s')
+  await expect.poll(() => readFileSync(path, 'utf8')).toBe(`${original}!\r\nNew`)
+  await expect(page.locator('.tree-file.active .tree-dirty')).toHaveCount(0)
+
+  // Undoing back to the saved text is no change, so nothing is left to save.
+  await page.keyboard.type('x')
+  await expect(page.locator('.tree-file.active .tree-dirty')).toBeVisible()
+  await page.keyboard.press('Backspace')
+  await expect(page.locator('.tree-file.active .tree-dirty')).toHaveCount(0)
 })
