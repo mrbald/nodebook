@@ -56,6 +56,8 @@ test('an empty vault can start with example notes that do what they say', async 
   expect(readdirSync(join(vaultDir, 'Examples')).sort())
     .toEqual(['Ada Lovelace.md', 'Analytical Engine.md', 'Charles Babbage.md', 'Computing.map.md', 'Start here.md'])
 
+  await expect(page.locator('.cm-note-list tbody tr')).toHaveText(['Charles Babbage1791', 'Ada Lovelace1815Charles Babbage'])
+
   const back = page.getByRole('button', { name: 'Back', exact: true })
   const link = (name: string) => page.locator('.cm-content .cm-wikilink', { hasText: name }).first()
   const panel = page.getByRole('complementary', { name: 'Note connections' })

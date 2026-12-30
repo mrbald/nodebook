@@ -37,6 +37,8 @@ describe('renamePlanner', () => {
     ['a written extension', '[[Old.md]]', '[[New.md]]'],
     ['a typed field', 'supports:: [[Old]]', 'supports:: [[New]]'],
     ["a link in the reader's own quote", '> as [[Old]] says', '> as [[New]] says'],
+    ['the conditions of a list',
+      '> ```list\n> author:: [[Old|her]]\n> note:: see [[Old]]\n> ```', '> ```list\n> author:: [[New|her]]\n> note:: see [[New]]\n> ```'],
     ['several links on a line', '[[Old]] and [[Old|b]]', '[[New]] and [[New|b]]']
   ])('follows %s', (_name, before, after) => {
     expect(rename(OLD, 'A.md', before).text).toBe(after)
@@ -46,6 +48,8 @@ describe('renamePlanner', () => {
     ['inline code', '`[[Old]]`'],
     ['code in a table', '| a | b |\n| - | - |\n| ` | `[[Old\\|x]]` |'],
     ['a fenced block', '```\n[[Old]]\n```'],
+    ['a condition in another code block', '```text\nauthor:: [[Old]]\n```'],
+    ['a line a list cannot read', '```list\n[[Old]]\n```'],
     ['an indented block', 'Text\n\n    [[Old]]\n'],
     ['plain text', 'Old is a word, and author:: Old is a value'],
     ['a different case', '[[old]]'],

@@ -8,28 +8,24 @@ This page tracks open product and engineering work, in order. For features you c
 | --- | --- | --- |
 | **Capture** | A page for today, new notes, books and documents, the whole vault, web research. | Nothing outside the app can send a thought to today's page. |
 | **Connect** | `[[links]]` to notes and headings that follow a rename of the note, named relationships, properties and aliases from a note's header, notes marked as the same. | Renaming a heading breaks the links to it. |
-| **Find** | Search by word, by meaning and by property, Ask with citations. | A search by property cannot be kept in a note. |
+| **Find** | Search by word, by meaning and by property, lists of notes that stay current, Ask with citations. | A list shows notes and their properties, but no counts or totals. |
 | **Move around** | Quick open, Back and Forward, a list of headings, local map, vault map, themes. | A book with hundreds of notes is a long list in the sidebar. |
 | **Understand** | Themes, distilled notes, comparison notes, a suggested outline of a vault or a book. | Figures and table headings from a book import can appear among its topics. |
 | **Remember** | Older notes worth another look, a few at a time. | You must think to ask, unless a note is due when no other note is open. |
 | **Present** | Reading view, PDF, maps on screen. | A map cannot leave the app as a picture. |
 
-## 1. Lists from properties
-
-The search box finds notes with `status:: active` or a given relationship. Next, keep a useful query in a note as a `list` code block that shows the notes as a table, with chosen properties as columns, and stays current. A rename must update links inside that block.
-
-## 2. Show the result
+## 1. Show the result
 
 - Save a map as a picture (PNG or SVG).
 - Save a map with its focus, filters and placements, in a format that can restore them after notes change. [Maps and saved outlines](docs/mindmap-mode.md)
 
-## 3. Evidence from several sources
+## 2. Evidence from several sources
 
 - **Combine books.** Decide how to consolidate citations from matched notes in one file, keep familiar groups stable after an update, and show what changed before a reader accepts it. Test on a vault with several sources and record its size. [Knowledge across sources](docs/body-of-knowledge.md)
 - **Paths.** Show what must come first, as a separate view over the evidence. Test prerequisite direction, all-required and any-one groups, conditional steps and cycle detection without a window. Keep personal progress separate from sourced requirements. The first case is getting a first car driving licence in Great Britain: find the next step, follow it to the passage from the responsible authority, and see which alternatives remain open.
 - **Commands for plugins.** Distill and web research are the two built-in commands. Use them to decide which operations a plugin needs. [Commands](src/main/distill/commands.ts)
 
-## 4. First use and upkeep
+## 3. First use and upkeep
 
 - Give Settings a form for common changes while keeping the TOML editor.
 - Update the app from GitHub Releases. Users download new builds by hand today.

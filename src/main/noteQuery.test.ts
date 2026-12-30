@@ -115,8 +115,20 @@ describe('queryNotes', () => {
       path: '/v/A.md',
       title: 'First',
       matches: [[{ text: 'active', plain: true }], [{ text: 'computing', plain: true }]],
-      columns: [[{ text: 'history', plain: true }, { text: 'computing', plain: true }], [{ text: 'Ada' }], []]
+      columns: [[{ text: 'history', plain: true }, { text: 'computing', plain: true }], [{ text: 'Ada', path: '/v/Ada.md' }], []]
     }])
+  })
+
+  it('gives each link in a column the note it leads to from its own row', () => {
+    vault({
+      'a/Ada': '', 'b/Ada': '',
+      'a/One': 'author:: [[Ada]]', 'b/Two': 'author:: [[Ada|her]], [[Nobody]]', Three: 'author:: Ada'
+    })
+    expect(run(['author::'], ['author']).map(({ columns }) => columns[0])).toEqual([
+      [{ text: 'Ada', plain: true }],
+      [{ text: 'Ada', path: '/v/a/Ada.md' }],
+      [{ text: 'Ada', path: '/v/b/Ada.md' }, { text: 'Nobody' }]
+    ])
   })
 
   it('never answers with the whole vault when there is no condition', () => {

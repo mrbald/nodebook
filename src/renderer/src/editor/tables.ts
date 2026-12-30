@@ -1,6 +1,6 @@
 import { syntaxTree } from '@codemirror/language'
 import {
-  EditorSelection, Prec, StateField, type ChangeDesc, type EditorState, type Extension, type Range, type Transaction
+  EditorSelection, Facet, Prec, StateField, type ChangeDesc, type EditorState, type Extension, type Range, type Transaction
 } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, keymap, type Rect, WidgetType } from '@codemirror/view'
 import type { SyntaxNode } from '@lezer/common'
@@ -218,7 +218,7 @@ interface Tables {
   agreed: Map<string, boolean>
 }
 
-const CONTAINERS = new Set(['Document', 'Blockquote', 'BulletList', 'OrderedList', 'ListItem'])
+export const CONTAINERS = new Set(['Document', 'Blockquote', 'BulletList', 'OrderedList', 'ListItem'])
 
 /** The start of a line with its tabs as spaces, as Markdown measures them. */
 function untab(start: string): string {
@@ -308,25 +308,30 @@ function findTables(state: EditorState, known?: Tables['agreed']): Omit<Tables, 
   return { tables, definitions: definitions.join('\n'), agreed }
 }
 
+const parsedAll = (state: EditorState): boolean => syntaxTree(state).length >= state.doc.length
+
 /**
  * After an edit in a long note the parser may stop early and finish later. Until
- * then the tables past that point stay as they were, so they do not flicker.
+ * then the blocks past that point stay as they were, so they do not flicker.
  */
-function keepUnparsed(
-  state: EditorState, found: Omit<Tables, 'decorations'>, before: Tables, changes: ChangeDesc
-): Omit<Tables, 'decorations'> {
+export function keepUnparsed<Block extends { from: number; to: number }>(
+  state: EditorState, found: Block[], before: Block[], changes: ChangeDesc
+): Block[] {
+  if (parsedAll(state)) return found
   const parsed = syntaxTree(state).length
-  if (parsed >= state.doc.length) return found
-  const tables = found.tables.filter((table) => table.to < parsed)
-  const last = tables.at(-1)?.to ?? -1
-  for (const table of before.tables) {
-    if (changes.touchesRange(table.from, table.to)) continue
-    const from = changes.mapPos(table.from, 1)
-    const to = changes.mapPos(table.to, -1)
-    if (to >= parsed && from > last) tables.push({ ...table, from, to })
+  const blocks = found.filter((block) => block.to < parsed)
+  const last = blocks.at(-1)?.to ?? -1
+  for (const block of before) {
+    if (changes.touchesRange(block.from, block.to)) continue
+    const from = changes.mapPos(block.from, 1)
+    const to = changes.mapPos(block.to, -1)
+    if (to >= parsed && from > last) blocks.push({ ...block, from, to })
   }
-  return { tables, definitions: before.definitions || found.definitions, agreed: new Map([...before.agreed, ...found.agreed]) }
+  return blocks
 }
+
+/** Finds the blocks that a widget covers in Live, for the arrow keys to stop in. */
+export const closedBlocks = Facet.define<(state: EditorState) => readonly { from: number; to: number }[]>()
 
 export const touches = (state: EditorState, from: number, to: number): boolean =>
   state.selection.ranges.some((range) => range.from <= to && range.to >= from)
@@ -354,7 +359,12 @@ export function tablePreview(actions: TableActions): Extension {
     create: (state) => make(state, findTables(state)),
     update(value: Tables, tr: Transaction): Tables {
       if (tr.docChanged || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
-        return make(tr.state, keepUnparsed(tr.state, findTables(tr.state, value.agreed), value, tr.changes))
+        const found = findTables(tr.state, value.agreed)
+        return make(tr.state, {
+          tables: keepUnparsed(tr.state, found.tables, value.tables, tr.changes),
+          definitions: (!parsedAll(tr.state) && value.definitions) || found.definitions,
+          agreed: found.agreed
+        })
       }
       return tr.selection ? make(tr.state, value) : value
     },
@@ -362,18 +372,19 @@ export function tablePreview(actions: TableActions): Extension {
   })
   if (!actions.live) return field
 
-  // CodeMirror moves up and down past a table. Stop in it instead, so that the
-  // keyboard can edit it. From there the arrows go through its lines and out.
+  // CodeMirror moves up and down past a table or a list of notes. Stop in it
+  // instead, so that the keyboard can edit it. From there the arrows go through its lines and out.
   const enter = (forward: boolean) => (view: EditorView): boolean => {
     const { state } = view
     const { main, ranges } = state.selection
     if (!main.empty || ranges.length > 1) return false
     const next = view.moveVertically(main, forward)
-    const between = state.field(field).tables.filter((table) =>
-      forward ? table.from > main.head && table.to <= next.head : table.to < main.head && table.from >= next.head)
-    const table = forward ? between[0] : between.at(-1)
-    if (!table) return false
-    const line = state.doc.lineAt(forward ? table.from : table.to)
+    const between = state.facet(closedBlocks).flatMap((find) => find(state)).filter((block) =>
+      forward ? block.from > main.head && block.to <= next.head : block.to < main.head && block.from >= next.head)
+      .sort((a, b) => a.from - b.from)
+    const block = forward ? between[0] : between.at(-1)
+    if (!block) return false
+    const line = state.doc.lineAt(forward ? block.from : block.to)
     const column = main.head - state.doc.lineAt(main.head).from
     view.dispatch({
       selection: EditorSelection.cursor(Math.min(line.from + column, line.to), undefined, undefined, next.goalColumn),
@@ -384,6 +395,7 @@ export function tablePreview(actions: TableActions): Extension {
   }
   return [
     field,
+    closedBlocks.of((state) => state.field(field).tables),
     Prec.high(keymap.of([{ key: 'ArrowDown', run: enter(true) }, { key: 'ArrowUp', run: enter(false) }]))
   ]
 }

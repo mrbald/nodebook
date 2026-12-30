@@ -12,6 +12,7 @@ import { searchKeymap } from '@codemirror/search'
 import { useCodeMirror } from './useCodeMirror'
 import { findInReading } from './findInReading'
 import { livePreview } from './livePreview'
+import { noteLists } from './noteLists'
 import { followLink, sourceLinks } from './sourceLinks'
 import { codeBlockFont } from './codeBlocks'
 import { noteOutline, type HeadingTarget, type Outline } from './headings'
@@ -40,6 +41,8 @@ interface Props {
   onOpenLink?: (target: string) => void
   /** Called when a markdown/URL link is clicked, with the URL. */
   onOpenUrl?: (url: string) => void
+  /** Called with a note's path when its link in a list of notes is clicked. */
+  onOpenNote?: (path: string) => void
   /** True if a wikilink target resolves to a real note (else it's a "ghost"). */
   linkExists?: (target: string) => boolean
   /** Editor color theme name (e.g. "dark"); switches live. */
@@ -63,6 +66,7 @@ export function Editor({
   onChange,
   onOpenLink,
   onOpenUrl,
+  onOpenNote,
   linkExists,
   theme,
   mode,
@@ -86,6 +90,9 @@ export function Editor({
 
   const onOpenUrlRef = useRef(onOpenUrl)
   onOpenUrlRef.current = onOpenUrl
+
+  const onOpenNoteRef = useRef(onOpenNote)
+  onOpenNoteRef.current = onOpenNote
 
   const linkExistsRef = useRef(linkExists)
   linkExistsRef.current = linkExists
@@ -127,7 +134,9 @@ export function Editor({
   // The mode extension is reconfigured in place (no remount) when `mode` flips.
   // Refs keep the click handlers stable, so this only rebuilds on a real change.
   const modeExtension = useMemo<Extension>(() => {
-    const preview = (reveal: boolean): Extension =>
+    // Help belongs to no vault, so a list there stays an example.
+    const preview = (reveal: boolean): Extension => [
+      notePath ? noteLists({ path: notePath, live: reveal, openNote: (path) => onOpenNoteRef.current?.(path) }) : [],
       livePreview(
         (target) => onOpenLinkRef.current?.(target),
         (url) => onOpenUrlRef.current?.(url),
@@ -135,6 +144,7 @@ export function Editor({
         (target) => linkExistsRef.current?.(target) ?? true,
         notePath ? { path: notePath, open: (id, label, occurrence) => openFigure({ path: notePath, id, label, occurrence }) } : undefined
       )
+    ]
     switch (mode) {
       case 'code':
         // No live-preview widgets, so links are raw text — make them ⌘-clickable.

@@ -5,7 +5,10 @@ import MarkdownIt from 'markdown-it'
 // markdown-it 15 exports the instance as a TYPE named like the default export
 // (a callable), so the type is imported under its own name.
 import type { MarkdownIt as MarkdownItInstance, StateInline, Token } from 'markdown-it'
+import { isListInfo, readNoteList } from '@shared/noteList'
+import type { NoteQuery } from '@shared/properties'
 import type { Citation } from '@shared/types'
+import { listHtml, listQuery, type ListAnswer } from './noteList'
 
 interface AnswerContext {
   passages: Map<string, Citation>
@@ -124,12 +127,52 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
   return renderImage(tokens, index, options, env, self)
 }
 
-export function renderMarkdown(content: string, figureScope?: { path: string; runId?: string; print?: boolean }): string {
-  return md.render(content, {
-    figureScope,
-    staged: !!figureScope?.runId && !figureScope.print,
-    figureCounts: new Map<string, number>()
-  })
+/** Whether this is a `list` block. One without closing marks runs to the end of
+ *  the note, so it stays code. The opening line has no text of its own. */
+function isNoteList({ type, info, content, map }: Token): boolean {
+  const lines = content ? content.replace(/\n$/, '').split('\n').length : 0
+  return type === 'fence' && isListInfo(info) && !!map && map[1] - map[0] > lines + 1
+}
+
+const renderFence = md.renderer.rules.fence!
+md.renderer.rules.fence = (tokens, index, options, env, self) => {
+  const answers = env?.lists as Map<string, ListAnswer> | undefined
+  if (!env || !answers || !isNoteList(tokens[index])) return renderFence(tokens, index, options, env, self)
+  const list = readNoteList(tokens[index].content)
+  const query = listQuery(list, (env.figureScope as FigureScope).path)
+  return listHtml(list, (query && answers.get(JSON.stringify(query))) ?? 'failed')
+}
+
+interface FigureScope {
+  path: string
+  runId?: string
+  print?: boolean
+}
+
+const scopeEnv = (figureScope?: FigureScope): Record<string, unknown> => ({
+  figureScope,
+  staged: !!figureScope?.runId && !figureScope.print,
+  figureCounts: new Map<string, number>()
+})
+
+export function renderMarkdown(content: string, figureScope?: FigureScope): string {
+  return md.render(content, scopeEnv(figureScope))
+}
+
+/** The whole note at `path` for paper, with the notes that each of its `list`
+ *  blocks finds now. `ask` gets each question once. */
+export async function renderForPrint(
+  content: string, path: string, ask: (query: NoteQuery) => Promise<ListAnswer>
+): Promise<string> {
+  const env = scopeEnv({ path, print: true })
+  const tokens = md.parse(content, env)
+  const queries = new Map<string, NoteQuery>()
+  for (const token of tokens) {
+    const query = isNoteList(token) && listQuery(readNoteList(token.content), path)
+    if (query) queries.set(JSON.stringify(query), query)
+  }
+  env.lists = new Map(await Promise.all([...queries].map(async ([key, query]) => [key, await ask(query)] as const)))
+  return md.renderer.render(tokens, md.options, env)
 }
 
 /** How many lines the table at the start of a text covers, or 0 without one. */

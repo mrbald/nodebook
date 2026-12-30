@@ -1,5 +1,6 @@
 import { FOCUS_LENSES } from '@shared/distillFocus'
 import type { FigureSearchHit } from '@shared/figureSearch'
+import { readNoteList } from '@shared/noteList'
 import { parseProperty } from '@shared/properties'
 import { localDay } from '@shared/day'
 import { FigureDialog, OpenFigure, type FigureTarget } from './Figures'
@@ -37,10 +38,11 @@ import {
 import { ipcMessage } from './ipcMessage'
 import { MapView } from './MapView'
 import { ConfigEditor } from './editor/ConfigEditor'
-import { NOTE_END, NOTE_START, readNotePlace, showNotePlace, type NotePlace } from './editor/notePlace'
+import { insertInNote, NOTE_END, NOTE_START, readNotePlace, showNotePlace, type NotePlace } from './editor/notePlace'
 import { coverNote, findStep, goToEntry, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote } from './noteHistory'
 import { QuickOpen } from './QuickOpen'
 import type { QuickRow } from './quickRows'
+import { askIndex } from './noteList'
 import { propertyHits } from './propertySearch'
 import { OutlineDialog, type OutlineStart } from './OutlineDialog'
 import { getTheme } from './editor/themes'
@@ -57,7 +59,7 @@ import { coveragePercent, readingCoverageText, readingSteps } from './readingCov
 import { Confirm } from './Confirm'
 import { MergeDialog } from './MergeDialog'
 import { StatusSelect } from './StatusSelect'
-import { renderMarkdown } from './markdownRender'
+import { renderForPrint } from './markdownRender'
 import { useDirtyDoc } from './useDirtyDoc'
 import { describePdfExtraction } from '@shared/pdfExtraction'
 import { targetResolver, type NoteAlias } from '@shared/markdown/resolveTarget'
@@ -951,9 +953,13 @@ export default function App() {
     [noteByPath, resolveTarget, active?.path]
   )
   const createNote = useCallback(
-    async (dir: string, name: string): Promise<void> => {
+    async (dir: string, name: string, body = ''): Promise<void> => {
       try {
         const path = await window.nodebook.createFile(dir, name)
+        if (path && body) {
+          const heading = await window.nodebook.readFile(path)
+          await window.nodebook.saveFile(path, `${heading}${body}\n`, heading)
+        }
         const file = path && (await relist()).find((f) => f.path === path)
         if (file) void openFile(file)
         else if (!path) setError(`Couldn't create “${name}”. The name may be taken or not allowed.`)
@@ -1282,13 +1288,15 @@ export default function App() {
 
   // Render the note's *current* (possibly unsaved) text into the off-screen
   // print container. CodeMirror virtualizes off-screen lines, so we can't print
-  // the editor directly — markdown-it gives us the whole document at once, and
-  // setting innerHTML is synchronous so Print/printToPDF see it immediately.
+  // the editor directly — markdown-it gives us the whole document at once, once
+  // the note's lists have their rows. Print/printToPDF wait for this.
   const fillPrint = useCallback(async () => {
     const container = printRef.current
     if (!container || !active) return false
     const generation = ++printGeneration.current
-    container.innerHTML = renderMarkdown(noteSaver.getContent() ?? doc ?? '', { path: active.path, print: true })
+    const html = await renderForPrint(noteSaver.getContent() ?? doc ?? '', active.path, askIndex)
+    if (printGeneration.current !== generation) return false
+    container.innerHTML = html
     const figures = Array.from(container.querySelectorAll<HTMLImageElement>('img[src^="nodebook-figure:"]'))
     await Promise.allSettled(figures.map((image) => image.decode()))
     return printRef.current === container && printGeneration.current === generation
@@ -1339,12 +1347,12 @@ export default function App() {
   }
 
   const newNoteIn = useCallback(
-    (dir: string): void => {
+    (dir: string, body?: string): void => {
       openPrompt({
         title: 'New note name',
         onConfirm: (name) => {
           setPrompt(null)
-          void createNote(dir, name)
+          void createNote(dir, name, body)
         }
       })
     },
@@ -1366,6 +1374,13 @@ export default function App() {
     const first = (await relist()).find(({ rel }) => rel === `${EXAMPLE_FOLDER}/${FIRST_EXAMPLE}.md`)
     return first ? showFile(first) : null
   })
+
+  const canKeepHere = noteVisible && !isMap && noteMode !== 'reading'
+  /** Put the property search into the open note as a list, or into a new note. */
+  const keepList = (search: string): void => {
+    const block = `\`\`\`list\n${search}\n\`\`\``
+    if (!(canKeepHere && insertInNote(block)) && vault) newNoteIn(vault, block)
+  }
 
   const newFolderIn = (dir: string): void => {
     openPrompt({
@@ -2256,6 +2271,12 @@ export default function App() {
             </div>
           )}
         </div>
+        {results.length > 0 && readNoteList(query).conditions.length > 0 && (
+          <button type="button" className="keep-list" onClick={() => keepList(query.trim())}
+            title={canKeepHere ? 'Put this list in the open note' : 'Put this list in a new note'}>
+            Keep this list
+          </button>
+        )}
         {query.trim() ? (
           <ul className="search-results" ref={searchList}
             onKeyDown={(e) => {
@@ -2510,6 +2531,7 @@ export default function App() {
                   onChange={noteSaver.onChange}
                   onOpenLink={openLink}
                   onOpenUrl={(url) => void window.nodebook.openExternal(url)}
+                  onOpenNote={openPathInEditor}
                   linkExists={linkExists}
                   theme={editorTheme}
                   mode={editorMode}

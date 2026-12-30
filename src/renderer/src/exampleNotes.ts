@@ -15,6 +15,13 @@ These notes show how Nodebook connects what you write. Change anything you like.
 4. **See the connections.** Open [[Analytical Engine]] and choose **Map** below the note.
 5. **Read an outline.** Open [[Computing.map]]. It is a list of links, shown as a tree.
 6. **Link two notes yourself.** Type \`[[\` in any note and choose a name.
+7. **Keep a list.** The table below finds every person here, and stays current. Click in it to see how it is written.
+
+\`\`\`list
+type:: person
+columns: born, worked with
+sort: born
+\`\`\`
 
 **Help** explains each of these in more detail.
 `,

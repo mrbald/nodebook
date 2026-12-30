@@ -722,11 +722,13 @@ for (const [mode, layout] of layoutCases) {
     await page.mouse.down()
     await page.mouse.move(start.x + 32, start.y + 18, { steps: 4 })
     await page.mouse.up()
-    const dragged = await cameraPosition(lab)
-    const labAfterDrag = await nodeCenter(lab)
-    expect(labAfterDrag.x).toBeCloseTo(labBeforeDrag.x + 32, 0)
-    expect(labAfterDrag.y).toBeCloseTo(labBeforeDrag.y + 18, 0)
-    expect(dragged.scale).toBe(before.scale)
+    // The last move is drawn a moment after the button goes up.
+    await expect(async () => {
+      const labAfterDrag = await nodeCenter(lab)
+      expect(labAfterDrag.x).toBeCloseTo(labBeforeDrag.x + 32, 0)
+      expect(labAfterDrag.y).toBeCloseTo(labBeforeDrag.y + 18, 0)
+    }).toPass({ timeout: 5_000 })
+    expect((await cameraPosition(lab)).scale).toBe(before.scale)
     await expect(branch).toHaveAttribute('aria-pressed', 'true')
   })
 }
