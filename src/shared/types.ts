@@ -666,6 +666,8 @@ export interface RevisitNote {
   title: string
   /** Its first lines. */
   preview: string
+  /** The text it was read from. An answer goes only into the same text. */
+  stamp: string
   /** Its day has come. The others are suggestions. */
   due: boolean
   why: string

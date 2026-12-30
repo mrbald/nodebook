@@ -1218,11 +1218,21 @@ export default function App() {
   const openToday = async (): Promise<void> => {
     if (!vault) return
     const day = localDay(new Date())
-    const { folder } = (settingsRef.current ?? await window.nodebook.readSettings()).journal
-    const page = journalPage({ files, dirs }, folder, day)
-    if (!page) return setError(`“${folder}” can't be used as the journal folder. Change it under [journal] in Settings.`)
-    if (page.file && page.file.path === shownPath) return showNotePlace(NOTE_END, true)
+    // The page is for writing, and Reading view takes no text.
+    const write = (): void => setNoteMode((mode) => mode === 'reading' ? 'live' : mode)
+    const shown = noteVisible && settingsRef.current && journalPage({ files, dirs }, settingsRef.current.journal.folder, day)
+    if (shown && shown.file?.path === shownPath) {
+      flushSync(write)
+      return showNotePlace(NOTE_END, true)
+    }
     await navigate(async () => {
+      // Read only now: leaving Settings can have saved another folder.
+      const { folder } = (await window.nodebook.readSettings()).journal
+      const page = journalPage({ files, dirs }, folder, day)
+      if (!page) {
+        setError(`“${folder}” can't be used as the journal folder. Change it under [journal] in Settings.`)
+        return null
+      }
       let { file } = page
       if (!file) {
         try {
@@ -1241,6 +1251,7 @@ export default function App() {
       placeToShow.current = { path: file.path, place: NOTE_END, focus: true }
       const content = await showFile(file)
       if (content === null) placeToShow.current = null
+      else write()
       return content
     })
   }
@@ -1363,7 +1374,7 @@ export default function App() {
 
   const answerRevisit = (note: RevisitNote, keep: boolean): Promise<unknown> => navigate(async () => {
     try {
-      await window.nodebook.answerRevisit(note.path, localDay(new Date()), keep)
+      await window.nodebook.answerRevisit(note.path, note.stamp, localDay(new Date()), keep)
     } catch (err) {
       setError(`Couldn't write your answer to “${note.title}”: ${ipcMessage(err)}`)
       return null

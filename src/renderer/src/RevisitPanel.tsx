@@ -2,11 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { localDay } from '@shared/day'
 import type { RevisitNote } from '@shared/types'
 
+/** The reader's date. It changes at midnight on a window that stays open. */
+function useToday(): string {
+  const [today, setToday] = useState(() => localDay(new Date()))
+  useEffect(() => {
+    const timer = setInterval(() => setToday(localDay(new Date())), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+  return today
+}
+
 /** Today's notes to revisit. Null until they arrive; read again when `reloadKey` changes. */
 function useRevisitNotes(reloadKey: number): { notes: RevisitNote[] | null; failed: boolean; reload: () => Promise<void> } {
   const [notes, setNotes] = useState<RevisitNote[] | null>(null)
   const [failed, setFailed] = useState(false)
   const latest = useRef(0)
+  const today = useToday()
   const reload = useCallback(async () => {
     const request = ++latest.current
     const found = await window.nodebook.revisitNotes(localDay(new Date())).catch(() => null)
@@ -15,7 +26,7 @@ function useRevisitNotes(reloadKey: number): { notes: RevisitNote[] | null; fail
     setNotes(found)
     setFailed(found === null)
   }, [])
-  useEffect(() => { void reload() }, [reload, reloadKey])
+  useEffect(() => { void reload() }, [reload, reloadKey, today])
   return { notes, failed, reload }
 }
 

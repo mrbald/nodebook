@@ -152,3 +152,30 @@ test('a note that cannot take an answer is left alone, and the page says so', as
   expect(read('Broken.md')).toBe(broken)
   await expect(titles()).toHaveText(['Broken'])
 })
+
+test('an answer never goes into a text the reader was not shown', async () => {
+  await launch({ 'A.md': '# Apples\n\nRed.\n', 'B.md': '# Pears\n\nGreen.\n' })
+  await command('revisit')
+  await expect(titles()).toHaveCount(2)
+  // Another program replaces the note, and the answer comes before the list follows.
+  await app.evaluate(({ BrowserWindow }) => {
+    const send = BrowserWindow.getAllWindows()[0].webContents
+    const real = send.send.bind(send)
+    send.send = (channel: string, ...args: unknown[]) => { if (channel === 'menu:command') real(channel, ...args) }
+  })
+  write('A.md', '# Oranges\n\nRound.\n')
+  await answer('Not any more', await titles().nth(0).textContent() ?? '').click()
+  await expect(page.getByText('It changed since this list was made')).toBeVisible()
+  expect(read('A.md')).toBe('# Oranges\n\nRound.\n')
+})
+
+test('the list follows the date at midnight', async () => {
+  await launch({ 'Later.md': '---\nrevisit: 2026-12-31\n---\n# Later\n\nWords.\n' })
+  await page.clock.install({ time: new Date(2026, 11, 30, 23, 59, 30) })
+  await page.reload()
+  await openVault()
+  await command('revisit')
+  await expect(page.getByText('Nothing to revisit today.')).toBeVisible()
+  await page.clock.runFor(61_000)
+  await expect(titles()).toHaveText(['Later'])
+})

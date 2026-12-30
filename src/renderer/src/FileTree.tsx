@@ -154,7 +154,7 @@ function moveInTree(event: KeyboardEvent<HTMLUListElement>): void {
     case 'End': rows.at(-1)?.focus(); break
     case 'ArrowRight':
       if (open === 'false') row.click()
-      else if (open) row.parentElement?.querySelector<HTMLElement>(`.tree-children :is(${ROW})`)?.focus()
+      else if (open) row.parentElement?.querySelector<HTMLElement>(`:scope > .tree-children :is(${ROW})`)?.focus()
       break
     case 'ArrowLeft':
       if (open === 'true') row.click()

@@ -20,7 +20,7 @@ import {
 import type { Backlink, GraphData, OutlineSuggestion, Outbound, RevisitNote, SameAsTwin, SearchHit, VaultThemesData } from '../shared/types'
 import { readGraphRows } from './graphRows'
 import { queryNotes } from './noteQuery'
-import { chooseNotes, readAnswer, type Answer } from './revisit'
+import { chooseNotes, hasText, readAnswer, textStamp, type Answer } from './revisit'
 import { localDay } from '../shared/day'
 import type { NoteQuery, NoteQueryRow } from '../shared/properties'
 import type { SuggestOptions } from './outlineSuggest'
@@ -320,8 +320,10 @@ export class VaultIndex {
       links: new Set(this.backlinksToFile(path).map((link) => link.source_file)).size,
       answer: answers.get(path) ?? null
     }))
-    return chooseNotes(notes, today).map((note) => ({
-      ...note, title: titles.get(note.path)!, preview: this.notePreview(note.path)
+    const text = (path: string): string => this.indexedNoteText(path) ?? ''
+    // A page that was started and never written has nothing to bring back.
+    return chooseNotes(notes, today, (path) => hasText(text(path))).map((note) => ({
+      ...note, title: titles.get(note.path)!, preview: this.notePreview(note.path), stamp: textStamp(text(note.path))
     }))
   }
 

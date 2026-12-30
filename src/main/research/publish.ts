@@ -27,7 +27,7 @@ function sourceHeader(title: string, url: string, capturedAt: string, text: stri
 
 /** Is this one of the pages written below that do not say so in a `kind:` line? */
 export function isResearchPage(path: string): boolean {
-  return /^(?:Overview|(?:Branch|Compare) \d+ - .+)\.md$/.test(basename(path)) &&
+  return /^(?:Overview|(?:Branch|Compare) \d+ - .+)\.md$/i.test(basename(path)) &&
     existsSync(join(dirname(path), '.sources', 'manifest.json'))
 }
 

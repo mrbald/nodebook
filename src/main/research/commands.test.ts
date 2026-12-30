@@ -70,6 +70,7 @@ describe('ResearchCommands in a vault', () => {
     ])
     // Revisit leaves these pages out. A note of the same name elsewhere is the reader's.
     expect(isResearchPage(overviewPath)).toBe(true)
+    expect(isResearchPage(join(folder, 'overview.md'))).toBe(true)
     expect(isResearchPage(join(folder, 'My notes.md'))).toBe(false)
     expect(isResearchPage(join(root, 'Overview.md'))).toBe(false)
     const manifest = JSON.parse(readFileSync(join(folder, '.sources', 'manifest.json'), 'utf8'))

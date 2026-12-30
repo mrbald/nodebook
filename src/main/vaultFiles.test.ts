@@ -77,6 +77,9 @@ it('changes only upper and lower case, unless another file has that exact name',
   expect(fs.readdirSync(vault).sort()).toEqual(['ada.md', 'notes'])
   expect([read('ada.md'), read('notes/One.md')]).toEqual(['ada', 'one'])
 
+  // The window joins a folder with a slash, which Windows takes as well.
+  expect(moveUnlessTaken(`${at('notes')}/One.md`, at('notes/one.md'))).toBe(true)
+
   write('Both.md', 'first')
   write('both.md', 'second')
   // Only some disks keep both. There, neither may replace the other.

@@ -15,9 +15,8 @@ export function journalPage(
   // Folders that start with a dot are hidden, and `..` leaves the vault.
   if (!parts.length || parts.some((part) => part.startsWith('.'))) return null
   const folder = parts.join('/')
-  const page = fold(`${folder}/${day}.md`)
-  return {
-    file: files.find((file) => fold(file.rel) === page),
-    dir: dirs.find((dir) => fold(dir) === fold(folder)) ?? folder
-  }
+  // Some disks keep `Journal` and `journal` apart, so the exact name goes first.
+  const dir = dirs.find((dir) => dir === folder) ?? dirs.find((dir) => fold(dir) === fold(folder)) ?? folder
+  const pages = files.filter((file) => file.rel.startsWith(`${dir}/`) && fold(file.rel) === fold(`${dir}/${day}.md`))
+  return { file: pages.find((file) => file.rel === `${dir}/${day}.md`) ?? pages[0], dir }
 }
