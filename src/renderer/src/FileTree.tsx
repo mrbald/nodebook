@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { MarkdownFile } from '@shared/types'
 import { buildFileTree, type TreeNode } from './fileTreeModel'
 
@@ -40,7 +40,7 @@ function FolderNode({ node, active, dirty, onOpen, depth, onContextMenu }: Folde
       <div
         className="tree-folder"
         role="button"
-        tabIndex={0}
+        tabIndex={-1}
         aria-expanded={open}
         style={{ paddingLeft: depth * 12 + 10 }}
         onClick={() => setOpen((o) => !o)}
@@ -113,7 +113,7 @@ function TreeItem({ node, active, dirty, onOpen, depth, onContextMenu }: TreeIte
         ref={row}
         className={`tree-file${isActive ? ' active' : ''}`}
         role="button"
-        tabIndex={0}
+        tabIndex={-1}
         aria-current={isActive ? 'page' : undefined}
         style={{ paddingLeft: depth * 12 + 10 }}
         onClick={() => onOpen(node.file)}
@@ -136,12 +136,62 @@ function TreeItem({ node, active, dirty, onOpen, depth, onContextMenu }: TreeIte
   )
 }
 
+const ROW = '.tree-folder, .tree-file'
+
+/** Up and Down move between rows. Right opens a folder, then steps into it. Left
+ *  closes a folder, then steps out of it. */
+function moveInTree(event: KeyboardEvent<HTMLUListElement>): void {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  const row = (event.target as Element).closest<HTMLElement>(ROW)
+  if (!row) return
+  const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(ROW)]
+  const at = rows.indexOf(row)
+  const open = row.ariaExpanded
+  switch (event.key) {
+    case 'ArrowDown': rows[at + 1]?.focus(); break
+    case 'ArrowUp': rows[at - 1]?.focus(); break
+    case 'Home': rows[0].focus(); break
+    case 'End': rows.at(-1)?.focus(); break
+    case 'ArrowRight':
+      if (open === 'false') row.click()
+      else if (open) row.parentElement?.querySelector<HTMLElement>(`.tree-children :is(${ROW})`)?.focus()
+      break
+    case 'ArrowLeft':
+      if (open === 'true') row.click()
+      else row.closest('.tree-children')?.parentElement?.querySelector<HTMLElement>('.tree-folder')?.focus()
+      break
+    default: return
+  }
+  event.preventDefault()
+}
+
 export function FileTree({ files, dirs, active, dirty, onOpen, onContextMenu }: FileTreeProps) {
   const tree = useMemo(() => buildFileTree(files, dirs ?? []), [files, dirs])
+  // The tree is one stop for Tab. It passes the focus to the last row used, else
+  // to the open note. While a row has the focus, Tab leaves the tree.
+  const [inside, setInside] = useState(false)
+  const lastRow = useRef<HTMLElement | null>(null)
 
   return (
     <ul
       className="file-tree"
+      tabIndex={inside || !tree.length ? -1 : 0}
+      aria-label="Notes"
+      onKeyDown={moveInTree}
+      // A click beside the rows must not scroll to one.
+      onMouseDown={(e) => { if (e.target === e.currentTarget) e.preventDefault() }}
+      onFocus={({ target, currentTarget }) => {
+        setInside(true)
+        if (target !== currentTarget) lastRow.current = target
+        else {
+          const last = lastRow.current?.isConnected ? lastRow.current : null
+          ;(last ?? currentTarget.querySelector<HTMLElement>('.tree-file.active') ??
+            currentTarget.querySelector<HTMLElement>(ROW))?.focus()
+        }
+      }}
+      onBlur={({ relatedTarget, currentTarget }) => {
+        if (!currentTarget.contains(relatedTarget)) setInside(false)
+      }}
       onContextMenu={(e) => {
         e.preventDefault()
         onContextMenu?.({ kind: 'root' }, e.clientX, e.clientY)

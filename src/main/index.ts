@@ -46,7 +46,9 @@ import { NOT_MERGED, readOutlineFile, saveOutline } from './outlineFile'
 import { suggestOutline } from './outlineSuggest'
 import { nextAnswer, readAnswer, writeAnswer } from './revisit'
 import { isResearchPage } from './research/publish'
-import { createFolder, createNote, markdownUnder, moveUnlessTaken, notesAt, planLinks, type LinkPlan } from './vaultFiles'
+import {
+  createFolder, createNote, markdownUnder, moveUnlessTaken, notesAt, planLinks, taken, type LinkPlan
+} from './vaultFiles'
 import { noteVector, sameAsCandidatesYielding, type NoteVec } from './distill/sameAs'
 import { chunkMarkdown, embedText } from './rag/chunk'
 import { DistillCommands } from './distill/commands'
@@ -320,7 +322,7 @@ async function renameDestination(oldPath: string, newName: string): Promise<stri
   const stat = await fs.stat(oldPath).catch(() => null)
   if (!stat) return null
   const newPath = join(dirname(oldPath), stat.isDirectory() || MD_EXT.test(name) ? name : `${name}.md`)
-  return existsSync(newPath) ? null : newPath
+  return taken(oldPath, newPath) ? null : newPath
 }
 
 /** Change a note the editor is not writing, unless it changes on disk meanwhile. */
@@ -745,8 +747,9 @@ function registerIpc(): void {
     }
   })
 
-  // Rename a file or folder within its parent, then update links if asked. Once the rename lands this never throws: notes that could not be
-  // updated are named in the result.
+  // Rename a file or folder within its parent, then update links if asked. Once
+  // the rename lands this never throws: notes that could not be updated are named
+  // in the result.
   ipcMain.handle(
     'fs:rename',
     async (_e, oldPath: string, newName: string, withLinks: boolean): Promise<RenameResult | null> => {
