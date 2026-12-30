@@ -4,6 +4,8 @@ import { parseMap } from './map/parseMap'
 
 interface TreeNodeProps {
   node: MapNode
+  /** Its position, such as `0/2`, which stays the same when branches close. */
+  at: string
   onOpen: (link: string) => void
 }
 
@@ -11,7 +13,7 @@ const linkTo = (target: string, heading?: string): string => heading ? `${target
 
 /** One row. A row that only holds others is a single button, like a folder in the
  *  file tree. A row that is also a link gets a second button for its triangle. */
-function TreeNode({ node, onOpen }: TreeNodeProps) {
+function TreeNode({ node, at, onOpen }: TreeNodeProps) {
   const { label, target, heading, children } = node
   const [open, setOpen] = useState(true)
   const hasChildren = children.length > 0
@@ -21,7 +23,7 @@ function TreeNode({ node, onOpen }: TreeNodeProps) {
   return (
     <li className="map-node">
       {hasChildren && target === undefined ? (
-        <button type="button" className="map-node-main" aria-expanded={open} onClick={toggle}>
+        <button type="button" className="map-node-main" data-at={at} aria-expanded={open} onClick={toggle}>
           <span className="map-node-toggle" aria-hidden="true">{triangle}</span>
           <span className="map-node-label">{label}</span>
         </button>
@@ -32,7 +34,7 @@ function TreeNode({ node, onOpen }: TreeNodeProps) {
               aria-label={`Items under ${label}`} onClick={toggle}>{triangle}</button>
           ) : <span className="map-node-toggle" />}
           {target !== undefined ? (
-            <button type="button" className="map-node-main map-node-label map-link"
+            <button type="button" className="map-node-main map-node-label map-link" data-at={at}
               onClick={() => onOpen(linkTo(target, heading))}>{label}</button>
           ) : <span className="map-node-label">{label}</span>}
         </>
@@ -40,7 +42,7 @@ function TreeNode({ node, onOpen }: TreeNodeProps) {
       {hasChildren && open && (
         <ul className="map-tree">
           {children.map((child, i) => (
-            <TreeNode key={i} node={child} onOpen={onOpen} />
+            <TreeNode key={i} node={child} at={`${at}/${i}`} onOpen={onOpen} />
           ))}
         </ul>
       )}
@@ -88,7 +90,7 @@ export function MapView({ content, onOpen }: MapViewProps) {
       {parsed.title && <h1 className="map-title">{parsed.title}</h1>}
       <ul className="map-tree" onKeyDown={moveInTree}>
         {parsed.nodes.map((node, i) => (
-          <TreeNode key={i} node={node} onOpen={onOpen} />
+          <TreeNode key={i} node={node} at={String(i)} onOpen={onOpen} />
         ))}
       </ul>
       {parsed.edges.length > 0 && (

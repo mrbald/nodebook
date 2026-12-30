@@ -58,7 +58,7 @@ describe('queryNotes', () => {
   })
 
   it('finds ß under SS, and a line with a sentence of links as it is written', () => {
-    vault({ A: 'street:: Hauptstraße', B: 'author:: [[Ada|her]] and [[Bob]]' })
+    vault({ A: 'street:: Hauptstraẞe', B: 'author:: [[Ada|her]] and [[Bob]]' })
     expect(found('street:: HAUPTSTRASSE')).toEqual(['A'])
     expect(found('author:: [[Ada|her]] and [[Bob]]')).toEqual(['B'])
     expect(found('author:: [[Ada]]')).toEqual([])

@@ -1,7 +1,7 @@
 import { ResearchCommands } from './research/commands'
 import { codexResearchDependencies } from './research/codex'
 import type { ResearchRequest } from '../shared/research'
-import { FIELD_NAME, type NoteQuery } from '../shared/properties'
+import { isFieldName, type NoteQuery } from '../shared/properties'
 import { handleFigureRequest, searchFigureSources } from './figureProtocol'
 import { registerBookIpc } from './distill/bookIpc'
 import { FigureAnalyses } from './distill/figureAnalysis'
@@ -847,7 +847,7 @@ function registerIpc(): void {
     'index:typeRelation',
     async (_e, sourcePath: string, relation: string, target: string) => {
       const rel = relation.trim()
-      if (!new RegExp(`^${FIELD_NAME}$`, 'u').test(rel)) throw new Error('Invalid relation name')
+      if (!isFieldName(rel)) throw new Error('Invalid relation name')
       editNote(sourcePath, (current, root, owner) => {
         const link = withinVault(target) && existsSync(target)
           ? linkText(target, sourcePath, root, owner.linkResolver()) : target

@@ -2,8 +2,8 @@ import type Database from 'better-sqlite3'
 import type { targetResolver } from '../shared/markdown/resolveTarget'
 import type { NoteQuery, NoteQueryRow, PropertyCondition, PropertyValue } from '../shared/properties'
 
-/** Compare without case, so that `ß` also equals `SS`. macOS may store an accent as a separate character. */
-const fold = (text: string): string => text.normalize('NFC').toUpperCase().toLowerCase()
+/** Compare without case, so that `ß` and `ẞ` also equal `SS`. macOS may store an accent as a separate character. */
+const fold = (text: string): string => text.normalize('NFC').toLowerCase().toUpperCase().toLowerCase()
 
 /**
  * The notes whose properties meet every condition, by path. Generated notes

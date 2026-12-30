@@ -475,15 +475,17 @@ test('Back returns to a place left after a heading link, and in an outline map',
 })
 
 test('Back finds the row of an outline map after a branch above it was closed', async () => {
-  await launch({ 'A.md': '# A\n', 'B.md': '# B\n', 'Plan.map.md': '- Group\n  - [[A]]\n- [[B]]\n' })
+  await launch({ 'A.md': '# A\n', 'B.md': '# B\n', 'Plan.map.md': '- Group\n  - [[A|Read]]\n- [[B|Read]]\n' })
   await open('Plan.map')
   const map = page.locator('.map-view')
   await map.getByRole('button', { name: 'Group' }).click()
-  await expect(map.getByRole('button', { name: 'A', exact: true })).toHaveCount(0)
-  await map.getByRole('button', { name: 'B', exact: true }).click()
+  const links = map.getByRole('button', { name: 'Read', exact: true })
+  await expect(links).toHaveCount(1)
+  await links.click()
   await expect(activeNote()).toHaveText('B')
   await back().click()
-  await expect(map.getByRole('button', { name: 'B', exact: true })).toBeFocused()
+  await expect(links).toHaveCount(2)
+  await expect(links.nth(1)).toBeFocused()
 })
 
 test('the list of notes is one stop for Tab, and the arrow keys move in it', async () => {

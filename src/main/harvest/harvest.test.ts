@@ -53,6 +53,13 @@ describe('harvest', () => {
       .toEqual([{ subject: 'A', relation: 'links_to', object: 'Ada' }])
   })
 
+  it('reads code and links in a table cell by cell, as the editor shows them', () => {
+    const table = (...rows: string[]): string => ['| Key | Example |', '| --- | --- |', ...rows].join('\n')
+    expect(harvest('/v/A.md', table('| ` | `[[Ada\\|her]]` |')).triples).toEqual([])
+    expect(harvest('/v/A.md', table('| ` | [[Ada\\|her]] |', '| ` | yes |')).triples)
+      .toEqual([{ subject: 'A', relation: 'links_to', object: 'Ada' }])
+  })
+
   it('does not extract links or fields inside fenced code blocks', () => {
     const doc = ['```', 'see [[NotALink]]', 'key:: not a field', '```', 'real [[Link]]'].join('\n')
     const { triples } = harvest('/v/A.md', doc)

@@ -1,7 +1,7 @@
 import { basename } from 'path'
-import { parser as markdownParser } from '@lezer/markdown'
-import { WikilinkExtension, wikilinkTarget } from '../../shared/markdown/wikilink'
-import { FIELD_NAME } from '../../shared/properties'
+import { noteParser } from '../../shared/markdown/noteParser'
+import { wikilinkTarget } from '../../shared/markdown/wikilink'
+import { readField } from '../../shared/properties'
 import type { NoteKind } from '../../shared/types'
 import { headerProperties } from './yamlHeader'
 
@@ -16,7 +16,6 @@ export type { NoteKind }
  * indexer owns persistence.
  */
 
-const parser = markdownParser.configure([WikilinkExtension])
 
 export interface Triple {
   subject: string
@@ -80,8 +79,6 @@ function fastTitle(content: string, fallback: string): string {
  */
 const RESERVED_KEY = /^(?:kind|source|cite|hash|document|where|quote|span|chunk|vault-.*)$/
 
-/** A line-level Dataview-style typed field: `key:: value` (also under `>` quotes). */
-const FIELD_RE = new RegExp(`^[ \\t>]*(${FIELD_NAME}?)\\s*::\\s*(\\S.*?)\\s*$`, 'u')
 /** One link, or several with commas between them: `author:: [[Ada]], [[Bob]]`. */
 const LINKS_ONLY = /^\[\[[^[\]]+\]\](?:\s*,\s*\[\[[^[\]]+\]\])*$/
 
@@ -105,7 +102,7 @@ export function harvest(
 
   const distilled = kind !== 'note' || ignoreQuoteBlocks
   const body = distilled ? content.slice(FRONTMATTER.exec(content)?.[0].length ?? 0) : content
-  const tree = parser.parse(body)
+  const tree = noteParser.parse(body)
 
   let title = ''
   const triples: Triple[] = []
@@ -140,10 +137,9 @@ export function harvest(
     const lineEnd = offset + line.length
     offset = lineEnd + 1 // account for the consumed '\n'
     if (literalRanges.some(([f, t]) => lineStart < t && lineEnd > f)) continue
-    const m = FIELD_RE.exec(line)
-    if (!m) continue
-    const relation = m[1].trim()
-    const value = m[2].trim()
+    const field = readField(line)
+    if (!field?.value) continue
+    const { name: relation, value } = field
     if (LINKS_ONLY.test(value)) {
       for (const [, inner] of value.matchAll(/\[\[([^[\]]+)\]\]/g)) {
         const object = wikilinkTarget(inner)

@@ -1,7 +1,7 @@
-import { parser as markdownParser } from '@lezer/markdown'
 import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget'
 import { headerLength } from '../shared/markdown/noteHeader'
-import { WikilinkExtension, wikilinkTarget } from '../shared/markdown/wikilink'
+import { noteParser } from '../shared/markdown/noteParser'
+import { wikilinkTarget } from '../shared/markdown/wikilink'
 import { frontmatterKind } from './harvest'
 
 /**
@@ -33,7 +33,6 @@ interface Site {
   quote?: string
 }
 
-const markdown = markdownParser.configure([WikilinkExtension])
 /** In a note Nodebook generated: values copied from a source, or bookkeeping. */
 const LITERAL_KEY = /^(?:quote|where|document|hash|span|chunk|kind|vault-[\w-]+)$/
 
@@ -125,7 +124,7 @@ function bodySites(content: string, map: boolean): Site[] {
   const sites = map ? mapSites(content) : []
   const shown = new Set(sites.map((site) => site.from))
   const code: Array<[number, number]> = []
-  markdown.parse(content.slice(start)).iterate({
+  noteParser.parse(content.slice(start)).iterate({
     enter: (node) => {
       if (quoted && node.name === 'Blockquote') return false
       if (node.name === 'FencedCode' || node.name === 'CodeBlock') {

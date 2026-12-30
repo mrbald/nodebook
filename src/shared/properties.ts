@@ -1,8 +1,16 @@
 import { wikilinkTarget } from './markdown/wikilink'
 
-/** A property's name in a line of text: a letter of any alphabet, then letters,
- *  digits, spaces, `-` or `_`. For regular expressions with the `u` flag. */
-export const FIELD_NAME = '\\p{L}[\\p{L}\\p{M}\\p{N}_ -]*'
+/** Can a line of text name a property like this? A letter of any alphabet comes
+ *  first, then letters, digits, spaces, `-` or `_`. */
+export const isFieldName = (name: string): boolean => /^\p{L}[\p{L}\p{M}\p{N}_ -]*$/u.test(name)
+
+/** A line that starts with `key::`, also inside a `>` quote. `at` is where the colons are. */
+export function readField(line: string): { name: string; value: string; at: number } | null {
+  const at = line.indexOf('::')
+  if (at < 0) return null
+  const name = line.slice(0, at).replace(/^[ \t>]+/, '').trimEnd()
+  return isFieldName(name) ? { name, value: line.slice(at + 2).trim(), at } : null
+}
 
 /** One value of a property, as the index stores it. */
 export interface PropertyValue {

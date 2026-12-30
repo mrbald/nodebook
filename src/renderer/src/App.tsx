@@ -38,7 +38,7 @@ import { ipcMessage } from './ipcMessage'
 import { MapView } from './MapView'
 import { ConfigEditor } from './editor/ConfigEditor'
 import { NOTE_END, NOTE_START, readNotePlace, showNotePlace, type NotePlace } from './editor/notePlace'
-import { coverNote, findStep, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote } from './noteHistory'
+import { coverNote, findStep, goToEntry, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote } from './noteHistory'
 import { QuickOpen } from './QuickOpen'
 import type { QuickRow } from './quickRows'
 import { propertyHits } from './propertySearch'
@@ -909,7 +909,7 @@ export default function App() {
       }
       setGraphOpen(false)
       setDistillRun(null)
-      setHistory((h) => ({ ...h, index: step }))
+      setHistory((h) => goToEntry(h, step))
       return true
     })
   }

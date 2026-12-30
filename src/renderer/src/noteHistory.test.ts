@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { coverNote, findStep, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote, type NoteHistory } from './noteHistory'
+import { coverNote, findStep, goToEntry, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote, type NoteHistory } from './noteHistory'
 
 const visits = (...paths: string[]): NoteHistory => paths.reduce(visitNote, NO_HISTORY)
 const paths = (history: NoteHistory): string[] => history.entries.map((entry) => entry.path)
@@ -74,6 +74,11 @@ describe('note history', () => {
     const twice = visits('/a', '/b', '/c', '/b')
     expect(uncoverNote(coverNote({ ...twice, index: 1 }, 0), '/b').index).toBe(1)
     expect(uncoverNote(coverNote(twice, 0), '/b').index).toBe(3)
+    // The map was opened from the first visit to the same note.
+    expect(uncoverNote(coverNote(visits('/a', '/b', '/a'), 0), '/a').index).toBe(2)
+    // Going somewhere from the map ends what it covered.
+    expect(uncoverNote(goToEntry(coverNote(twice, 0), 0), '/b').index).toBe(0)
+    expect(uncoverNote(visitNote(coverNote(visits('/a', '/b', '/a'), 0), '/a'), '/a').index).toBe(0)
   })
 
   it('follows a renamed folder on Windows, where separators can differ', () => {

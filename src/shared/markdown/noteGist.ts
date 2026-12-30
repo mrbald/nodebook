@@ -1,4 +1,4 @@
-import { FIELD_NAME } from '../properties'
+import { readField } from '../properties'
 
 /** A quote, on one line, short enough to sit under a citation. */
 export function quoteLine(quote: string): string {
@@ -15,8 +15,6 @@ export interface NoteGist {
 }
 
 const FRONTMATTER_RE = /^---\n[\s\S]*?(?:\n---(?:\n|$)|$)/
-/** A line-level `key:: value` field — the same shape `harvest` reads. */
-const FIELD_RE = new RegExp(`^[ \\t]*${FIELD_NAME}?\\s*::`, 'u')
 const WIKILINK_RE = /\[\[([^[\]]+)\]\]/g
 /** A bullet or numbered-list marker at the start of a line. */
 const LIST_MARKER_RE = /^(?:[-*+]|\d+[.)])\s+/
@@ -47,7 +45,7 @@ export function noteGist(content: string, maxLength = 400): NoteGist {
   }
   for (const raw of body.split('\n')) {
     const line = raw.trim()
-    if (line === '' || line.startsWith('#') || FIELD_RE.test(line)) {
+    if (line === '' || line.startsWith('#') || (!line.startsWith('>') && readField(line))) {
       endPara()
       continue
     }
@@ -56,7 +54,7 @@ export function noteGist(content: string, maxLength = 400): NoteGist {
       const inner = line.replace(/^>\s?/, '')
       // `> key:: [[x]]` is a field written inside a quote block — harvest reads
       // it as a field, so the panel must not read it as one of the quotes.
-      if (FIELD_RE.test(inner)) continue
+      if (readField(inner)) continue
       const quote = quoteLine(flattenWikilinks(inner))
       if (quote) quotes.push(quote)
       continue
