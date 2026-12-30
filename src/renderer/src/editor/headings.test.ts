@@ -62,6 +62,8 @@ describe('findHeading', () => {
     const list = headings('# foo_bar\n\n# foobar\n')
     expect(findHeading(list, 'Foobar')).toBe(list[1])
     expect(findHeading(list, '**foo_bar**')).toBe(list[0])
+    expect(findHeading(list, '**foobar**')).toBe(list[1])
+    expect(findHeading(list, '_foobar_')).toBe(list[1])
   })
 
   it('takes the first match, a place in the list, or nothing', () => {

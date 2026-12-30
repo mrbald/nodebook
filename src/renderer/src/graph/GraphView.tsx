@@ -1,4 +1,5 @@
 import { ipcMessage } from '../ipcMessage'
+import { FIELD_NAME } from '@shared/properties'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { GraphData, GraphEdge, GraphNode, TalkNeighbor } from '@shared/types'
 import type { Point } from './layout'
@@ -1031,7 +1032,7 @@ export function GraphView({
     ],
     [data]
   )
-  const validRel = (r: string): boolean => /^[A-Za-z][\w -]*$/.test(r.trim())
+  const validRel = (r: string): boolean => new RegExp(`^${FIELD_NAME}$`, 'u').test(r.trim())
   const submitRelation = async (target: string): Promise<void> => {
     const rel = relInput.trim()
     if (!validRel(rel) || !selectedNode?.path) return

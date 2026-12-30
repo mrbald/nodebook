@@ -2,8 +2,8 @@ import type Database from 'better-sqlite3'
 import type { targetResolver } from '../shared/markdown/resolveTarget'
 import type { NoteQuery, NoteQueryRow, PropertyCondition, PropertyValue } from '../shared/properties'
 
-/** Compare without case. macOS may also store an accent as a separate character. */
-const fold = (text: string): string => text.normalize('NFC').toLowerCase()
+/** Compare without case, so that `ß` also equals `SS`. macOS may store an accent as a separate character. */
+const fold = (text: string): string => text.normalize('NFC').toUpperCase().toLowerCase()
 
 /**
  * The notes whose properties meet every condition, by path. Generated notes
@@ -71,16 +71,20 @@ export function queryNotes(
 /** Each note's values for one property, in the order the index read them. */
 function readValues(db: Database.Database, names: string[]): Map<string, PropertyValue[]> {
   const byNote = new Map<string, PropertyValue[]>()
+  const seen = new Set<string>()
   const rows = db.prepare(
     `SELECT source_file, object, plain FROM triples
      WHERE relation IN (${names.map(() => '?').join()}) ORDER BY rowid`
   ).iterate(...names) as Iterable<{ source_file: string; object: string; plain: 0 | 1 }>
   for (const { source_file, object, plain } of rows) {
+    // A note can say the same thing in its header and its text.
+    const once = `${source_file}\0${plain}${object}`
+    if (seen.has(once)) continue
+    seen.add(once)
     const value: PropertyValue = plain ? { text: object, plain: true } : { text: object }
     const values = byNote.get(source_file)
-    if (!values) byNote.set(source_file, [value])
-    // A note can say the same thing in its header and its text.
-    else if (!values.some((v) => v.text === value.text && v.plain === value.plain)) values.push(value)
+    if (values) values.push(value)
+    else byNote.set(source_file, [value])
   }
   return byNote
 }

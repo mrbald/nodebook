@@ -12,12 +12,13 @@ let app: ElectronApplication
 let page: Page
 let box: Locator
 let hits: Locator
+let vaultDir: string
 
 const tree = (name: string): Locator => page.locator('.file-tree').getByRole('button', { name, exact: true })
 
 test.beforeAll(async () => {
   test.setTimeout(45_000)
-  const vaultDir = mkdtempSync(join(tmpdir(), 'nodebook-propsearch-'))
+  vaultDir = mkdtempSync(join(tmpdir(), 'nodebook-propsearch-'))
   mkdirSync(join(vaultDir, 'a'))
   const notes: Record<string, string> = {
     Ada: '---\naliases: [Countess]\n---\n# Ada\n',
@@ -120,4 +121,11 @@ test('the quick open box offers the same search', async () => {
   await page.keyboard.press('Enter')
   await expect(box).toHaveValue('status:: done')
   await expect(hits).toHaveText(['Notes'])
+})
+
+test('a saved change updates the results on screen', async () => {
+  await box.fill('status:: active')
+  await expect(hits).toHaveText(['Engine', 'Loom'])
+  writeFileSync(join(vaultDir, 'Loom.md'), '---\nStatus: done\n---\n# Loom\n')
+  await expect(hits).toHaveText(['Engine'])
 })

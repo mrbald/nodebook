@@ -1,5 +1,9 @@
 import { wikilinkTarget } from './markdown/wikilink'
 
+/** A property's name in a line of text: a letter of any alphabet, then letters,
+ *  digits, spaces, `-` or `_`. For regular expressions with the `u` flag. */
+export const FIELD_NAME = '\\p{L}[\\p{L}\\p{M}\\p{N}_ -]*'
+
 /** One value of a property, as the index stores it. */
 export interface PropertyValue {
   /** The text, or the note a `[[link]]` names. */
@@ -39,9 +43,11 @@ export interface NoteQueryRow {
  * `std::vector` are not a property.
  */
 export function parseProperty(text: string): PropertyCondition | null {
-  const m = /^([^:[\]]+?)\s*::(?=\s|\[\[|$)\s*(.*)$/.exec(text.trim())
-  if (!m) return null
-  const [, property, value] = m
+  const colons = text.indexOf('::')
+  const property = text.slice(0, Math.max(colons, 0)).trim()
+  const rest = text.slice(colons + 2)
+  if (!property || /[:[\]\n]/.test(property) || !/^(?:\s|\[\[|$)/.test(rest)) return null
+  const value = rest.trim()
   if (!value) return { property }
   const link = /^\[\[([^[\]]+)\]\]$/.exec(value)
   const target = link && wikilinkTarget(link[1])

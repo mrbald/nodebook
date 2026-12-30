@@ -4,6 +4,7 @@ import type { MarkdownFile, Backlink, Outbound } from '@shared/types'
 import { parseCitations, type NoteCitation, type NoteDocument } from './citations'
 import { noteGist, quoteLine, unionCitations, type NoteGist } from './twins'
 import { compareNoteNames } from './compareNoteNames'
+import { parseProperty } from '@shared/properties'
 import { HeadingList } from './HeadingList'
 import type { Outline } from './editor/headings'
 
@@ -223,13 +224,13 @@ export function BacklinksPanel({
           <h2>{hasProperties ? 'Links & properties' : 'Linked notes'}</h2>
           {outboundGroups.map(([relation, items]) => (
             <div key={relation}>
-              {relation === 'links_to'
+              {relation === 'links_to' || !parseProperty(`${relation}::`)
                 ? hasProperties && <h3 className="outbound-relation" title={relation}>{relationLabel(relation)}</h3>
                 : <h3 className="outbound-relation">
                     <button type="button" className="property-search" title={`Search for ${relation}::`}
                       onClick={() => onSearch(`${relation}::`)}>{relationLabel(relation)}</button>
                   </h3>}
-              {items.sort(compareRows).map(item => item.plain
+              {items.sort(compareRows).map(item => item.plain && parseProperty(`${relation}:: ${item.label}`)
                 ? <button key={`text:${item.label}`} type="button" className="inspector-row outbound-item property-search"
                     title={`Search for ${relation}:: ${item.label}`}
                     onClick={() => onSearch(`${relation}:: ${item.label}`)}>{item.label}</button>

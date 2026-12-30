@@ -418,22 +418,22 @@ test('Back follows renamed notes and folders', async () => {
 })
 
 test('Back drops a selection when a rename changed the text before it', async () => {
-  await launch({ 'One.md': '[[X]] first\n\nKEEP\n', 'Two.md': '# Two\n', 'X.md': '# X\n' })
+  // The longer name moves the first KEEP to where the second one was.
+  await launch({ 'One.md': '[[X]]\nKEEP\nKEEP\n', 'Two.md': '# Two\n', 'X.md': '# X\n' })
   await open('One')
-  await editor().getByText('KEEP').dblclick()
+  await editor().getByText('KEEP').nth(1).dblclick()
   await open('Two')
-  await rename(note('X'), 'A much longer name')
+  await rename(note('X'), 'Longer')
   await page.getByRole('button', { name: 'Update', exact: true }).click()
-  await expect(note('A much longer name')).toBeVisible()
+  await expect(note('Longer')).toBeVisible()
   await back().click()
-  await expect(editor()).toContainText('first')
+  await expect(editor()).toContainText('KEEP')
   await expect(editor()).toBeFocused()
   await page.keyboard.insertText('+')
-  await expect(editor()).toContainText('KEEP')
   await page.keyboard.press(`${MOD}+s`)
   const saved = () => readFileSync(join(vault, 'One.md'), 'utf8')
   await expect.poll(saved).toContain('+')
-  expect(saved().replace('+', '')).toBe('[[A much longer name]] first\n\nKEEP\n')
+  expect(saved().replace('+', '')).toBe('[[Longer]]\nKEEP\nKEEP\n')
 })
 
 test('Back returns to a place left after a heading link, and in an outline map', async () => {
@@ -472,4 +472,16 @@ test('Back returns to a place left after a heading link, and in an outline map',
   await back().click()
   await expect(activeNote()).toHaveText('Long')
   await expectTopLine(at)
+})
+
+test('Back finds the row of an outline map after a branch above it was closed', async () => {
+  await launch({ 'A.md': '# A\n', 'B.md': '# B\n', 'Plan.map.md': '- Group\n  - [[A]]\n- [[B]]\n' })
+  await open('Plan.map')
+  const map = page.locator('.map-view')
+  await map.getByRole('button', { name: 'Group' }).click()
+  await expect(map.getByRole('button', { name: 'A', exact: true })).toHaveCount(0)
+  await map.getByRole('button', { name: 'B', exact: true }).click()
+  await expect(activeNote()).toHaveText('B')
+  await back().click()
+  await expect(map.getByRole('button', { name: 'B', exact: true })).toBeFocused()
 })

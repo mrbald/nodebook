@@ -177,7 +177,7 @@ export function rewriteLinks(content: string, renames: Map<string, string>): str
     const start = node.from + header
     const end = node.to + header
     const inner = content.slice(start + 2, end - 2)
-    const cut = inner.search(/[|#]/)
+    const cut = inner.search(/\\?\||#/)
     const rawTarget = cut < 0 ? inner : inner.slice(0, cut)
     const rest = cut < 0 ? '' : inner.slice(cut)
     const to = by.get(key(rawTarget.trim()))

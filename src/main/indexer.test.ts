@@ -134,7 +134,7 @@ describe('opening an index an older build wrote', () => {
 
     index.close()
     const db = new Database(dbPath)
-    expect(db.pragma('user_version', { simple: true })).toBe(3)
+    expect(db.pragma('user_version', { simple: true })).toBe(4)
     db.prepare('DELETE FROM triples').run()
     db.close()
     index = new VaultIndex(dbPath)

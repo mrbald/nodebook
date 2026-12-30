@@ -57,6 +57,29 @@ describe('queryNotes', () => {
     expect(run([ 'author:: [[Ada]]' ], [], '/v/other/List.md').map(({ path }) => path)).toEqual(['/v/other/Near2.md'])
   })
 
+  it('finds ß under SS, and a line with a sentence of links as it is written', () => {
+    vault({ A: 'street:: Hauptstraße', B: 'author:: [[Ada|her]] and [[Bob]]' })
+    expect(found('street:: HAUPTSTRASSE')).toEqual(['A'])
+    expect(found('author:: [[Ada|her]] and [[Bob]]')).toEqual(['B'])
+    expect(found('author:: [[Ada]]')).toEqual([])
+  })
+
+  it('stays quick with many values in one note and one name in many folders', () => {
+    const notes: Record<string, string> = {
+      Many: Array.from({ length: 20_000 }, (_, i) => `item:: ${i}\n`).join('')
+    }
+    for (let i = 0; i < 1500; i++) {
+      notes[`p${i}/Index`] = ''
+      notes[`p${i}/Task`] = 'project:: [[Index]]'
+    }
+    vault(notes)
+    const start = performance.now()
+    expect(found('item:: 19999')).toEqual(['Many'])
+    expect(found('project:: [[p700/Index]]')).toEqual(['p700/Task'])
+    // Tens of milliseconds. Comparing every pair takes a second or more.
+    expect(performance.now() - start).toBeLessThan(500)
+  })
+
   it('keeps links and plain values apart', () => {
     vault({ Ada: '', Link: 'author:: [[Ada]]', Text: 'author:: Ada' })
     expect(found('author:: [[Ada]]')).toEqual(['Link'])

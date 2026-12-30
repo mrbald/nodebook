@@ -18,6 +18,12 @@ describe('parseProperty', () => {
     expect(parseProperty(text)).toEqual(condition)
   })
 
+  it('reads a long paste at once', () => {
+    const start = performance.now()
+    expect(parseProperty(`a${' '.repeat(200_000)}z`)).toBeNull()
+    expect(performance.now() - start).toBeLessThan(200)
+  })
+
   it.each(['', 'status', 'status: active', '::', ':: active', 'std::vector', 'fe80::1', 'https://a.org', '[[Ada]]', 'a: b:: c'])(
     'leaves %j to the words search', (text) => {
       expect(parseProperty(text)).toBeNull()
