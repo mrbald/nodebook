@@ -1,6 +1,6 @@
 import { test, expect, launchElectron, closeElectron } from './electron'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { cpSync, mkdtempSync } from 'fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve, sep } from 'path'
 
@@ -12,13 +12,19 @@ const fixtureVault = join(__dirname, 'fixtures', 'vault')
 
 let app: ElectronApplication
 let page: Page
+let vaultDir: string
 
 test.beforeAll(async () => {
-  const vaultDir = mkdtempSync(join(tmpdir(), 'nodebook-rel-'))
+  vaultDir = mkdtempSync(join(tmpdir(), 'nodebook-rel-'))
   cpSync(fixtureVault, vaultDir, {
     recursive: true,
     filter: (src) => !src.split(sep).includes('.nodebook')
   })
+  for (const folder of ['home', 'work']) {
+    mkdirSync(join(vaultDir, folder))
+    writeFileSync(join(vaultDir, folder, 'Sam.md'), folder === 'work' ? '---\naliases: [Doctor]\n---\n' : '# Sam\n')
+  }
+  writeFileSync(join(vaultDir, 'home', 'Visit.md'), 'Saw [[Doctor]].\n')
   const userDataDir = mkdtempSync(join(tmpdir(), 'nodebook-rel-userdata-'))
   app = await launchElectron({
     args: [projectRoot],
@@ -57,4 +63,17 @@ test('naming a link writes a field to the note and the edge becomes typed', asyn
   await expect(
     page.locator('.graph-insp-edge', { hasText: 'Graph Model' }).locator('.graph-insp-rel')
   ).toContainText('cites')
+})
+
+test('naming an alias link keeps the note it leads to, not a namesake nearby', async () => {
+  await page.keyboard.press('Escape')
+  await page.locator('.graph-close').click()
+  await page.locator('.tree-file', { hasText: 'Visit' }).click()
+  await page.locator('.graph-open-btn', { hasText: 'Map' }).click()
+  await page.locator('.graph-node.is-focus').click()
+  await page.locator('.graph-insp-edge', { hasText: 'Sam' }).locator('.graph-insp-name').click()
+  await page.locator('.graph-insp-input').fill('friend')
+  await page.locator('.graph-insp-input').press('Enter')
+  await expect.poll(() => readFileSync(join(vaultDir, 'home', 'Visit.md'), 'utf8'))
+    .toBe('Saw [[Doctor]].\nfriend:: [[work/Sam]]\n')
 })

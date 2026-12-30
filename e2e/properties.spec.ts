@@ -17,6 +17,7 @@ tags:
   - computing
 friend: "[[Charles Babbage]]"
 born: 1815
+mood: Diary
 source: a letter
 nested:
   skipped: value
@@ -60,8 +61,11 @@ test.afterAll(async () => {
 test('the side panel shows header properties and leaves the file alone', async () => {
   await openNote('Ada Lovelace')
   const section = page.locator('.backlinks section', { hasText: 'Links & properties' })
-  await expect(section.locator('.outbound-relation')).toHaveText(['born', 'friend', 'Note links', 'tags'])
+  await expect(section.locator('.outbound-relation')).toHaveText(['born', 'friend', 'Note links', 'mood', 'tags'])
   await expect(section.getByText('1815', { exact: true })).toBeVisible()
+  // `mood` names a real note but has no brackets, so it is text and not a link.
+  await expect(section.getByText('Diary', { exact: true })).toBeVisible()
+  await expect(section.getByRole('button', { name: 'Diary' })).toHaveCount(0)
   await expect(section.locator('.outbound-item', { hasText: 'computing' })).toBeVisible()
   await expect(section.locator('.outbound-item', { hasText: 'history' })).toHaveText('history')
   await section.getByRole('button', { name: 'Charles Babbage' }).first().click()

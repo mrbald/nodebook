@@ -135,6 +135,26 @@ function bodySites(content: string): Site[] {
 
 const segments = (path: string): string[] => path.replace(/\.md$/i, '').split(/[/\\]/).filter(Boolean)
 
+/** Texts that could name `path`, shortest first from `used` folders deep. A
+ *  note at the vault root has no folder to tell it apart from a namesake. The
+ *  resolver also accepts the vault's own folder name, so that comes last. */
+function spellings(path: string, root: string, used = 1): string[] {
+  const parts = segments(path)
+  const depth = parts.length - segments(root).length
+  const from = Math.min(used, depth)
+  const depths = Array.from({ length: depth }, (_, i) => i + 1)
+  return [...depths.slice(from - 1), ...depths.slice(0, from - 1), depth + 1].map((n) => parts.slice(-n).join('/'))
+}
+
+const linkable = (text: string): boolean => !/[[\]|#]/.test(text) && text === text.trim()
+
+/** The shortest link text that leads from `file` to the note at `path`. */
+export function linkText(
+  path: string, file: string, root: string, resolve: ReturnType<typeof targetResolver>
+): string | undefined {
+  return spellings(path, root).find((text) => linkable(text) && resolve(text, file).id === path)
+}
+
 export function renamePlanner({ paths, moves, root, aliases = [] }: {
   paths: string[]
   /** Every renamed note, old path to new path. */
@@ -159,17 +179,10 @@ export function renamePlanner({ paths, moves, root, aliases = [] }: {
   /** The shortest text that reaches `path` from `file`, with at least the
    *  folders the writer used. Undefined when no link can spell it. */
   const spell = (site: Site, path: string, file: string): string | undefined => {
-    const parts = segments(path)
-    const depth = parts.length - segments(root).length
-    const used = Math.min(segments(site.target.replace(/^\.?[/\\]/, '')).length, depth)
-    const depths = Array.from({ length: depth }, (_, i) => i + 1)
-    // A note at the vault root has no folder to tell it apart from a namesake.
-    // The resolver also accepts the vault's own folder name, so use that last.
-    const order = [...depths.slice(used - 1), ...depths.slice(0, used - 1), depth + 1]
+    const used = segments(site.target.replace(/^\.?[/\\]/, '')).length
     const extension = /\.md$/i.exec(site.target)?.[0] ?? ''
-    return order.map((n) => parts.slice(-n).join('/') + extension).find((text) =>
-      (site.kind !== 'link' || (!/[[\]|#]/.test(text) && text === text.trim())) &&
-      resolveAfter(text, file).id === path)
+    return spellings(path, root, used).map((text) => text + extension).find((text) =>
+      (site.kind !== 'link' || linkable(text)) && resolveAfter(text, file).id === path)
   }
 
   return {

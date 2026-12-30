@@ -51,7 +51,7 @@ The right panel shows which notes link here. Give a link a name when the relatio
 author:: [[Ada Lovelace]]
 ```
 
-You can also record a plain value such as `status:: draft`. Put fields in the body of the note, outside code blocks, so Nodebook can index them.
+You can also record a plain value such as `status:: draft`. It stays text, even if a note is called `draft`. Put fields in the body of the note, outside code blocks, so Nodebook can index them.
 
 Notes from Obsidian and similar editors often start with a block of properties between two `---` lines. Nodebook reads it too. The first `---` must be the first line of the note.
 
@@ -64,7 +64,7 @@ friend: "[[Charles Babbage]]"
 ---
 ```
 
-Properties show in the right panel and on the note's own map. The whole-vault map leaves out plain values such as dates and tags. Nodebook keeps a few names for its own use and does not show them: `kind`, `source`, `cite`, `hash`, `document`, `where`, `quote`, `span`, `chunk` and names that start with `vault-`. `aliases` are other names for the note. With this block in `Ada Lovelace`, `[[Countess of Lovelace]]` opens it, and the name appears when you type `[[`. If a note has that exact name, the link opens that note instead. A list can also have one `- item` per line. Nodebook skips more complex properties and never changes the block.
+Properties show in the right panel and on the note's own map. The whole-vault map leaves out plain values such as dates and tags. Nodebook keeps a few names for its own use and does not show them: `kind`, `source`, `cite`, `hash`, `document`, `where`, `quote`, `span`, `chunk` and names that start with `vault-`. A `[[link]]` inside one of them still counts as a link. `aliases` are other names for the note. With this block in `Ada Lovelace`, `[[Countess of Lovelace]]` opens it, and the name appears when you type `[[`. If a note has that exact name, the link opens that note instead. A list can also have one `- item` per line. Nodebook skips more complex properties.
 
 ## Find a note or ask a question
 

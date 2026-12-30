@@ -57,12 +57,16 @@ describe('buildGraph', () => {
   })
 
   it('keeps plain values off the whole-vault map and never travels through one', () => {
-    const rows = [t(A, 'status', 'draft'), t(A, 'links_to', 'B'), t(A, 'by', 'Ghost'), t(A, 'links_to', 'Ghost'), t(C, 'status', 'draft')]
+    const draft = (from: string): TripleRow => ({ ...t(from, 'status', 'draft'), plain: 1 })
+    const rows = [draft(A), t(A, 'links_to', 'B'), t(A, 'links_to', 'Ghost'), draft(C)]
     const all = buildGraph(files, rows, null)
     expect(ids(all)).toEqual(new Set([A, B, 'ghost:Ghost'])) // a missing note is still a note
     expect(all.total).toBe(3)
     // Its own map shows the value; C shares it but is not connected to A.
-    expect(ids(buildGraph(files, rows, A, { depth: 3 }))).toEqual(new Set([A, B, 'ghost:Ghost', 'ghost:draft']))
+    expect(ids(buildGraph(files, rows, A, { depth: 3 }))).toEqual(new Set([A, B, 'ghost:Ghost', 'value:draft']))
+    // A note called `draft` changes nothing: the value is still text.
+    const named = [...files, { path: '/v/draft.md', title: 'draft' }]
+    expect(ids(buildGraph(named, rows, null))).toEqual(new Set([A, B, 'ghost:Ghost']))
   })
 
   it('local depth-1: focus + immediate neighbours only', () => {
@@ -439,9 +443,17 @@ describe('confirmed same_as collapses two notes into one', () => {
   })
 
   it('an alias naming a note that does not exist stays an ordinary edge to a ghost', () => {
-    const g = buildGraph(files, [t(A, 'links_to', 'Nowhere'), t(A, 'same_as', 'Nowhere')], null)
+    const g = buildGraph(files, [t(A, 'same_as', 'Nowhere')], null)
     expect(g.edges).toEqual([{ source: A, target: 'ghost:Nowhere', relation: 'same_as' }])
     expect(g.nodes.find((n) => n.id === A)!.aliases).toBeUndefined()
+  })
+
+  it('never folds onto an alias that two notes claim', () => {
+    const pat = ['Pat'], shared = [{ path: A, title: 'A' }, { path: B, title: 'B', aliases: pat }, { path: C, title: 'C', aliases: pat }]
+    const g = buildGraph(shared, [t(A, 'same_as', 'Pat')], null)
+    expect(ids(g)).toEqual(new Set([A, B]))
+    expect(g.ambiguousTargets).toBe(1)
+    expect(g.nodes.every((n) => n.aliases === undefined)).toBe(true)
   })
 
   it('a self-loop left by the fold is dropped, not drawn', () => {

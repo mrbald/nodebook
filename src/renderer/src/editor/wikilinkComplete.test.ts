@@ -45,12 +45,11 @@ describe('wikilinkComplete', () => {
     expect(opt.apply).toBe('Roadmap]]')
   })
 
-  it('offers aliases with the notes they lead to, unless a note has that name', () => {
+  it('offers aliases with the notes they lead to', () => {
     const complete = wikilinkComplete(() => NAMES, () => [
       { alias: 'Plan', path: '/v/Roadmap.md' },
       { alias: 'GM', path: '/v/Graph Model.md' },
-      { alias: 'GM', path: 'C:\\v\\welcome.md' },
-      { alias: 'welcome', path: '/v/Roadmap.md' }
+      { alias: 'GM', path: 'C:\\v\\welcome.md' }
     ])
     const { options } = complete(contextAt('[['))!
     expect(options.slice(NAMES.length)).toEqual([

@@ -123,8 +123,8 @@ export function BacklinksPanel({
   const citedPaths = new Set(cites.filter(c => onOpenCitation && !c.quoteOnly && !c.vaultSnapshot)
     .map(c => resolveTarget(c.source)?.path).filter(Boolean))
   const loaded = connections && connections !== 'error' ? connections : null
-  const outboundGroups = byRelation((loaded?.outgoing ?? []).map(({ relation, object }) => {
-    const target = resolveTarget(object)
+  const outboundGroups = byRelation((loaded?.outgoing ?? []).map(({ relation, object, plain }) => {
+    const target = plain ? undefined : resolveTarget(object)
     return { relation, label: object, target, path: target?.path ?? '' }
   }).filter(({ relation, path }) => {
     if (!path) return true
