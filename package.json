@@ -27,6 +27,7 @@
     "esbuild": "0.28.1",
     "adm-zip": "^0.6.1",
     "sharp": "^0.35.5",
+    "node-gyp": "^13.2.0",
     "tar": "^8.2.1",
     "app-builder-lib": {
       "minimatch@>=7 <11.0.25": "^11.0.25",
