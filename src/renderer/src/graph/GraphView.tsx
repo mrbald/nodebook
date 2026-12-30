@@ -1,3 +1,4 @@
+import { ipcMessage } from '../ipcMessage'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { GraphData, GraphEdge, GraphNode, TalkNeighbor } from '@shared/types'
 import type { Point } from './layout'
@@ -281,6 +282,7 @@ export function GraphView({
   const [returnView, setReturnView] = useState<{ id: string; view: MapView } | null>(null)
   // Relation-typing: which outbound target is being named, and the typed-in name.
   const [typingTarget, setTypingTarget] = useState<string | null>(null)
+  const [relError, setRelError] = useState('')
   const [relInput, setRelInput] = useState('')
   const [camera, setCamera] = useState<Camera>(OVERVIEW)
   const [canvasSize, setCanvasSize] = useState({ width: W, height: H })
@@ -366,6 +368,7 @@ export function GraphView({
   useEffect(() => {
     setTypingTarget(null)
     setRelInput('')
+    setRelError('')
     setEdgePreview(null)
     setHoveredRow(null)
     setFocusedRow(null)
@@ -1027,12 +1030,17 @@ export function GraphView({
     [data]
   )
   const validRel = (r: string): boolean => /^[A-Za-z][\w -]*$/.test(r.trim())
-  const submitRelation = (target: string): void => {
+  const submitRelation = async (target: string): Promise<void> => {
     const rel = relInput.trim()
     if (!validRel(rel) || !selectedNode?.path) return
-    void window.nodebook.typeRelation(selectedNode.path, rel, data?.nodes.find((n) => n.id === target)?.path ?? nameOf(target)).catch(() => {})
-    setTypingTarget(null)
-    setRelInput('')
+    try {
+      await window.nodebook.typeRelation(
+        selectedNode.path, rel, data?.nodes.find((n) => n.id === target)?.path ?? nameOf(target))
+      setTypingTarget(null)
+      setRelInput('')
+    } catch (err) {
+      setRelError(ipcMessage(err))
+    }
   }
 
   const footer = (
@@ -1442,6 +1450,7 @@ export function GraphView({
                           onClick={() => {
                             setTypingTarget(e.target)
                             setRelInput('')
+                            setRelError('')
                           }}
                         >
                           + name
@@ -1452,7 +1461,7 @@ export function GraphView({
                           className="graph-insp-nameform"
                           onSubmit={(ev) => {
                             ev.preventDefault()
-                            submitRelation(e.target)
+                            void submitRelation(e.target)
                           }}
                         >
                           <input
@@ -1461,7 +1470,10 @@ export function GraphView({
                             autoFocus
                             placeholder="relation…"
                             value={relInput}
-                            onChange={(ev) => setRelInput(ev.target.value)}
+                            onChange={(ev) => {
+                              setRelInput(ev.target.value)
+                              setRelError('')
+                            }}
                             onKeyDown={(ev) => {
                               if (ev.key === 'Escape') setTypingTarget(null)
                             }}
@@ -1473,6 +1485,7 @@ export function GraphView({
                           >
                             ✓
                           </button>
+                          {relError && <span className="graph-insp-error" role="alert">{relError}</span>}
                         </form>
                       )}
                     </div>

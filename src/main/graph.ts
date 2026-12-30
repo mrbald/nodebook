@@ -47,8 +47,8 @@ export interface TripleRow {
   object: string
   /** The file the triple was harvested from — the subject node's identity. */
   source_file: string
-  /** The value is text, not a link. See `PLAIN_VALUE`. */
-  plain?: 0 | 1
+  /** The value is text, not a link. See harvest's `Triple`. */
+  plain?: 0 | 1 | true
 }
 
 /** Prefix marking a node that is linked to but has no file behind it. */

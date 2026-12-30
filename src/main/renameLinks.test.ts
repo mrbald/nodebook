@@ -132,6 +132,11 @@ describe('renamePlanner', () => {
       expect(rename(OLD, 'A.md', note('Old')).text).toBe(note('New'))
     })
 
+    it('follows a link under a name Nodebook reserves, in a note the reader wrote', () => {
+      expect(rename(OLD, 'A.md', '---\nquote: "[[Old]]"\nwhere: "[[Old]]"\n---\n').text)
+        .toBe('---\nquote: "[[New]]"\nwhere: "[[New]]"\n---\n')
+    })
+
     it('escapes the new name for the quotes around it', () => {
       expect(rename(['Old.md', `It's "so".md`], 'A.md', `---\na: "[[Old]]"\nb: '[[Old]]'\n---\n[[Old]]`).text)
         .toBe(`---\na: "[[It's \\"so\\"]]"\nb: '[[It''s "so"]]'\n---\n[[It's "so"]]`)
@@ -178,16 +183,25 @@ describe('renamePlanner', () => {
       expect(renamed(ada, '/vault/Lovelace.md')).toBe('[[Countess]] [[Countess|her]] [[Lovelace]] [[Other]]')
     })
 
-    it('names the note when it becomes a map, which has no aliases', () => {
-      const planner = (from: string, to: string) => renamePlanner({
+    describe('when a note becomes a map, which has no aliases, or the other way round', () => {
+      const index = (from: string, to: string, ...claimedBy: string[]) => renamePlanner({
         paths: [from, '/vault/L.md', '/vault/Z.md'],
         moves: new Map([[from, to]]),
         root: '/vault',
-        aliases: [{ alias: 'Index', path: from }, { alias: 'Index', path: '/vault/Z.md' }]
-      }).edit('/vault/L.md', '[[Index]]').edit?.after
-      expect(planner('/vault/A.md', '/vault/A.map.md')).toBe('[[A.map]]')
-      // A map that becomes a note gets its aliases back, and must not take the link.
-      expect(planner('/vault/A.map.md', '/vault/A.md')).toBe('[[Z]]')
+        aliases: claimedBy.map((path) => ({ alias: 'Index', path }))
+      }).edit('/vault/L.md', 'same_as:: [[Index]]').edit?.after
+
+      it('names the note the link reached', () => {
+        expect(index('/vault/A.md', '/vault/A.map.md', '/vault/A.md')).toBe('same_as:: [[A.map]]')
+        // The map gets its aliases back, and must not take the link.
+        expect(index('/vault/A.map.md', '/vault/A.md', '/vault/A.map.md', '/vault/Z.md')).toBe('same_as:: [[Z]]')
+      })
+
+      it('leaves an alias several notes claim alone, since it names no one note', () => {
+        expect(index('/vault/A.md', '/vault/A.map.md', '/vault/A.md', '/vault/Z.md')).toBeUndefined()
+        expect(index('/vault/M.md', '/vault/B.md', '/vault/M.md', '/vault/Z.md')).toBeUndefined()
+        expect(index('/vault/Z1.md', '/vault/B.md', '/vault/Z1.md', '/vault/Z.md')).toBeUndefined()
+      })
     })
 
     it('names the note when the rename takes its alias', () => {

@@ -34,7 +34,7 @@ interface Site {
 
 const markdown = markdownParser.configure([WikilinkExtension])
 const HEADER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/
-/** Header values copied from a source, or written for Nodebook. Never links. */
+/** In a note Nodebook generated: values copied from a source, or bookkeeping. */
 const LITERAL_KEY = /^(?:quote|where|document|hash|span|chunk|kind|vault-[\w-]+)$/
 
 /** The quote a YAML scalar has open at the end of `text`, if any. */
@@ -85,7 +85,7 @@ function headerSites(content: string): Site[] {
     if (!line.trim() || (literal >= 0 && line.search(/\S/) > literal)) continue
     literal = -1
     const field = /^(\s*(?:-\s+)?)([\w-]+):(?=\s|$)/.exec(line)
-    if (field && LITERAL_KEY.test(field[2])) {
+    if (cited && field && LITERAL_KEY.test(field[2])) {
       literal = field[1].length
       continue
     }
@@ -189,9 +189,10 @@ export function renamePlanner({ paths, moves, root, aliases = [] }: {
 
   /** The note a link would stop reaching, as a path before the rename. */
   const lost = (target: string, file: string): string | null => {
-    const { id } = resolveBefore(target, file)
-    // A link to a missing note has no meaning to keep.
-    if (id.startsWith('ghost:')) return null
+    const { id, sharedAlias } = resolveBefore(target, file)
+    // A link to a missing note, or to an alias several notes claim, names no
+    // one note. Pinning the second to a path could merge two notes on the map.
+    if (id.startsWith('ghost:') || sharedAlias) return null
     return resolveAfter(target, moved(file)).id === moved(id) ? null : id
   }
 

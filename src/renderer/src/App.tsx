@@ -30,6 +30,7 @@ import {
   type NoteCitation,
   type NoteDocument
 } from './citations'
+import { ipcMessage } from './ipcMessage'
 import { MapView } from './MapView'
 import { ConfigEditor } from './editor/ConfigEditor'
 import { NOTE_START, readNotePlace, showNotePlace, type NotePlace } from './editor/notePlace'
@@ -69,10 +70,6 @@ import HELP_DOC from './help.md?raw'
 const isMac = navigator.platform.startsWith('Mac')
 type ThemeMode = 'system' | 'dark' | 'light'
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`
-
-/** What a rejected main-process call said, without Electron's prefix. */
-const ipcMessage = (err: unknown): string => err instanceof Error
-  ? err.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : String(err)
 
 const MODE_OPTIONS = [
   { value: 'code', label: 'Code' },
@@ -1293,6 +1290,9 @@ export default function App() {
         const note = origin && renamedFile(origin.note)
         return note ? { ...origin, note } : null
       })
+      if (result.broken > plan.broken) {
+        setError(`Renamed “${label}”, but ${count(result.broken, 'link')} can't point to the new name and will stop working.`)
+      }
       if (result.skipped.length) {
         const more = result.skipped.length - 10
         setError(`Renamed “${label}”, but links were not updated in ${result.skipped.slice(0, 10).join(', ')}` +

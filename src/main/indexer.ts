@@ -18,13 +18,13 @@ import {
   type GraphRows
 } from './graph'
 import type { Backlink, GraphData, Outbound, SameAsTwin, SearchHit, VaultThemesData } from '../shared/types'
-import { PLAIN_VALUE, readGraphRows } from './graphRows'
+import { readGraphRows } from './graphRows'
 import type { VaultThemesWork } from './vaultThemes.worker'
 
-/** What the one-time header backfill is recorded under (`PRAGMA user_version`):
- *  1 read `kind`, 2 added properties and aliases. Bump it when indexed notes
- *  need their headers read again. */
-const HEADER_BACKFILL_VERSION = 2
+/** What the notes in an index were last read for (`PRAGMA user_version`): 1 is
+ *  `kind`, 2 is header properties, aliases and plain values. Bump it when notes
+ *  already indexed need reading again. */
+const READ_VERSION = 2
 
 /** Aliases as `files.aliases` stores them: null for the many notes with none. */
 function aliasColumn(aliases: string[]): string | null {
@@ -97,16 +97,15 @@ export class VaultIndex {
         subject TEXT NOT NULL,
         relation TEXT NOT NULL,
         object TEXT NOT NULL,
-        source_file TEXT NOT NULL
+        source_file TEXT NOT NULL,
+        plain INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_triples_object ON triples(object);
-      DROP INDEX IF EXISTS idx_triples_source;
-      -- All three columns: PLAIN_VALUE looks one exact link up for every row.
-      CREATE INDEX IF NOT EXISTS idx_triples_link ON triples(source_file, object, relation);
+      CREATE INDEX IF NOT EXISTS idx_triples_source ON triples(source_file);
       CREATE INDEX IF NOT EXISTS idx_triples_relation ON triples(relation);
     `)
-    this.addFileColumns()
-    this.backfillHeaders()
+    this.addColumns()
+    this.rereadNotes()
     // Earlier builds dropped chunks but left a copy of the text in chunk FTS.
     if (!this.db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'chunks'").get())
       this.db.exec('DROP TABLE IF EXISTS chunks_fts')
@@ -115,29 +114,34 @@ export class VaultIndex {
   /**
    * `files.kind` is what a note IS (`note` by default; `document` for a whole
    * converted book, `theme`, `concept`, …). `files.aliases` is a JSON list of
-   * its other names, or null. Both are additive, so an index written by an older
-   * build opens unchanged: each column is added once, guarded by a pragma check
-   * rather than a try/catch.
+   * its other names, or null. `triples.plain` marks a value that is text and not
+   * a link. All are additive, so an index written by an older build opens
+   * unchanged: each column is added once, guarded by a pragma check rather than
+   * a try/catch.
    */
-  private addFileColumns(): void {
-    const cols = (this.db.pragma('table_info(files)') as { name: string }[]).map((c) => c.name)
-    if (!cols.includes('kind')) this.db.exec(`ALTER TABLE files ADD COLUMN kind TEXT NOT NULL DEFAULT 'note'`)
-    if (!cols.includes('aliases')) this.db.exec('ALTER TABLE files ADD COLUMN aliases TEXT')
+  private addColumns(): void {
+    const add = (table: string, column: string, type: string): void => {
+      const cols = this.db.pragma(`table_info(${table})`) as { name: string }[]
+      if (!cols.some((c) => c.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+    }
+    add('files', 'kind', "TEXT NOT NULL DEFAULT 'note'")
+    add('files', 'aliases', 'TEXT')
+    add('triples', 'plain', 'INTEGER NOT NULL DEFAULT 0')
   }
 
   /**
-   * One-time: read the headers of notes an older build indexed.
+   * One-time: read again the notes an older build indexed.
    *
    * The vault-open scan is mtime-gated, so an unchanged file is never re-parsed
    * and would keep the rows the older build gave it. The index already holds
    * every note's text (FTS body), so this reads from there and touches no file.
-   * Only a note that opens with `---` can have a header. `user_version` is set in
-   * the same transaction, so this runs once per vault, or again if interrupted.
+   * `user_version` is set in the same transaction, so this runs once per vault,
+   * or again if interrupted.
    */
-  private backfillHeaders(): void {
-    if ((this.db.pragma('user_version', { simple: true }) as number) >= HEADER_BACKFILL_VERSION) return
+  private rereadNotes(): void {
+    if ((this.db.pragma('user_version', { simple: true }) as number) >= READ_VERSION) return
     this.db.transaction(() => {
-      const ids = this.db.prepare(`SELECT rowid FROM notes_fts WHERE body LIKE '---%'`).pluck().all() as number[]
+      const ids = this.db.prepare('SELECT id FROM files').pluck().all() as number[]
       const read = this.db.prepare(
         'SELECT path, body FROM files JOIN notes_fts ON notes_fts.rowid = files.id WHERE files.id = ?'
       )
@@ -149,16 +153,16 @@ export class VaultIndex {
         update.run(kind, aliasColumn(aliases), id)
         this.replaceTriples(row.path, triples)
       }
-      this.db.pragma(`user_version = ${HEADER_BACKFILL_VERSION}`)
+      this.db.pragma(`user_version = ${READ_VERSION}`)
     })()
   }
 
   private replaceTriples(path: string, triples: Triple[]): void {
     this.db.prepare('DELETE FROM triples WHERE source_file = ?').run(path)
     const insert = this.db.prepare(
-      'INSERT INTO triples (subject, relation, object, source_file) VALUES (?, ?, ?, ?)'
+      'INSERT INTO triples (subject, relation, object, source_file, plain) VALUES (?, ?, ?, ?, ?)'
     )
-    for (const t of triples) insert.run(t.subject, t.relation, t.object, path)
+    for (const t of triples) insert.run(t.subject, t.relation, t.object, path, t.plain ? 1 : 0)
   }
 
   /** Re-parse one file and replace all of its rows (FTS + triples). */
@@ -238,7 +242,7 @@ export class VaultIndex {
     if (!this.incoming) {
       const resolve = this.linkResolver()
       const links = this.db.prepare(
-        `SELECT source_file, relation, object FROM triples t WHERE NOT ${PLAIN_VALUE} ORDER BY source_file, relation`
+        `SELECT source_file, relation, object FROM triples WHERE NOT plain ORDER BY source_file, relation`
       ).iterate() as Iterable<Pick<TripleRow, 'source_file' | 'relation' | 'object'>>
       const incoming = new Map<string, Backlink[]>()
       for (const { source_file, relation, object } of links) {
@@ -260,7 +264,7 @@ export class VaultIndex {
   outbound(sourceFile: string): Outbound[] {
     return this.db
       .prepare(
-        `SELECT DISTINCT relation, object, ${PLAIN_VALUE} AS plain FROM triples t
+        `SELECT DISTINCT relation, object, plain FROM triples
          WHERE source_file = ? ORDER BY relation, object`
       )
       .all(sourceFile)
@@ -340,7 +344,7 @@ export class VaultIndex {
     ).map((r) => r.path)
     const triples = this.db
       .prepare(
-        `SELECT subject, relation, object, source_file, ${PLAIN_VALUE} AS plain FROM triples t
+        `SELECT subject, relation, object, source_file, plain FROM triples
          WHERE relation = ? AND source_file NOT LIKE '%.map.md'`
       )
       .all(SAME_AS) as TripleRow[]

@@ -11,7 +11,6 @@ import { join, dirname, resolve, basename, relative } from 'path'
 import {
   promises as fs,
   openSync,
-  writeSync,
   fsyncSync,
   closeSync,
   renameSync,
@@ -24,7 +23,7 @@ import {
 } from 'fs'
 import { randomUUID } from 'crypto'
 import { setImmediate as yieldToLoop } from 'timers/promises'
-import { withinRoot, ignoredInVault, validName } from './paths'
+import { withinRoot, reallyWithinRoot, ignoredInVault, validName } from './paths'
 import chokidar, { type FSWatcher } from 'chokidar'
 import type { MenuState, RenamePlan, RenameResult, SaveFileResult, VaultListing } from '../shared/types'
 import { VaultIndex } from './indexer'
@@ -212,7 +211,8 @@ function atomicWrite(filePath: string, content: string, canReplace?: () => boole
   let replaced = false
   try {
     try {
-      writeSync(fd, content)
+      // Unlike writeSync, this carries on until every byte is written.
+      writeFileSync(fd, content)
       fsyncSync(fd)
     } finally {
       closeSync(fd)
@@ -299,7 +299,7 @@ function queueDistillWrite<T>(root: string, write: () => T | Promise<T>): Promis
 /** Where a rename would land, or null for a bad name or one already taken. */
 async function renameDestination(oldPath: string, newName: string): Promise<string | null> {
   const name = validName(newName)
-  if (!name || !withinVault(oldPath) || oldPath === vaultRoot) return null
+  if (!name || !vaultRoot || !reallyWithinRoot(vaultRoot, oldPath) || oldPath === vaultRoot) return null
   const stat = await fs.stat(oldPath).catch(() => null)
   if (!stat) return null
   const newPath = join(dirname(oldPath), stat.isDirectory() || MD_EXT.test(name) ? name : `${name}.md`)
@@ -734,7 +734,7 @@ function registerIpc(): void {
         notifyVaultChanged()
         notifyIndexChanged()
         notifyTalkDirty()
-        return { path: newPath, skipped }
+        return { path: newPath, skipped, broken: plan?.broken ?? 0 }
       })
     }
   )
@@ -820,10 +820,14 @@ function registerIpc(): void {
       const link = withinVault(target) && existsSync(target)
         ? linkText(target, sourcePath, vaultRoot, index.linkResolver()) : target
       if (!link) throw new Error('No link can name that note.')
-      const current = readFileSync(file, 'utf8')
-      const sep = current.length === 0 || current.endsWith('\n') ? '' : '\n'
-      const content = `${current}${sep}${rel}:: [[${link}]]\n`
-      atomicWrite(file, content)
+      const before = readFileSync(file)
+      const current = before.toString('utf8')
+      const unchanged = (): boolean => readFileSync(file).equals(before)
+      if (!Buffer.from(current).equals(before)) throw new Error('This note is not saved as UTF-8 text.')
+      const end = current.includes('\r\n') ? '\r\n' : '\n'
+      const sep = current.length === 0 || current.endsWith('\n') ? '' : end
+      const content = `${current}${sep}${rel}:: [[${link}]]${end}`
+      if (!atomicWrite(file, content, unchanged)) throw new Error('This note just changed on disk. Try again.')
       index.indexFile(file, content, Math.floor(statSync(file).mtimeMs))
       notifyTalkDirty()
       notifyIndexChanged()

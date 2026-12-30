@@ -1013,9 +1013,16 @@ body {
 }
 .graph-insp-nameform {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
+.graph-insp-error {
+  flex-basis: 100%;
+  color: light-dark(#b3261e, #ffb4a9);
+  font-size: 11px;
+}
+
 .graph-insp-input {
   width: 92px;
   background: var(--bg);

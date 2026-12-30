@@ -598,6 +598,8 @@ export interface RenameResult {
   path: string
   /** Notes whose links were not updated, as paths inside the vault. */
   skipped: string[]
+  /** As in the plan, counted again when the rename ran. */
+  broken: number
 }
 
 /** A checked write can report the current disk version for an overwrite decision. */

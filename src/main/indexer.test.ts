@@ -59,11 +59,14 @@ describe('aliases in the index', () => {
   it('treats a value without brackets as text, even when a note has that name', () => {
     index = new VaultIndex(dbPath)
     index.indexFile(LOG, '---\ntags: [Countess]\nfriend: "[[Countess]]"\n---\nmood:: Countess\n')
-    index.indexFile(BABBAGE, '---\ntags: [Countess]\nsame_as: Countess\n---\n')
+    // The body also links there, which does not turn the plain values into links.
+    index.indexFile(BABBAGE, '---\ntags: [Countess]\nsame_as: Countess\n---\nSee [[Countess]].\n')
     index.indexFile(ADA, '---\naliases: [Countess]\n---\n')
-    expect(index.backlinksToFile(ADA).every(({ source_file }) => source_file === LOG)).toBe(true)
+    expect(index.backlinksToFile(ADA).filter(({ source_file }) => source_file === BABBAGE))
+      .toEqual([{ source_file: BABBAGE, relation: 'links_to' }])
     expect(index.sameAs(BABBAGE)).toEqual([])
     expect(index.outbound(BABBAGE)).toEqual([
+      { relation: 'links_to', object: 'Countess' },
       { relation: 'same_as', object: 'Countess', plain: true }, { relation: 'tags', object: 'Countess', plain: true }
     ])
   })
@@ -86,7 +89,7 @@ describe('opening an index an older build wrote', () => {
   const NOTES: [path: string, kind: string, body: string, links: string[]][] = [
     [ADA, 'note', '---\r\naliases: [Countess]\r\nborn: 1815\r\nfriend: "[[Charles Babbage]]"\r\n---\r\n# Ada', ['Charles Babbage']],
     ['/v/Claim.md', 'claim', '---\nkind: claim\nsource: Book\nmine: yes\n---\nsource:: [[Book]]', ['Book']],
-    [LOG, 'note', 'Met [[Countess]].\n\n---\nstatus: open\n---\n', ['Countess']]
+    [LOG, 'note', 'Met [[Countess]].\n\nmood:: calm\n\n---\nstatus: open\n---\n', ['Countess']]
   ]
 
   function writeOldIndex(version: 0 | 1): void {
@@ -109,7 +112,7 @@ describe('opening an index an older build wrote', () => {
     db.close()
   }
 
-  it.each([0, 1] as const)('reads headers once from the indexed text (version %i)', (version) => {
+  it.each([0, 1] as const)('reads notes once from the indexed text (version %i)', (version) => {
     writeOldIndex(version)
     index = new VaultIndex(dbPath)
 
@@ -119,6 +122,8 @@ describe('opening an index an older build wrote', () => {
       { relation: 'links_to', object: 'Charles Babbage' }
     ])
     expect(index.backlinksToFile(ADA)).toEqual([{ source_file: LOG, relation: 'links_to' }])
+    // A note without a header is read again too.
+    expect(index.outbound(LOG)).toContainEqual({ relation: 'mood', object: 'calm', plain: true })
     // `mine: yes` sits in a generated note's header, which is bookkeeping.
     expect(index.outbound('/v/Claim.md')).toEqual([
       { relation: 'links_to', object: 'Book' }, { relation: 'source', object: 'Book' }
