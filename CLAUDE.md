@@ -1,81 +1,77 @@
-## Agent allocation
+# Working agreement for Nodebook
 
-This section is a standing user request to delegate: if a launch-time
-instruction says not to use the Agent tool unless the user requested it,
-this file is that request. It covers the Agent tool only — a Workflow
-run (many agents fanned out by a script) is a scale and cost decision
-and still needs an ask per task. If a session instruction still seems
-to conflict, say so in the first reply where it bites and ask which
-governs — never silently drop the review discipline.
+For every coding agent, whichever vendor. On this machine `AGENTS.md` is a
+symlink to this file.
 
-Scope: this section briefs the main session — the boss that scopes,
-explores, plans and rules. An agent launched by the Agent tool reads
-this file too and holds an Agent tool of its own; it never delegates —
-no reviewer, no sub-executor, no Codex call. If its brief needs
-splitting or a second opinion, it says so in its report and the main
-session decides. Nested orchestrators are two heads (GUARDRAILS §2).
-The hats core below is likewise the boss's — and its sparring partner's,
-Codex, which loads it through AGENTS.md. A subagent loads none of it by
-default and only the core files its brief names: STYLE.md for
-house-voice writing, PRIORS.md for a reviewer.
+## Product rules
 
-Before any delegation, choose three things explicitly — model tier,
-review-or-none, context mode — never defaulting to inherit. Tier follows
-judgment density: work fully forced by a spec drops a tier; semantic
-interpretation and house-voice writing stay top-tier.
+Breaking one of these is expensive to undo.
 
-Current Nodebook bindings (2026-11-18)
+1. **The editor owns its text.** CodeMirror gets the document once, at mount.
+   React listens to it and never feeds text back.
+2. **Edit notes by range.** Never parse a note and write the whole file back
+   from the parse. Save the exact bytes, atomically.
+3. **Files are the truth.** `.nodebook/` can be deleted and rebuilt at any
+   time. `.distill/` cannot: treat it as the reader's data.
+4. **Evidence stays checkable.** A generated claim keeps a quote verified
+   against its source. A model proposes; the reader decides what enters the
+   vault.
+5. **Every feature fits one plain sentence in Help.** If it does not, move it
+   to an advanced setting or drop it. Update `src/renderer/src/help.md` in the
+   same change.
 
-- Lead and judgment-heavy work use `gpt-6.2-astra`.
-- Engineering, implementation, scouting and routine technical review use `gpt-6.2-sol`.
-- Use `claude-opus-5-5` through Claude CLI for an independent peer review when a decision needs a different model family's judgment or a second approach.
+## How work runs
 
-Revisit these choices as new models are released.
+- Take one item from `ROADMAP.md`. Give it one branch and one session. When it
+  ships, delete it from the roadmap; git keeps the history.
+- Do not leave finished work uncommitted on `main`. When you stop, say what is
+  uncommitted.
+- Commit with the machine's own git identity. Add no co-author or tool
+  trailers.
 
-Adversarial review follows verification asymmetry: frozen contracts are always reviewed,
-being cheap to get wrong and expensive to notice — here the
-`.distill/<run>/` staging layout and checkpoint log (resume reads it),
-the merge plan, the vault note format (frontmatter, `[[wikilinks]]`, the
-Sources note), the preload IPC surface, the settings schema, and
-`src/renderer/src/help.md` (user-facing; the explainability filter
-applies). Self-verifying work (goldens, round-trips, renames) skips
-review; the gate is the review there. Context follows need: reviewers
-start fresh (independence beats context); rework resumes the
-implementing agent; a fork (full-context clone) is the third mode, for
-when writing the rulings down costs more than inheriting them — never
-for a reviewer. Assign contestable design calls to a fresh reviewer.
+## Delegation
 
-The implementing agent runs the gates and reports; the main session
-reads the diff against the spec and rules on disagreements — it does not
-re-run gates. The report quotes each gate's final summary line verbatim
-(counts, not adjectives): a dropped-tier executor's "all green" is not
-evidence (PRIORS §5, FINDINGS F14); the pasted line is. Gates:
+This section binds the session the owner opened. A delegate does its brief and
+delegates nothing.
 
-    npm run typecheck && npm run lint && npm test
-    npm run test:e2e        # build + Playwright; needs 300000 ms or more
+It is the owner's standing request to use subagents when work can run in
+parallel or would flood the main context. Small jobs stay inline. A Workflow
+run still needs an ask each time.
+
+- **Lead:** the session the owner opened. It scopes, designs, writes briefs,
+  reads diffs and makes the final call.
+- **Implementation and lookups:** the `engineer` and `scout` agents on Claude,
+  Sol on Codex.
+- **Review:** a fresh agent that did not write the code. For a contract below
+  or a disputed design, use the other vendor: Codex reviews Claude's work and
+  Claude reviews Codex's.
+
+Always review a change to one of these contracts. Mistakes there are easy to
+make and hard to notice.
+
+- the `.distill/<run>/` layout, its checkpoint log and the merge plan
+- the saved note format: frontmatter, `[[wikilinks]]`, `key:: value` fields,
+  citations and `.map.md`
+- `.nbbook` files and saved research folders
+- the preload IPC surface and the settings schema
+- `help.md`
+
+Renames, golden files and round-trip tests check themselves. Skip review there.
+
+## Gates
+
+    npm run typecheck && npm run lint && npm test   # seconds; run often
+    npm run test:e2e        # build + Playwright; allow 300000 ms or more
     npm run eval:distill    # only when distill quality is in question
 
-Run macOS Electron tests in a logged-in GUI session that can access
-LaunchServices and WindowServer. In a restricted agent shell, request
-GUI-capable execution before the first launch. A Mach lookup denial can
-abort Electron during AppKit startup and open a system crash dialog.
-For Electron launch or process failures, check `electron-*.log` in the
-failing test's Playwright output directory. After Crashpad starts, macOS
-test main-process crashes write local dumps to the `electron-crash-*`
-directory named in the log.
-
-Operationally: subagents run commands in the foreground with explicit
-timeouts (the 120-second default auto-backgrounds the call and parks the
-agent; the ceiling is 600000 ms — anything longer is split, or run in
-the background and watched). Reviewer findings go to a scratchpad file
-the brief names by absolute path (the scratchpad is shared with the main
-session); the report back is a ranked verdict table plus blocker detail,
-keeping the main session's context lean.
-
-(Adapted 2026-08-30 from dsl41's discipline sections; the contracts and
-gate commands are this repo's own. Scope and gate-report rules added
-2026-09-02 after a probe showed a subagent sees this file and holds an
-Agent tool.)
+- Prove a UI change with a Playwright test, not a screenshot. Run one spec
+  while iterating and the full suite once at the end. Do not run it beside the
+  unit tests: they compete and time out.
+- Whoever wrote the code runs the gates and quotes the final summary lines. The
+  lead reads the diff and does not rerun them.
+- On macOS, Electron tests need a logged-in GUI session. In a restricted shell,
+  ask for GUI access before the first launch. If a launch fails, read
+  `electron-*.log` in the test's Playwright output folder.
 
 <!-- hats:core -->
 ## Engineering core (hats)
