@@ -142,7 +142,7 @@ Choose **Settings** at the bottom of the sidebar and find **Who answers question
 
 For Codex, run `codex login` in a terminal and sign in with ChatGPT. In **Settings**, choose **Codex** under **Who answers questions**. For Claude Code, run `claude auth login`, sign in with your Claude account and choose **Claude Code**.
 
-Leave **Model** and **Command** empty for the defaults. Open a saved note and use **Ask your notes** to ask about a fact it contains. Select the citation to check the passage. In the development build, web research uses Codex independently of the provider you select for Ask and distillation. [Setup examples and troubleshooting](https://github.com/mrbald/nodebook/blob/main/docs/cli-providers.md)
+Leave **Model** and **Command** empty for the defaults. Open a saved note and use **Ask your notes** to ask about a fact it contains. Select the citation to check the passage. Web research uses Codex independently of the provider you select for Ask and distillation. [Setup examples and troubleshooting](https://github.com/mrbald/nodebook/blob/main/docs/cli-providers.md)
 
 ## Explore the knowledge map
 

@@ -4,8 +4,6 @@ Nodebook is a desktop Markdown notebook. Turn a book into linked notes, explore 
 
 [Download for macOS, Windows or Linux](https://github.com/mrbald/nodebook/releases/latest) · [User guide](src/renderer/src/help.md) · [Connect Codex or Claude Code](#use-codex-or-claude-code) · [Run from source](#run-from-source)
 
-The maps and distillation are in v0.3.0. The screenshots show the development build, which adds web research.
-
 ![Option Delta selected on a note map. Hovering over Delta highlights its connections in purple and green.](docs/screenshots/natenberg-note-map.png)
 
 ## Explore a map
@@ -36,7 +34,7 @@ command = ""
 
 With these defaults, Nodebook finds the executable and lets the CLI choose the model. Subscription sign-in uses your plan allowance without an API key in Nodebook. [Setup, model overrides and sign-in checks](docs/cli-providers.md)
 
-## Research the web (development build)
+## Research the web
 
 Choose **Research a topic…** in an open vault. Follow one path, compare alternatives or explore all branches. Your signed-in Codex CLI finds public sources. A quick reading checks up to five pages. Broad research searches each branch separately and links findings that answer the same question. The preview shows coverage, quotations and gaps. Review the findings before saving the notes and source pages. [Web research guide](src/renderer/src/help.md#research-a-topic-on-the-web)
 
@@ -63,7 +61,7 @@ Keyword search runs locally. **Search by meaning** downloads a model and runs on
 
 On Mac, open the DMG and drag Nodebook to **Applications**. If macOS blocks the first launch, dismiss the message and choose **System Settings → Privacy & Security → Open Anyway** for a copy you trust. For macOS 12, use v0.1.1. [Apple’s instructions](https://support.apple.com/en-us/102445) · [v0.1.1 download](https://github.com/mrbald/nodebook/releases/tag/v0.1.1)
 
-On Debian or Ubuntu, run `sudo apt install ./nodebook_0.3.0_amd64.deb` in the download folder.
+On Debian or Ubuntu, run `sudo apt install ./nodebook_0.4.0_amd64.deb` in the download folder.
 
 To see whether there is a newer version, choose **Check for Updates…** in the **Nodebook** menu on Mac, or in **Help** on Windows and Linux.
 
@@ -71,7 +69,7 @@ Back up the vault including its hidden folders. They hold staged readings, sourc
 
 ## Run from source
 
-Use Node.js 22.13+ in the 22.x series, or Node.js 24 or later. Run these commands in the project folder.
+Use Node.js 22.22.2 or later in the 22.x series, 24.15 or later in 24.x, or 26 or later. Run these commands in the project folder.
 
 ```sh
 npm ci
