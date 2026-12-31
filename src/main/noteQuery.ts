@@ -7,7 +7,8 @@ const fold = (text: string): string => text.normalize('NFC').toLowerCase().toUpp
 
 /**
  * The notes whose properties meet every condition, by path. Generated notes
- * count. Converted documents and saved `.map.md` views do not.
+ * count, and saved `.map.md` views do not. A converted document has only the dates
+ * of Revisit Notes, so nothing else finds it.
  *
  * A `[[link]]` condition holds when both links lead to the same note, whatever
  * name each one uses. A link to a note that does not exist yet compares by its
@@ -58,7 +59,7 @@ export function queryNotes(
   const shown = columns.map(valuesOf)
 
   const notes = db.prepare(
-    "SELECT path, title FROM files WHERE kind <> 'document' AND path NOT LIKE '%.map.md' ORDER BY path"
+    "SELECT path, title FROM files WHERE path NOT LIKE '%.map.md' ORDER BY path"
   ).all() as { path: string; title: string }[]
   const rows: NoteQueryRow[] = []
   for (const { path, title } of notes) {

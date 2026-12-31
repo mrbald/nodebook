@@ -88,6 +88,17 @@ describe('harvest', () => {
     expect(h.text).toBe(book) // still fully searchable
   })
 
+  it('keeps the days a generated note comes back, and nothing else of its header', () => {
+    for (const kind of ['document', 'claim']) {
+      const marked = `---\r\nkind: ${kind}\r\nby: me\r\nrevisited: 2026-12-30\r\nRevisit: "2027-01-29"\r\n---\r\n# Text`
+      expect(harvest('/v/A.md', marked).triples).toEqual([
+        { subject: 'A', relation: 'revisited', object: '2026-12-30', plain: true },
+        { subject: 'A', relation: 'Revisit', object: '2027-01-29', plain: true }
+      ])
+      expect(harvest('/v/A.md', marked, { linkedFieldsOnly: true }).triples.filter(() => kind === 'claim')).toEqual([])
+    }
+  })
+
   it('falls back to the file name for a document with no H1', () => {
     expect(harvest('/v/Sources/Book.md', '---\nkind: document\n---\n\ntext').title).toBe('Book')
   })

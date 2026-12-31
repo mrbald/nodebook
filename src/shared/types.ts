@@ -318,6 +318,8 @@ export interface MenuState {
   hasVault: boolean
   /** A note is open in the editor (drives Export/Print/Knowledge Map). */
   hasNote: boolean
+  /** That note is not an outline, so it can come back (drives Revisit This Note Later). */
+  canMark: boolean
   /** A savable document is open — a note, or the settings editor (drives Save). */
   canSave: boolean
   /** An "Ask" chat provider is configured (drives Ask Your Notes). */

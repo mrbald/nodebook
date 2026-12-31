@@ -39,6 +39,7 @@ export const APP_COMMANDS = [
   { cmd: 'go-forward', label: 'Forward', accelerator: 'CmdOrCtrl+Alt+Right', enabled: (s) => s.canGoForward },
   // No shortcut: the editor uses ⌘D to select the next match.
   { cmd: 'today', label: 'Today', enabled: (s) => s.hasVault },
+  { cmd: 'revisit-this', label: 'Revisit This Note Later', enabled: (s) => s.canMark },
   { cmd: 'revisit', label: 'Revisit Notes', enabled: (s) => s.hasVault },
   { cmd: 'settings', label: 'Preferences…', accelerator: 'CmdOrCtrl+,' },
   { cmd: 'help', label: 'Markdown & Syntax' },

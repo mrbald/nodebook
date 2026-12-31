@@ -37,7 +37,7 @@ import type {
   SaveOutlineResult,
   VaultListing
 } from '../shared/types'
-import { suggestFromRows, VaultIndex } from './indexer'
+import { suggestFromRows, textStamp, VaultIndex } from './indexer'
 import { overlayGraph, noteName } from './graph'
 import { noteGist } from '../shared/markdown/noteGist'
 import { MD_EXT, scanVault } from './vaultListing'
@@ -46,7 +46,7 @@ import { linkText } from '../shared/markdown/linkText'
 import { renameHeading } from './renameHeading'
 import type { HeadingRef } from '../shared/markdown/headings'
 import { NOT_MERGED, readOutlineFile, saveOutline } from './outlineFile'
-import { nextAnswer, readAnswer, textStamp, writeAnswer } from './revisit'
+import { nextAnswer, readAnswer, writeAnswer } from '../shared/revisit'
 import { isResearchPage } from './research/publish'
 import {
   createFolder, createNote, markdownUnder, moveUnlessTaken, notesAt, planHeading, planLinks, readVault, taken,
@@ -727,6 +727,7 @@ function registerIpc(): void {
     if (
       s.hasVault === menuState.hasVault &&
       s.hasNote === menuState.hasNote &&
+      s.canMark === menuState.canMark &&
       s.canSave === menuState.canSave &&
       s.canAsk === menuState.canAsk &&
       s.distilling === menuState.distilling &&
@@ -923,6 +924,8 @@ function registerIpc(): void {
 
   // Older notes worth reading again. The window says which day it is.
   ipcMain.handle('index:revisitNotes', (_e, today: string) => index?.revisitNotes(today, isResearchPage) ?? [])
+
+  ipcMain.handle('index:revisitDue', (_e, today: string) => index?.revisitDue(today) ?? false)
 
   // Keep an answer in the note's own header: bring it back later, or never.
   ipcMain.handle('index:answerRevisit', (_e, path: string, stamp: string, today: string, keep: boolean) => {
@@ -1636,6 +1639,7 @@ function registerIpc(): void {
 let menuState: MenuState = {
   hasVault: false,
   hasNote: false,
+  canMark: false,
   canSave: false,
   canAsk: false,
   distilling: false,

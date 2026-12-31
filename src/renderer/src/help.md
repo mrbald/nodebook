@@ -118,7 +118,9 @@ For a written answer, choose **Ask your notes**. It finds relevant passages by k
 
 **Go → Revisit Notes** shows up to five older notes worth reading again. **Still useful** brings a note back later, and **Not any more** stops it. If you do neither, nothing changes.
 
-Notes that are due come first. After them come notes you have not changed for 30 days, starting with those that most other notes link to. Maps, distilled notes and saved research never appear. When a note is due, the start screen says so.
+Notes that are due come first. After them come notes you have not changed for 30 days, starting with those that most other notes link to. Nodebook never suggests maps, distilled notes or saved research by itself. When a note is due, the start screen says so, and **Notes to revisit** appears below an open note.
+
+**Go → Revisit This Note Later** asks for the open note back, wherever it came from, and tells you the day. If it already has a later day, that day stays.
 
 A note you keep returns after 30 days, and then after twice as long each time, up to ten years. Nodebook writes the dates at the top of the note.
 

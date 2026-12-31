@@ -3,6 +3,8 @@ import { ensureSyntaxTree, forceParsing, syntaxTree } from '@codemirror/language
 import type { EditorState, Text, TransactionSpec } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { shownBlocks } from '@shared/markdown/codeBlocks'
+import type { TextChange } from '@shared/revisit'
+import { editorSpan } from '../citations'
 import { propertiesEnd } from './headings'
 import { lineOfRow } from './tables'
 
@@ -180,6 +182,24 @@ export function shownAtCursor(state: EditorState, block: string): TransactionSpe
   const before = shownBlocks(state.doc.toString()).nodes.length
   const { nodes, read } = shownBlocks(state.update(spec).state.doc.toString())
   return nodes.length === before + 1 && nodes.some(({ from, to }) => read(from, to) === block) ? spec : null
+}
+
+/** These changes to the text of the file, as one step for undo. The cursor stays at the same words. */
+export function textChanges(state: EditorState, content: string, changes: TextChange[]): TransactionSpec {
+  const set = state.changes(changes.map(({ from, to, insert }) => ({ ...editorSpan(content, from, to), insert })))
+  return {
+    changes: set,
+    selection: state.selection.map(set, 1),
+    annotations: isolateHistory.of('full'),
+    userEvent: 'input'
+  }
+}
+
+/** Makes them in the note on screen, also in Reading view. False if none is there. */
+export function changeNote(content: string, changes: TextChange[]): boolean {
+  const view = noteView()
+  view?.dispatch(textChanges(view.state, content, changes))
+  return view !== null
 }
 
 /** Puts a code block at the cursor of the note on screen. False if it cannot go there. */

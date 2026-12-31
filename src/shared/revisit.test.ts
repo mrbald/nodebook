@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chooseNotes, hasText, nextAnswer, readAnswer, writeAnswer, type OlderNote } from './revisit'
+import { answerChanges, chooseNotes, hasText, markNote, nextAnswer, readAnswer, writeAnswer, type OlderNote } from './revisit'
 
 const TODAY = '2026-12-30'
 const note = (path: string, over: Partial<OlderNote> = {}): OlderNote =>
@@ -95,6 +95,29 @@ describe('the next visit', () => {
   })
 })
 
+describe('asking for a note back', () => {
+  it('gives it a day by the same rule as an answer, and says which', () => {
+    expect(markNote('Text', TODAY)).toEqual({
+      changes: [{ from: 0, to: 0, insert: '---\nrevisited: 2026-12-30\nrevisit: 2027-01-29\n---\n' }], day: '29 January 2027'
+    })
+    const dated = (revisited: string, revisit: string): string => `---\nrevisited: ${revisited}\nrevisit: ${revisit}\n---\nText`
+    const written = (note: string): string[] | undefined => markNote(note, TODAY)?.changes.map(({ insert }) => insert)
+    expect(written(dated('2026-10-31', '2026-12-30'))).toEqual([TODAY, '2027-04-29'])
+    expect(written(dated('2026-10-31', 'never'))).toEqual([TODAY, '2027-01-29'])
+    expect(markNote('Text', '2027-01-01')?.day).toBe('31 January')
+  })
+
+  it('changes nothing when a day is still to come', () => {
+    const later = '---\nrevisit: 2026-12-31\n---\nText'
+    expect(markNote(later, TODAY)).toEqual({ changes: [], day: '31 December' })
+    expect(markNote(later, '2026-12-31')?.day).toBe('30 January 2027')
+  })
+
+  it('refuses a header it cannot read', () => {
+    expect(markNote('---\ntitle: a: b\n---\n', TODAY)).toBeNull()
+  })
+})
+
 describe('writing the answer', () => {
   const given = { revisited: TODAY, revisit: '2027-02-28' }
 
@@ -118,7 +141,7 @@ describe('writing the answer', () => {
     expect(writeAnswer(before, given)).toBe(after)
     expect(writeAnswer("---\n'Revisit': 'never'\nrevisited: # when\n---\n", given))
       .toBe("---\n'Revisit': '2027-02-28'\nrevisited: 2026-12-30 # when\n---\n")
-    expect(writeAnswer('---\nrevisit:\nrevisited: some day\n---', given))
+    expect(writeAnswer('---\nrevisit:\nrevisited: 2026-11-30\n---', given))
       .toBe('---\nrevisit: 2027-02-28\nrevisited: 2026-12-30\n---')
   })
 
@@ -179,6 +202,34 @@ describe('writing the answer', () => {
       expect(writeAnswer(`---\n${first}\nrevisit: never\n---\n# A\n`, given))
         .toBe(`---\n${first}\nrevisit: 2027-02-28\nrevisited: 2026-12-30\n---\n# A\n`)
     }
+  })
+
+  it('never puts a date in place of other words', () => {
+    for (const line of [
+      'revisit: "[[Trip plan]]"', "revisited: '[[Trip plan]]'", 'revisit: [[Trip plan]]', 'Revisit: with [[Ada|her]] soon',
+      'revisit: discuss [[Trip plan|option #1]]', 'revisit: Call Anna before renewing', 'revisit: 2026-02-30'
+    ]) {
+      const note = `---\n${line}\n---\nText`
+      expect(writeAnswer(note, given)).toBeNull()
+      expect(writeAnswer(note, { revisited: TODAY, revisit: 'never' })).toBeNull()
+      expect(markNote(note, TODAY)).toBeNull()
+    }
+    expect(writeAnswer('---\nrevisit: never # [[Trip plan]]\n---\n', given)).toContain('revisit: 2027-02-28 # [[Trip plan]]\n')
+  })
+
+  it('refuses a file whose lines end in `\\r` alone, where no header is read', () => {
+    expect(writeAnswer('# Old\r\rText\r', given)).toBeNull()
+    expect(writeAnswer('# Old\r\rText\r\n\r\nMore\r\n', given)).toMatch(/^---\r\nrevisited: /)
+    // The editor shows these properties, and a second header would push them into the text.
+    expect(writeAnswer('---\ntags: a\r---\nBody\n', given)).toBeNull()
+  })
+
+  it('names only the places that change', () => {
+    const note = '---\nrevisit: "never" # mine\ntags: a\n---\nText'
+    expect(answerChanges(note, given)).toEqual([
+      { from: note.indexOf('never'), to: note.indexOf('never') + 5, insert: '2027-02-28' },
+      { from: note.indexOf('---\nText'), to: note.indexOf('---\nText'), insert: 'revisited: 2026-12-30\n' }
+    ])
   })
 
   it('refuses a header it cannot read', () => {

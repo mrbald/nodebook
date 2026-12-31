@@ -148,6 +148,14 @@ describe('queryNotes', () => {
     expect(found('status::')).toEqual(['Claim'])
   })
 
+  it('finds the dates of Revisit Notes in every kind of note, and nothing else in a document', () => {
+    const dated = (kind: string): string => `---\nkind: ${kind}\nstatus: active\nrevisit: never\n---\nstatus:: active`
+    vault({ Book: dated('document'), Claim: dated('claim'), Linked: '---\nkind: document\nrevisit: "[[Ada]]"\n---\n' })
+    expect(found('revisit::')).toEqual(['Book', 'Claim'])
+    expect(found('revisit:: never')).toEqual(['Book', 'Claim'])
+    expect(found('status::')).toEqual(['Claim'])
+  })
+
   it('follows the index as notes change', () => {
     vault({ A: 'status:: active', B: 'status:: active' })
     vault({ A: 'status:: done' })

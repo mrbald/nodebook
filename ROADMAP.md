@@ -11,7 +11,7 @@ This page tracks open product and engineering work, in order. For features you c
 | **Find** | Search by word and by meaning that opens at the passage, search by property, lists of notes that stay current, Ask with citations and a way back to the answer. | Ask keeps only its last answer, and only until Nodebook closes. |
 | **Move around** | Quick open, Back and Forward, a list of headings, local map, vault map, themes. | A book with hundreds of notes is a long list in the sidebar. |
 | **Understand** | Themes, distilled notes, comparison notes, a suggested outline of a vault or a book. | Figures and table headings from a book import can appear among its topics. |
-| **Remember** | Older notes worth another look, a few at a time. | A due note is announced only when no other note is open. |
+| **Remember** | Older notes worth another look, a few at a time, any note you ask for again, and a sign when one is due. | Nodebook brings back whole notes, not one passage. |
 | **Present** | Reading view, PDF, maps on screen, as pictures and kept in a note. | On paper, a map kept in a note is one line, not a picture. |
 
 ## 1. Release and use what is built
@@ -22,7 +22,6 @@ This page tracks open product and engineering work, in order. For features you c
 ## 2. Find, keep and remember
 
 - **Try a path by hand.** Work through one real process with what exists: a note for each step, `requires::` links, a kept list and an outline. Find what you can do next, follow a requirement to its source, mark a step done, and work out what that opens. Keep a personal case in a private vault and record here only what was hard. Then decide on "What is open now" below.
-- **Make Revisit visible.** Mark something worth rereading while you read it, and see that notes are due while another note is open. Done when a marked note returns on its day, and an imported book does not flood the list. No question cards.
 - **Capture from another app.** A shortcut opens a small box, and Enter adds a line to today's page. Nodebook must be running with a vault open. Done when the line arrives once, in the right vault, and unsaved text in an open page survives. If the line cannot be saved, the box keeps it.
 
 ## 3. Understand a growing collection

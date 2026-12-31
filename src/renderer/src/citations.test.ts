@@ -108,6 +108,37 @@ describe('resolveCitationSpan', () => {
     expect(resolveCitationSpan(content, c)).toEqual({ status: 'not-found' })
   })
 
+  it('finds the place again when Revisit Notes put its two dates above it', () => {
+    const source = (dates: string): string => `---\r\nkind: document\r\n${dates}---\r\n\r\nthe cat, the cat\r\nrevisit: 1\r\n`
+    const [was, now] = [source(''), source('revisited: 2026-12-30\r\nrevisit: never\r\n')]
+    const span = (text: string) => ({ start: text.lastIndexOf('the cat'), end: text.lastIndexOf('the cat') + 7 })
+    const c: NoteCitation = { source: 'Book', chunk: 1, ...span(was) }
+    expect(resolveCitationSpan(now, { ...c, quote: 'the cat' })).toEqual({ status: 'ok', ...span(now) })
+    expect(resolveCitationSpan(now, c)).toEqual({ status: 'unverified', ...span(now) })
+    expect(resolveCitationSpan(was, c)).toEqual({ status: 'unverified', ...span(was) })
+  })
+
+  it('says so when the quote fits both with and without the dates above it', () => {
+    const quote = 'Exact evidence'
+    const source = (dates: string): string =>
+      `---\nkind: document\n${dates}---\nPage 1: ${quote} from the old study\nPage 2: ${quote} from the new study\n`
+    const [was, now] = [source(''), source('revisited: 2026-12-30\nrevisit: 2027-01-29\n')]
+    const cite = (start: number): NoteCitation => ({ source: 'Book', chunk: 1, start, end: start + quote.length, quote })
+    expect(resolveCitationSpan(was, cite(was.lastIndexOf(quote))).status).toBe('ok')
+    expect(resolveCitationSpan(now, cite(was.lastIndexOf(quote)))).toEqual({ status: 'ambiguous' })
+    // Only one of the two places fits here.
+    expect(resolveCitationSpan(now, cite(was.indexOf(quote)))).toMatchObject({ status: 'ok', start: now.indexOf(quote) })
+  })
+
+  it('finds a quote below the header that the dates brought, which can have the same words', () => {
+    const was = 'Now revisit the plan. Then revisit it.\n'
+    const now = `---\nrevisited: 2026-12-30\nrevisit: 2027-01-29\n---\n${was}`
+    for (const start of [was.indexOf('revisit'), was.lastIndexOf('revisit')]) {
+      const cite: NoteCitation = { source: 'Plan', chunk: 0, start, end: start + 7, quote: 'revisit' }
+      expect(resolveCitationSpan(now, cite)).toEqual({ status: 'ok', start: now.length - was.length + start, end: now.length - was.length + start + 7 })
+    }
+  })
+
   describe('when the words are in the source more than once', () => {
     const cite = (start: number, quote: string): NoteCitation => ({ source: 'Book', chunk: 0, start, end: start + quote.length, quote })
 
