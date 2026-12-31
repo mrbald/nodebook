@@ -1,6 +1,6 @@
 import { test, expect, launchElectron, closeElectron } from './electron'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from 'fs'
 import { tmpdir } from 'os'
 import { basename, join, resolve, sep } from 'path'
 
@@ -215,6 +215,51 @@ test('a note deleted and soon back stays in search, under the name it came back 
 
   rmSync(join(vaultDir, 'quick.md'))
   await expect.poll(found).toEqual([])
+})
+
+test('a rename outside the app that changes only capitals leaves only the new name', async () => {
+  // Every place that names the note: search, the map, a link and the sidebar.
+  const places = (): Promise<unknown> => page.evaluate(async (vault) => {
+    const inVault = (path: string): string => path.split(`${vault}/`)[1]
+    return {
+      search: (await window.nodebook.search('okapi')).map((hit) => inVault(hit.path)),
+      map: (await window.nodebook.graph()).nodes.map((node) => inVault(node.id)).filter((path) => /okapi/i.test(path)),
+      links: (await window.nodebook.backlinks('Forest')).map((link) => inVault(link.source_file)),
+      sidebar: [...document.querySelectorAll('.tree-folder, .tree-file')]
+        .map((row) => row.textContent!.replace('▾', '').trim()).filter((name) => /okapi|animals/i.test(name))
+    }
+  }, basename(vaultDir))
+  const onlyAt = (path: string, sidebar: string[]): Promise<void> =>
+    expect.poll(places).toEqual({ search: [path], map: [path], links: [path], sidebar })
+  const rename = (from: string, to: string): void => renameSync(join(vaultDir, from), join(vaultDir, to))
+
+  writeFileSync(join(vaultDir, 'Okapi.md'), 'An okapi lives in the [[Forest]].\n')
+  await onlyAt('Okapi.md', ['Okapi'])
+  rename('Okapi.md', 'okapi.md')
+  await onlyAt('okapi.md', ['okapi'])
+  // Chokidar still knows both names. After an edit it reports a change of each.
+  writeFileSync(join(vaultDir, 'okapi.md'), 'An okapi hides in the [[Forest]].\n')
+  await expect.poll(async () => (await page.evaluate(() => window.nodebook.search('hides'))).length).toBe(1)
+  rename('okapi.md', 'Okapi.md')
+  await onlyAt('Okapi.md', ['Okapi'])
+  rmSync(join(vaultDir, 'Okapi.md'))
+  await expect.poll(places).toEqual({ search: [], map: [], links: [], sidebar: [] })
+})
+
+test('a folder renamed outside the app only in capitals keeps its notes once, under the new name', async () => {
+  const found = async (): Promise<string[]> =>
+    (await page.evaluate(() => window.nodebook.search('tapir'))).map((hit) => hit.path.split(`${basename(vaultDir)}/`)[1]).sort()
+  mkdirSync(join(vaultDir, 'Animals'))
+  for (const name of ['One.md', 'Two.md']) writeFileSync(join(vaultDir, 'Animals', name), 'A tapir.\n')
+  await expect.poll(found).toEqual(['Animals/One.md', 'Animals/Two.md'])
+
+  renameSync(join(vaultDir, 'Animals'), join(vaultDir, 'animals'))
+  await expect.poll(found).toEqual(['animals/One.md', 'animals/Two.md'])
+  await expect(page.locator('.tree-folder', { hasText: /animals/i })).toHaveText(/animals/)
+
+  rmSync(join(vaultDir, 'animals'), { recursive: true })
+  await expect.poll(found).toEqual([])
+  await expect(page.locator('.tree-folder', { hasText: /animals/i })).toHaveCount(0)
 })
 
 test('the sidebar search box finds a note and opens it', async () => {
