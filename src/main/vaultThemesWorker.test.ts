@@ -16,7 +16,8 @@ class HeldWorker extends EventEmitter {
   })
 
   finish(data: VaultThemesData): void {
-    this.emit('message', data)
+    this.emit('message', 'read')
+    this.emit('message', { data })
     this.emit('exit', 0)
   }
 }
@@ -56,6 +57,9 @@ it('retries a worker that read before a committed note revision, then caches onl
     await vi.waitFor(() => expect(workers).toHaveLength(3))
     controller.abort()
     await expect(cancelled).resolves.toBeNull()
+    // Stopping it inside SQLite would end the app.
+    expect(workers[2].terminate).not.toHaveBeenCalled()
+    workers[2].emit('message', 'read')
     expect(workers[2].terminate).toHaveBeenCalledOnce()
   } finally {
     controller.abort()
@@ -75,6 +79,7 @@ it('stops an outline suggestion that is no longer wanted', async () => {
     const pending = index.suggestOutline(root, null, options, controller.signal)
     await vi.waitFor(() => expect(makeWorker).toHaveBeenCalledOnce())
     expect(makeWorker.mock.calls[0][0].workerData).toMatchObject({ root, semantic: null, outline: options })
+    worker.emit('message', 'read')
     controller.abort()
     await expect(pending).resolves.toBeNull()
     expect(worker.terminate).toHaveBeenCalledOnce()
@@ -92,6 +97,7 @@ it('suggests from the rows of a book off the main thread, and stops when asked',
   const pending = suggestFromRows('/run', rows, { more: ['a'] }, controller.signal)
   await vi.waitFor(() => expect(makeWorker).toHaveBeenCalledOnce())
   expect(makeWorker.mock.calls[0][0].workerData).toEqual({ root: '/run', rows, outline: { more: ['a'] } })
+  worker.emit('message', 'read')
   controller.abort()
   await expect(pending).resolves.toBeNull()
   expect(worker.terminate).toHaveBeenCalledOnce()
