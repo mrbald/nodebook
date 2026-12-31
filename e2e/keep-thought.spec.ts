@@ -105,10 +105,13 @@ async function drag(first: string, last: string): Promise<void> {
   await page.mouse.up()
 }
 /** A note that was opened only a moment ago can still draw a table again, which ends a
- *  selection in it. Then drag again, as a reader would. */
+ *  selection in it. A real mouse that crosses the window ends the drag too early. Then
+ *  drag again, as a reader would. */
 const pick = (first: string, last = first): Promise<void> => expect(async () => {
   await drag(first, last)
-  expect(await selected()).not.toBe('')
+  const text = await selected()
+  expect(text).toContain(first)
+  expect(text).toContain(last)
 }).toPass()
 
 async function name(text: string): Promise<void> {
