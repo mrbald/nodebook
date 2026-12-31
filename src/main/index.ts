@@ -21,7 +21,7 @@ import {
 } from 'fs'
 import { randomUUID } from 'crypto'
 import { setImmediate as yieldToLoop } from 'timers/promises'
-import { withinRoot, reallyWithinRoot, ignoredInVault, validName } from './paths'
+import { fileNamed, withinRoot, reallyWithinRoot, ignoredInVault, validName } from './paths'
 import chokidar, { type FSWatcher } from 'chokidar'
 import type {
   GraphOptions,
@@ -538,6 +538,18 @@ async function startVault(root: string, listing: VaultListing): Promise<void> {
   for (const p of known.keys()) if (!present.has(p)) index.removeFile(p)
   console.log(`[index] ${root}:`, index.stats())
 
+  // Chokidar reports a deletion 100 ms late, and the file can be back by then.
+  // It stays in the index, but look again: if it is deleted before chokidar has
+  // reported its return, chokidar reports neither.
+  const removeIfGone = (path: string, lookAgain = true): void => {
+    if (index !== target) return
+    if (!fileNamed(root, path)) {
+      target.removeFile(path)
+      notifyIndexChanged()
+      notifyVaultChanged()
+    } else if (lookAgain) setTimeout(removeIfGone, 1000, path, false)
+  }
+
   // Watch for external edits. Ignore dotfiles/dirs *relative to the vault*
   // (covers .nodebook/ + .git/ without killing the watcher for a vault that
   // itself lives under a dotted ancestor like ~/.local/share/notes).
@@ -567,11 +579,8 @@ async function startVault(root: string, listing: VaultListing): Promise<void> {
       }
     })
     .on('unlink', (p: string) => {
-      if (MD_EXT.test(p)) {
-        index?.removeFile(p)
-        notifyIndexChanged()
-      }
-      notifyVaultChanged()
+      if (MD_EXT.test(p)) removeIfGone(p)
+      else notifyVaultChanged()
     })
     .on('addDir', notifyVaultChanged)
     .on('unlinkDir', notifyVaultChanged)

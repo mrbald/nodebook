@@ -25,6 +25,17 @@ export function occupied(p: string): boolean {
   return lstatSync(p, { throwIfNoEntry: false }) !== undefined
 }
 
+/** Is there a file at `p`, spelled exactly so? macOS and Windows also find
+ *  `ada.md` under `Ada.md`, so ask the disk for its own spelling. */
+export function fileNamed(root: string, p: string): boolean {
+  try {
+    return lstatSync(p).isFile() &&
+      relative(realpathSync.native(root), realpathSync.native(p)) === relative(root, p)
+  } catch {
+    return false
+  }
+}
+
 /**
  * True if `p`, which need not exist yet, lies inside `root` without passing
  * through a symbolic link. Such a link can lead out of the vault, and the
