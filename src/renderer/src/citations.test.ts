@@ -100,12 +100,46 @@ describe('resolveCitationSpan', () => {
     const c: NoteCitation = { source: 'Book', chunk: 1, start: 0, end: 5, quote: 'a greater variety' }
     const res = resolveCitationSpan(content, c)
     expect(res.status).toBe('relocated')
-    if (res.status !== 'not-found') expect(content.slice(res.start, res.end)).toBe('a greater variety')
+    if ('start' in res) expect(content.slice(res.start, res.end)).toBe('a greater variety')
   })
 
   it('reports not-found when the quote is nowhere in the content', () => {
     const c: NoteCitation = { source: 'Book', chunk: 1, start: 0, end: 5, quote: 'never written here' }
     expect(resolveCitationSpan(content, c)).toEqual({ status: 'not-found' })
+  })
+
+  describe('when the words are in the source more than once', () => {
+    const cite = (start: number, quote: string): NoteCitation => ({ source: 'Book', chunk: 0, start, end: start + quote.length, quote })
+
+    it('keeps the recorded place while it fits', () => {
+      expect(resolveCitationSpan('the cat, the cat', cite(9, 'the cat'))).toEqual({ status: 'ok', start: 9, end: 16 })
+    })
+
+    it('does not guess once the recorded place no longer fits', () => {
+      expect(resolveCitationSpan('Now the cat, the cat', cite(9, 'the cat'))).toEqual({ status: 'ambiguous' })
+      expect(resolveCitationSpan('Now the cat, the\r\ncat', cite(0, 'the cat'))).toEqual({ status: 'ambiguous' })
+      expect(resolveCitationSpan('Now ana na anana', cite(0, 'ana'))).toEqual({ status: 'ambiguous' })
+      expect(resolveCitationSpan('Now anana', cite(0, 'ana'))).toEqual({ status: 'ambiguous' })
+    })
+
+    it('takes the only one with the same capitals', () => {
+      expect(resolveCitationSpan('Now The cat, the cat', cite(0, 'the cat'))).toEqual({ status: 'relocated', start: 13, end: 20 })
+      expect(resolveCitationSpan('Now The cat, THE cat', cite(0, 'the cat'))).toEqual({ status: 'ambiguous' })
+    })
+
+    it.each([['\n'], ['\r\n']])('looks for it below the header only, which can quote the same words (%j)', (end) => {
+      const text = (body: string): string =>
+        ['---', 'source: Report', 'cite:', '  - chunk: 0', '    quote: "Approved."', '---', '', ...body.split('\n')].join(end)
+      const moved = text('New.\n\n> Approved.')
+      const at = moved.lastIndexOf('Approved.')
+      expect(resolveCitationSpan(moved, cite(at - 9, 'Approved.'))).toEqual({ status: 'relocated', start: at, end: at + 9 })
+      expect(resolveCitationSpan(text('New.'), cite(at - 9, 'Approved.'))).toEqual({ status: 'not-found' })
+    })
+
+    it('finds a very long passage again', () => {
+      const quote = 'A line of "text" (or more) in it.\n'.repeat(20_000).trim()
+      expect(resolveCitationSpan(`Now ${quote}`, cite(0, quote))).toEqual({ status: 'relocated', start: 4, end: 4 + quote.length })
+    })
   })
 })
 

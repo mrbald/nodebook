@@ -41,6 +41,21 @@ describe('computeSpans', () => {
     expect(spans.some((s) => s.kind === 'bold')).toBe(false)
   })
 
+  it('hides a backslash that only makes the next character text, until the cursor is there', () => {
+    const doc = 'see \\[\\[Ada]] and `a\\[b`'
+    const hidden = (cursor: number, reveal = true) => spansFor(doc, cursor, reveal).filter((s) => s.kind === 'hide').map((s) => [s.from, s.to])
+    const code = [[18, 19], [23, 24]]
+    expect(hidden(0)).toEqual([[4, 5], [6, 7], ...code])
+    expect(hidden(5)).toEqual([[6, 7], ...code])
+    expect(hidden(5, false)).toEqual([[4, 5], [6, 7], ...code])
+  })
+
+  it('hides a backslash inside bold text and keeps all of it bold', () => {
+    expect(spansFor('x **a \\[ b** y').map(({ from, to, kind }) => [kind, from, to])).toEqual([
+      ['hide', 2, 4], ['bold', 4, 6], ['hide', 6, 7], ['bold', 7, 10], ['hide', 10, 12]
+    ])
+  })
+
   it('styles headings with their level, regardless of cursor', () => {
     const spans = spansFor('# Title', 0)
     const heading = spans.find((s) => s.kind === 'heading')

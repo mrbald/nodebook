@@ -96,6 +96,7 @@ export function menuTemplate(d: MenuDeps): MenuItemConstructorOptions[] {
       label: 'File',
       submenu: [
         item('new-note'),
+        item('new-note-from-selection'),
         item('new-vault'),
         { type: 'separator' },
         item('open-vault-dialog'),

@@ -16,6 +16,7 @@ export interface AppCommand {
  */
 export const APP_COMMANDS = [
   { cmd: 'new-note', label: 'New Note', accelerator: 'CmdOrCtrl+N', enabled: (s) => s.hasVault },
+  { cmd: 'new-note-from-selection', label: 'New Note from Selection…', enabled: (s) => s.hasNote },
   { cmd: 'new-vault', label: 'New Vault…' },
   { cmd: 'open-vault-dialog', label: 'Open Vault…', accelerator: 'CmdOrCtrl+O' },
   { cmd: 'find-note', label: 'Find Note…', accelerator: 'CmdOrCtrl+K', enabled: (s) => s.hasVault },

@@ -113,7 +113,7 @@ interface MarkdownTable {
 
 /** The second line of a table only sets the alignment and has no row. */
 const rowOfLine = (line: number): number => Math.max(0, line - 1)
-const lineOfRow = (row: number): number => (row === 0 ? 0 : row + 1)
+export const lineOfRow = (row: number): number => (row === 0 ? 0 : row + 1)
 const lineAt = (text: string, offset: number): number => text.slice(0, offset).split('\n').length - 1
 const lineStart = (text: string, line: number): number =>
   text.split('\n').slice(0, line).reduce((sum, l) => sum + l.length + 1, 0)
