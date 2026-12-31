@@ -17,6 +17,8 @@ import { noteMaps, refreshMaps, type OpenMap } from './noteMaps'
 import { followLink, sourceLinks } from './sourceLinks'
 import { codeBlockFont } from './codeBlocks'
 import { noteOutline, type Outline } from './headings'
+import { drawTables, focusNote } from './notePlace'
+import { passageHighlight, showPassage } from './passage'
 import type { HeadingTarget } from '@shared/markdown/headings'
 import { wikilinkComplete } from './wikilinkComplete'
 import type { NoteAlias } from '@shared/markdown/resolveTarget'
@@ -30,6 +32,9 @@ import { getEditorTheme } from './themes'
  *  - `reading` — fully styled, markers always hidden, read-only.
  */
 export type ViewMode = 'code' | 'live' | 'reading'
+
+/** A place to show. `keepFocus` leaves the keyboard where it is. */
+export type Reveal = { from: number; to: number; keepFocus?: boolean } | { heading: HeadingTarget }
 
 interface Props {
   initialDoc: string
@@ -56,9 +61,9 @@ interface Props {
   theme: string
   /** Which of the three view modes to render; switches live. */
   mode: ViewMode
-  /** Scroll to + select this character range once (a citation jump), or put the
-   *  cursor on this heading. A new object asks again. */
-  revealRange?: { from: number; to: number } | { heading: HeadingTarget } | null
+  /** Scroll to this character range and highlight it, or put the cursor on this
+   *  heading. A new object asks again. */
+  revealRange?: Reveal | null
   /** Told the note's headings and the one at the cursor whenever they change. */
   onOutline?: (outline: Outline) => void
   /** Called when `revealRange` names a heading the note does not have. */
@@ -134,6 +139,7 @@ export function Editor({
       markdown({ extensions: [GFM, WikilinkExtension], codeLanguages: languages }),
       codeBlockFont,
       outline,
+      passageHighlight,
       autocompletion({ override: [wikilinkComplete(() => namesRef.current, () => aliasesRef.current)] }),
       EditorView.lineWrapping,
       keymap.of([{
@@ -191,23 +197,24 @@ export function Editor({
 
   useEffect(() => viewRef.current?.dispatch({ effects: refreshMaps.of(null) }), [resolveLink, viewRef])
 
-  // Jump to a cited span: select + centre it once (a Sources-panel click). Runs
-  // after the view mounts because this effect is registered after useCodeMirror's.
+  // Runs after the view mounts because this effect is registered after useCodeMirror's.
   useEffect(() => {
     const view = viewRef.current
-    if (!view || !revealRange) return
-    if ('heading' in revealRange) {
-      view.plugin(outline)?.goTo(revealRange.heading)
+    if (!view) return
+    if (!revealRange || 'heading' in revealRange) {
+      view.dispatch({ effects: showPassage.of(null) })
+      if (revealRange) view.plugin(outline)?.goTo(revealRange.heading)
       return
     }
+    drawTables(view)
     const len = view.state.doc.length
     const from = Math.max(0, Math.min(revealRange.from, len))
     const to = Math.max(from, Math.min(revealRange.to, len))
     view.dispatch({
-      selection: { anchor: from, head: to },
-      effects: EditorView.scrollIntoView(from, { y: 'center' })
+      selection: { anchor: from },
+      effects: [showPassage.of(from < to ? { from, to } : null), EditorView.scrollIntoView(from, { y: 'center' })]
     })
-    view.focus()
+    if (!revealRange.keepFocus) focusNote(view)
   }, [revealRange, viewRef, outline])
 
   return <div className={`cm-host cm-mode-${mode}`} ref={containerRef} />

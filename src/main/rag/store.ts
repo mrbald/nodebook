@@ -96,9 +96,12 @@ export function needsEmbeddingReset(
  * tests.
  */
 export function ftsMatch(query: string, operator: 'AND' | 'OR'): string | null {
-  const tokens = query.match(/[\p{L}\p{N}\p{M}]+/gu)
-  if (!tokens?.length) return null
-  return tokens.map((t) => `"${t}"*`).join(` ${operator} `)
+  return ftsTerms(query).join(` ${operator} `) || null
+}
+
+/** The words of a query, each as a match for words that start with it. */
+export function ftsTerms(query: string): string[] {
+  return (query.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).map((word) => `"${word}"*`)
 }
 
 export function dropTalkTables(db: Database.Database): void {

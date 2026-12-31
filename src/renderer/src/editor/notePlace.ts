@@ -45,7 +45,7 @@ export function readNotePlace(): NotePlace | undefined {
  * Call this before scrolling to a place. Tables are drawn only once the note is
  * parsed. If that came later, the note would change its height and lose the place.
  */
-function drawTables(view: EditorView): void {
+export function drawTables(view: EditorView): void {
   forceParsing(view, view.state.doc.length, 200)
 }
 
@@ -74,8 +74,11 @@ export function showNotePlace(place: NotePlace, focus: boolean): void {
     selection: { anchor: Math.min(anchor, end), head },
     effects: place.scroll ?? (head ? EditorView.scrollIntoView(head) : [])
   })
-  if (!focus) return
-  // Reading view has no cursor, so let the keyboard scroll it instead.
+  if (focus) focusNote(view)
+}
+
+/** Puts the keyboard in a note. Reading view has no cursor, so there it scrolls. */
+export function focusNote(view: EditorView): void {
   if (view.state.facet(EditorView.editable)) view.focus()
   else view.scrollDOM.focus({ preventScroll: true })
 }

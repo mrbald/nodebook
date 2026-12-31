@@ -174,3 +174,77 @@ describe('notes to revisit', () => {
     expect(index.outbound(ADA).map((link) => link.relation)).toEqual(expect.arrayContaining(['revisited', 'Revisit']))
   })
 })
+
+describe('the passage behind a search result', () => {
+  const only = (query: string) => {
+    const hits = index!.search(query)
+    expect(hits).toHaveLength(1)
+    return hits[0]
+  }
+  const filler = 'Nothing to see in this line of the note.\n\n'.repeat(40)
+
+  it('is the exact text the snippet shows, from the matching place', () => {
+    index = new VaultIndex(dbPath)
+    const body = `# Machines\r\n\r\n${filler}He said <mark>so</mark>… then a brass\r\ncogwheel turned [once] and stopped.\r\n\r\n${filler}`
+    index.indexFile(ADA, body)
+    const { snippet, passage } = only('cogwheel')
+    expect(snippet).toContain('<mark>cogwheel</mark>')
+    expect(passage).toContain('brass\r\ncogwheel')
+    expect(body.split(passage!)).toHaveLength(2)
+    expect(snippet.replace('<mark>cogwheel</mark>', 'cogwheel').replace(/^…|…$/g, '').trim()).toBe(passage)
+  })
+
+  it('is absent when only the file name or the title heading matched', () => {
+    index = new VaultIndex(dbPath)
+    index.indexFile(ADA, 'Wrote the first program.')
+    index.indexFile(BABBAGE, `---\nborn: 1791\n---\n# Difference engine\n\n${filler}`)
+    expect(only('Lovelace').passage).toBeUndefined()
+    expect(only('engine').snippet).toContain('<mark>engine</mark>')
+    expect(only('engine').passage).toBeUndefined()
+  })
+
+  it('is there when the text below the title or another heading matched', () => {
+    index = new VaultIndex(dbPath)
+    index.indexFile(ADA, `# Ada\n\nAda wrote it.`)
+    index.indexFile(BABBAGE, `# Babbage\n\n${filler}# Engine parts\n\n${filler}`)
+    expect(only('Ada').passage).toContain('Ada wrote it.')
+    expect(only('engine').passage).toContain('# Engine')
+  })
+
+  it('takes no longer to find in one long line than in many', () => {
+    index = new VaultIndex(dbPath)
+    const text = 'the cogwheel turned in the hall and '
+    const time = (body: string): number => {
+      index!.indexFile(ADA, `${body}brass`)
+      const start = performance.now()
+      // Both read all of the note: `brass` is at its end, `Lovelace` only in its title.
+      expect(only('brass the').passage).toContain('the hall and')
+      expect(only('Lovelace the').passage).toContain('the cogwheel')
+      return performance.now() - start
+    }
+    const lines = time(text.replace(/ $/, '\n').repeat(28_000))
+    expect(time(text.repeat(28_000))).toBeLessThan(10 * lines + 1000)
+  })
+
+  it('is the best chunk for a match by meaning, and the words for a match by both', () => {
+    index = new VaultIndex(dbPath)
+    const near = 'Gears drive the clock.'
+    index.indexFile(ADA, `# Ada\n\nAn opening.\n\n## Clocks\n\n${near}\n\n## Boats\n\nSails.`)
+    index.indexFile(BABBAGE, '# Babbage\n\nA cogwheel here.')
+    index.enableTalk()
+    index.setEmbedDims(2, 'fixed-test-vectors')
+    index.chunkIndexedFile(ADA)
+    index.chunkIndexedFile(BABBAGE)
+    const generation = index.talkGeneration!
+    index.putEmbeddings(generation, index.talkPending(generation).map(({ id, text }) => ({
+      id, vector: Float32Array.from(text.includes(near) ? [1, 0] : [0, 1])
+    })))
+    const hits = index.talkSearch('cogwheel', Float32Array.from([1, 0]))
+    const by = (path: string) => hits.find((hit) => hit.path === path)!
+    expect(by(ADA)).toMatchObject({ semantic: true, passage: near })
+    expect(by(ADA).snippet).toContain(near)
+    expect(by(BABBAGE)).toMatchObject({ semantic: true })
+    expect(by(BABBAGE).snippet).toContain('<mark>cogwheel</mark>')
+    expect(by(BABBAGE).passage).toContain('A cogwheel here.')
+  })
+})

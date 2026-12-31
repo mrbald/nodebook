@@ -6,6 +6,7 @@ import { findMapBlocks, mapBlock, readNoteMap, type MapSource } from '@shared/no
 import { mapCardHtml, type ResolveLink } from '../noteMap'
 import { propertiesEnd } from './headings'
 import { listDepth } from './lists'
+import { markPassage, passageChanged, passageIn } from './passage'
 import { closedBlocks, CONTAINERS, keepUnparsed, touches } from './tables'
 
 /** `map` code blocks in Live and Reading: a card that says what the map holds and opens it. */
@@ -33,12 +34,13 @@ interface Block {
 }
 
 class MapWidget extends WidgetType {
-  constructor(readonly block: Block, readonly actions: NoteMapActions) {
+  constructor(readonly block: Block, readonly actions: NoteMapActions, readonly passage: boolean) {
     super()
   }
   eq(other: MapWidget): boolean {
     return other.block.html === this.block.html && other.block.text === this.block.text &&
-      other.block.indent === this.block.indent && other.actions === this.actions
+      other.block.indent === this.block.indent && other.actions === this.actions &&
+      other.passage === this.passage
   }
   get estimatedHeight(): number {
     return 110
@@ -50,6 +52,7 @@ class MapWidget extends WidgetType {
     if (this.block.indent) frame.style.setProperty('--list-indent', String(this.block.indent))
     const card = document.createElement('div')
     card.innerHTML = this.block.html
+    markPassage(card, this.passage)
     frame.append(card)
     const button = card.querySelector('button')
     // In Live, Tab leaves the note, as it does from a table.
@@ -104,7 +107,7 @@ export function noteMaps(actions: NoteMapActions): Extension {
     blocks,
     decorations: Decoration.set(blocks.flatMap((block): Range<Decoration>[] =>
       actions.live && touches(state, block.from, block.to) ? []
-        : [Decoration.replace({ widget: new MapWidget(block, actions), block: true }).range(block.from, block.to)]))
+        : [Decoration.replace({ widget: new MapWidget(block, actions, !!passageIn(state, block)), block: true }).range(block.from, block.to)]))
   })
   const draw = (text: string): string => mapCardHtml(readNoteMap(text), actions.resolve)
   /** A block whose text is as before keeps its card, so typing elsewhere reads no map. */
@@ -120,7 +123,7 @@ export function noteMaps(actions: NoteMapActions): Extension {
       if (tr.docChanged || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
         return make(tr.state, keepUnparsed(tr.state, find(tr.state, value.blocks), value.blocks, tr.changes))
       }
-      return tr.selection ? make(tr.state, value.blocks) : value
+      return tr.selection || passageChanged(tr) ? make(tr.state, value.blocks) : value
     },
     provide: (f) => EditorView.decorations.from(f, (value) => value.decorations)
   })

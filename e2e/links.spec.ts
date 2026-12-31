@@ -1,4 +1,5 @@
 import { test, expect, launchElectron, expectElectronExit } from './electron'
+import { passageText } from './passage'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -260,7 +261,7 @@ test('a citation still opens its passage after the source note is renamed', asyn
 
   await page.locator('.sources button.source-cite').click()
   await expect(page.locator('.tree-file.active .tree-name')).toHaveText('Engine book')
-  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(QUOTE)
+  await expect.poll(() => passageText(page)).toBe(QUOTE)
 })
 
 test('following a missing link offers to create the note', async () => {

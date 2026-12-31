@@ -261,6 +261,9 @@ export interface SearchHit {
   snippet: string
   /** Set when this hit was surfaced (or boosted) by semantic/vector match. */
   semantic?: boolean
+  /** The note's own text behind the snippet, to find and mark when the note
+   *  opens. Absent when only the title or a property matched. */
+  passage?: string
 }
 
 /** State of the "talk to docs" semantic layer, for the UI. */

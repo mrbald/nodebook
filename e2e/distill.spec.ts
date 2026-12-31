@@ -1,4 +1,5 @@
 import { test, expect, launchElectron, closeElectron } from './electron'
+import { passageText } from './passage'
 import type { ElectronApplication, Page } from '@playwright/test'
 import {
   cpSync,
@@ -589,7 +590,7 @@ test('ticking "same as the existing note" collapses the two into one dot', async
   // Clicking it does what the note's own citation does: the book, at the quote.
   await fromTwin.first().click()
   await expect(page.locator('.cm-content')).toContainText(quoted.slice(0, 30))
-  await expect(page.locator('.cm-selectionBackground').first()).toBeVisible()
+  await expect.poll(async () => (await passageText(page)).replace(/\s+/g, ' ')).toBe(quoted)
 
   // The other direction reads the same, from the note that carries the field.
   await openNote(twinName)
@@ -662,12 +663,13 @@ test('a citation says where the passage is, and the document opens its original'
   // a pair of character offsets.
   await expect(cite.locator('.source-span')).not.toContainText('–')
   await expect(cite.locator('.source-quote')).toBeVisible()
+  const quoted = (await cite.locator('.source-quote').innerText()).replace(/[“”…]/g, '').trim()
 
-  // Clicking it opens the book note and selects the quote, so the recorded
+  // Clicking it opens the book note and highlights the quote, so the recorded
   // spans really do land on the right words inside the `kind: document` note.
   await cite.click()
   await expect(page.locator('.cm-content')).toContainText('Faction arises')
-  await expect(page.locator('.cm-selectionBackground').first()).toBeVisible()
+  await expect.poll(async () => (await passageText(page)).replace(/\s+/g, ' ')).toBe(quoted)
 
   // The document's own note offers to open the file it was converted from.
   await expect(page.locator('.source-open-original')).toBeVisible()

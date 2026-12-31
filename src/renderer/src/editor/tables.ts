@@ -7,6 +7,7 @@ import type { SyntaxNode } from '@lezer/common'
 import { renderMarkdown, tableLines } from '../markdownRender'
 import { propertiesEnd } from './headings'
 import { listDepth } from './lists'
+import { markPassage, passageChanged, passageIn } from './passage'
 
 /**
  * Tables in Live and Reading. The print renderer decides what a table contains,
@@ -117,6 +118,8 @@ const lineAt = (text: string, offset: number): number => text.slice(0, offset).s
 const lineStart = (text: string, line: number): number =>
   text.split('\n').slice(0, line).reduce((sum, l) => sum + l.length + 1, 0)
 
+type Rows = readonly [number, number]
+
 class TableWidget extends WidgetType {
   constructor(
     readonly table: MarkdownTable,
@@ -124,7 +127,9 @@ class TableWidget extends WidgetType {
     readonly definitions: string,
     readonly actions: TableActions,
     /** The first and last row the selection touches. */
-    readonly selected: readonly [number, number] | null
+    readonly selected: Rows | null,
+    /** The first and last row of the passage the reader came for. */
+    readonly passage: Rows | null
   ) {
     super()
   }
@@ -135,16 +140,20 @@ class TableWidget extends WidgetType {
       other.table.text === this.table.text && other.table.source === this.table.source && other.table.indent === this.table.indent
   }
   eq(other: TableWidget): boolean {
-    return this.sameTable(other) && String(other.selected) === String(this.selected)
+    return this.sameTable(other) && String(other.selected) === String(this.selected) &&
+      String(other.passage) === String(this.passage)
   }
   updateDOM(dom: HTMLElement, _view: EditorView, from: WidgetType): boolean {
     if (!(from instanceof TableWidget) || !this.sameTable(from)) return false
-    this.showSelected(dom)
+    this.showRows(dom)
     return true
   }
-  private showSelected(dom: HTMLElement): void {
-    const [first, last] = this.selected ?? [-1, -1]
-    dom.querySelectorAll('tr').forEach((row, i) => row.classList.toggle('is-selected', i >= first && i <= last))
+  private showRows(dom: HTMLElement): void {
+    const has = (rows: Rows | null, i: number): boolean => !!rows && i >= rows[0] && i <= rows[1]
+    dom.querySelectorAll('tr').forEach((row, i) => {
+      row.classList.toggle('is-selected', has(this.selected, i))
+      markPassage(row, has(this.passage, i))
+    })
   }
   get estimatedHeight(): number {
     return (this.table.text.split('\n').length - 1) * 36 + 16
@@ -155,7 +164,7 @@ class TableWidget extends WidgetType {
     template.innerHTML = renderMarkdown(`${table.source}\n\n${this.definitions}`, actions.figures && { path: actions.figures.path })
     const frame = tableFrame(template.content, actions, () => view.requestMeasure())
     if (table.indent) frame.style.setProperty('--list-indent', String(table.indent))
-    this.showSelected(frame)
+    this.showRows(frame)
 
     if (actions.live) {
       frame.addEventListener('mousedown', (e) => {
@@ -342,11 +351,13 @@ function decorate(state: EditorState, tables: MarkdownTable[], definitions: stri
   for (const table of tables) {
     if (actions.live && touches(state, table.from, table.to)) continue
     const { from, to } = state.selection.main
-    // A jump or a search can select words in a table that Reading keeps closed.
+    // A search in the note can select words in a table that Reading keeps closed.
     const partly = from < to && from < table.to && to > table.from && (from > table.from || to < table.to)
     const row = (pos: number): number => rowOfLine(lineAt(table.text, Math.max(0, pos - table.from)))
+    const passage = passageIn(state, table)
     out.push(Decoration.replace({
-      widget: new TableWidget(table, definitions, actions, partly ? [row(from), row(to)] : null),
+      widget: new TableWidget(table, definitions, actions,
+        partly ? [row(from), row(to)] : null, passage && [row(passage.from), row(passage.to - 1)]),
       block: true
     }).range(table.from, table.to))
   }
@@ -367,7 +378,7 @@ export function tablePreview(actions: TableActions): Extension {
           agreed: found.agreed
         })
       }
-      return tr.selection ? make(tr.state, value) : value
+      return tr.selection || passageChanged(tr) ? make(tr.state, value) : value
     },
     provide: (f) => EditorView.decorations.from(f, (value) => value.decorations)
   })

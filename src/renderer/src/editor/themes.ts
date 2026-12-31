@@ -65,6 +65,11 @@ function build(name: string, p: Palette): Theme {
       '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
         backgroundColor: p.accentBg
       },
+      // Colour and a line, so that it does not depend on colour alone. Where the
+      // system sets the colours, a <mark> has its own.
+      '.cm-passage': { color: 'inherit', backgroundColor: p.accentBg, borderBottom: `2px solid ${p.accent}` },
+      '.is-passage': { outline: `2px solid ${p.accent}`, outlineOffset: '-2px' },
+      '.is-passage, tr.is-passage > *': { backgroundColor: p.accentBg },
       '.cm-activeLine': {
         backgroundColor: p.dark ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.04)'
       },

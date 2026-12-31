@@ -55,14 +55,29 @@ export function resolveCitationSpan(content: string, c: NoteCitation): CitationS
   return loc ? { status: 'relocated', start: loc.start, end: loc.end } : { status: 'not-found' }
 }
 
-/** Reveal an Ask passage only where its exact source text can still be verified. */
+/**
+ * Where a passage from Ask or a search result is in the note, or null when that is
+ * not certain. The place it was indexed at does not settle it: after an edit,
+ * another copy of the same words can be there.
+ */
 export function resolveAskPassage(
-  content: string,
-  { start, end, quote }: Pick<Citation, 'start' | 'end' | 'quote'>
+  content: string, { quote }: Pick<Citation, 'quote'>
 ): { start: number; end: number } | null {
   if (!quote) return null
-  if (content.slice(start, end) === quote) return { start, end }
   const at = content.indexOf(quote)
   if (at < 0 || content.indexOf(quote, at + 1) !== -1) return null
   return { start: at, end: at + quote.length }
+}
+
+/** What to tell the reader when `resolveAskPassage` finds no certain place. */
+export function passageProblem(content: string, quote: string, title: string): string {
+  return quote && content.includes(quote)
+    ? `“${title}” has this passage in more than one place, so none is marked.`
+    : `Couldn’t find this passage in “${title}”. The note may have changed.`
+}
+
+/** A span of a file as the editor counts it, with one character for every line end. */
+export function editorSpan(content: string, start: number, end: number): { from: number; to: number } {
+  const place = (at: number): number => content.slice(0, at).replace(/\r\n?/g, '\n').length
+  return { from: place(start), to: place(end) }
 }

@@ -9,6 +9,7 @@ import { harvest, type Triple } from './harvest'
 import { VectorStore, dropTalkTables, ftsMatch, sqliteExtensionPath, type PendingChunk } from './rag/store'
 import { chunkMarkdown, type Chunk } from './rag/chunk'
 import { rrfRank } from './rag/rrf'
+import { matchSpans, passageFinder } from './passage'
 import {
   buildGraph,
   noteName,
@@ -41,6 +42,10 @@ function aliasColumn(aliases: string[]): string | null {
 export interface RetrievedPassage extends Chunk {
   file: string
 }
+
+/** A chunk's exact source text. The index puts its heading in front for context. */
+const chunkSource = ({ heading, text }: Pick<Chunk, 'heading' | 'text'>): string =>
+  text.slice(heading ? heading.length + 2 : 0)
 
 /** Suggest an outline from rows already read, for a book that is not merged. */
 export function suggestFromRows(
@@ -294,14 +299,19 @@ export class VaultIndex {
   search(query: string): SearchHit[] {
     const fts = ftsMatch(query, 'AND')
     if (!fts) return []
-    return this.db
+    const rows = this.db
       .prepare(
-        `SELECT f.path AS path, f.title AS title,
-                snippet(notes_fts, 1, '<mark>', '</mark>', '…', 10) AS snippet
+        `SELECT f.path AS path, f.title AS title, body
          FROM notes_fts JOIN files f ON f.id = notes_fts.rowid
          WHERE notes_fts MATCH ? ORDER BY rank LIMIT 50`
       )
-      .all(fts) as SearchHit[]
+      .all(fts) as { path: string; title: string; body: string }[]
+    return this.db.transaction(() => {
+      const passages = passageFinder(this.db, query)
+      const hits = rows.map(({ path, title, body }) => ({ path, title, ...passages.find(body, title) }))
+      passages.close()
+      return hits
+    })()
   }
 
   /** Notes with the given properties. The words search never comes here. */
@@ -590,7 +600,8 @@ export class VaultIndex {
    * Hybrid search: fuse FTS5 (exact terms) with sqlite-vec k-NN (meaning) via
    * Reciprocal Rank Fusion. With no query vector (talk off / query not embedded
    * yet) this is just the keyword search. Hits surfaced by the vector side carry
-   * `semantic: true` for the ✨ affordance.
+   * `semantic: true` for the ✨ affordance. A note that also matched by word keeps
+   * that snippet and passage: the vector side always has nearest chunks, however far.
    */
   talkSearch(query: string, queryVec: Float32Array | null): SearchHit[] {
     const fts = this.search(query)
@@ -609,7 +620,8 @@ export class VaultIndex {
           path: v.file,
           title: this.titleOf(v.file),
           snippet: v.text.replace(/\s+/g, ' ').trim().slice(0, 180),
-          semantic: true
+          semantic: true,
+          passage: chunkSource(v)
         })
     }
     return rrfRank([fts.map((h) => h.path), vec.map((v) => v.file)])
@@ -631,10 +643,9 @@ export class VaultIndex {
     return rrfRank([vec.map((v) => String(v.id)), fts.map((f) => String(f.id))])
       .slice(0, k)
       .map((id) => {
-        const { file, heading, start, end, text } = byId.get(id)!
-        // Index text includes the heading prefix. The citation uses the exact
-        // Markdown span rather than the synthetic text passed to the embedder.
-        return { file, heading, start, end, text: text.slice(heading ? heading.length + 2 : 0) }
+        const chunk = byId.get(id)!
+        const { file, heading, start, end } = chunk
+        return { file, heading, start, end, text: chunkSource(chunk) }
       })
   }
 
@@ -652,16 +663,7 @@ export class VaultIndex {
     for (const row of rows) {
       // Recover offsets from FTS's own token matches. A title-only match can
       // still supply the first nonempty body passage.
-      const offsets: number[] = []
-      let removed = 0
-      let at = row.marked.indexOf(open)
-      while (at !== -1) {
-        const end = row.marked.indexOf(close, at + open.length)
-        if (end === -1) break
-        offsets.push(at - removed)
-        removed += open.length + close.length
-        at = row.marked.indexOf(open, end + close.length)
-      }
+      const offsets = matchSpans(row.marked, open, close).map(({ from }) => from)
       let best: Chunk | undefined
       let bestScore = -1
       let first = 0

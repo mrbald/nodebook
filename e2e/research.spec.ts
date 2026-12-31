@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { ElectronApplication } from '@playwright/test'
 import { closeElectron, expect, launchElectron, test } from './electron'
+import { passageText } from './passage'
 import { checkVaultRoot } from '../src/main/paths'
 import { publishResearch } from '../src/main/research/publish'
 import {
@@ -240,7 +241,7 @@ test('reviews research scope and evidence, then saves through the normal reader 
     await expect(cite).toBeVisible()
     await cite.click()
     await expect(page.locator('.tree-file.active')).toContainText('Source 1 - Railway records')
-    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(quote)
+    await expect.poll(() => passageText(page)).toBe(quote)
     const liveWebsite = editor.locator('.cm-md-link', { hasText: 'Open source website' })
     await expect(liveWebsite).toBeVisible()
     await liveWebsite.click()

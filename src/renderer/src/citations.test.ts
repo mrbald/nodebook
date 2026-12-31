@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
+  editorSpan,
   parseCitations,
   parseDocumentNote,
+  passageProblem,
   resolveCitationSpan,
   resolveAskPassage,
   type NoteCitation
@@ -118,6 +120,25 @@ describe('resolveAskPassage', () => {
     expect(resolveAskPassage('A line above Evidence.', span)).toEqual({ start: 13, end: 21 })
     expect(resolveAskPassage('Here: Evidence. They copied Evidence.', span)).toBeNull()
     expect(resolveAskPassage('The claim was replaced.', span)).toBeNull()
+  })
+
+  it('does not trust the old place when the words are there twice', () => {
+    // The first of three copies was deleted, so the second is now at its place.
+    expect(resolveAskPassage('Evidence\n\nEvidence', span)).toBeNull()
+  })
+
+  it('says why no place is certain', () => {
+    expect(passageProblem('Evidence, Evidence', 'Evidence', 'Log')).toContain('more than one place')
+    expect(passageProblem('Replaced.', 'Evidence', 'Log')).toContain('may have changed')
+  })
+})
+
+describe('editorSpan', () => {
+  it('counts every line end once, as the editor does', () => {
+    const content = 'a\r\nb\rc\nfound\r\nit'
+    const start = content.indexOf('found')
+    expect(editorSpan(content, start, content.length)).toEqual({ from: 6, to: 14 })
+    expect('a\nb\nc\nfound\nit'.slice(6, 14)).toBe('found\nit')
   })
 })
 
