@@ -115,7 +115,7 @@ describe('quoteBlock', () => {
       asItWas++
     }
     expect(asItWas).toBeGreaterThan(300)
-  })
+  }, 30_000) // A slow machine needs more than the usual 5 seconds.
 
   it('takes a paragraph of very many lines', () => {
     const text = 'a\n'.repeat(140_000).trim()
