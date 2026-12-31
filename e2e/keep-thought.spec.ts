@@ -330,6 +330,8 @@ test('it says why there is no note from a selection', async () => {
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
   // Only the part below the properties counts, and a name for an outline does not work.
+  // A drag from selected text would move that text, so first select nothing.
+  await editor().getByText('Some words.').click()
   await pick('author', 'Some words.')
   await menu('new-note-from-selection')
   await name('Plan.map')
