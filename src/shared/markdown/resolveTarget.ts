@@ -38,6 +38,11 @@ export interface ResolvedTarget {
  * really could have meant either note; none is a ghost. Matching is
  * case-sensitive, so a target that differs only in case is a ghost.
  *
+ * A target with a folder in it prefers the note in the fewest folders, before the
+ * smallest path. That is the note with exactly this path, so a copy of its folder
+ * deeper in the vault does not take over its links. A bare name says nothing about
+ * folders, and Nodebook has written bare names that count on the smallest path.
+ *
  * `aliases` are tried only when no file has the name, so a real note always
  * wins. An alias several notes claim is ambiguous in the same way as a shared
  * file name. Aliases of files outside `paths` are ignored.
@@ -61,7 +66,11 @@ export function targetResolver(
       else suffixToPaths.set(key, [path])
     }
   }
-  for (const list of suffixToPaths.values()) list.sort()
+  const depth = (path: string): number => path.split(/[/\\]/).length
+  for (const [key, list] of suffixToPaths) {
+    list.sort()
+    if (key.includes('/')) list.sort((a, b) => depth(a) - depth(b))
+  }
 
   const aliasToPaths = new Map<string, string[]>()
   const known = new Set(aliases.length ? paths : [])
