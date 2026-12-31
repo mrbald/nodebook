@@ -63,12 +63,19 @@ async function runVaultThemes<Data>(work: VaultThemesWork, signal: AbortSignal):
   if (signal.aborted) return null
   return new Promise((resolve, reject) => {
     const worker = makeVaultThemesWorker({ workerData: work })
+    // Stopping the worker while it is inside SQLite ends the whole app. So it reads
+    // the notes to the end, and only the work after that can be cut short.
+    let read = false
     const abort = (): void => {
       resolve(null)
-      void worker.terminate()
+      if (read) void worker.terminate()
     }
     signal.addEventListener('abort', abort, { once: true })
-    worker.once('message', (data: Data) => resolve(data))
+    worker.on('message', (message: 'read' | { data: Data }) => {
+      if (message !== 'read') return resolve(message.data)
+      read = true
+      if (signal.aborted) void worker.terminate()
+    })
     worker.once('error', reject)
     worker.once('exit', (code) => {
       signal.removeEventListener('abort', abort)

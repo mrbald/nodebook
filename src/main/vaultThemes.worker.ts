@@ -40,6 +40,9 @@ function readIndex({ dbPath, semantic }: IndexFile): { graph: GraphRows; vectors
 
 const work = workerData as VaultThemesWork
 const { graph, vectors } = 'rows' in work ? { graph: work.rows, vectors: new Map() } : readIndex(work)
-parentPort?.postMessage(work.outline
-  ? suggestOutline(work.root, graph, vectors, work.outline)
-  : projectVaultThemes(work.root, graph, vectors))
+parentPort?.postMessage('read')
+parentPort?.postMessage({
+  data: work.outline
+    ? suggestOutline(work.root, graph, vectors, work.outline)
+    : projectVaultThemes(work.root, graph, vectors)
+})
