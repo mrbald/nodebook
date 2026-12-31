@@ -16,7 +16,7 @@ This page tracks open product and engineering work, in order. For features you c
 
 ## 1. Release and use what is built
 
-- **Release 0.4.0.** Everything since 0.3.0. Done when the packages are published and the owner's real vault opens in the installed app.
+- **Release 0.4.1.** Everything since 0.3.0. Done when the packages are published and the owner's real vault opens in the installed app.
 - **Two weeks of use.** Runs beside the work below and does not hold it up. Try the shortcuts, a save conflict, the picture dialog and a real printer. Write down what gets in the way, then choose what earns a place here.
 
 ## 2. Find, keep and remember

@@ -61,7 +61,7 @@ Keyword search runs locally. **Search by meaning** downloads a model and runs on
 
 On Mac, open the DMG and drag Nodebook to **Applications**. If macOS blocks the first launch, dismiss the message and choose **System Settings → Privacy & Security → Open Anyway** for a copy you trust. For macOS 12, use v0.1.1. [Apple’s instructions](https://support.apple.com/en-us/102445) · [v0.1.1 download](https://github.com/mrbald/nodebook/releases/tag/v0.1.1)
 
-On Debian or Ubuntu, run `sudo apt install ./nodebook_0.4.0_amd64.deb` in the download folder.
+On Debian or Ubuntu, run `sudo apt install ./nodebook_0.4.1_amd64.deb` in the download folder.
 
 To see whether there is a newer version, choose **Check for Updates…** in the **Nodebook** menu on Mac, or in **Help** on Windows and Linux.
 
