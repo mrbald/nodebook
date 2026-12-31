@@ -1,4 +1,5 @@
 import { invertedEffects } from '@codemirror/commands'
+import { usualLineEnd } from '@shared/markdown/lineEnd'
 import {
   MapMode, RangeSet, RangeValue, StateEffect, StateField, type EditorState, type Extension, type Range
 } from '@codemirror/state'
@@ -30,8 +31,7 @@ const restore = StateEffect.define<Range<Ending>[]>({
  */
 export function lineEndings(original: string): { extension: Extension; read: (state: EditorState) => string } {
   const found = [...original.matchAll(/\r\n?|\n/g)]
-  const count = (ending: string): number => found.filter(([text]) => text === ending).length
-  const usual = ['\n', '\r\n', '\r'].reduce((best, ending) => count(ending) > count(best) ? ending : best)
+  const usual = usualLineEnd(original)
   const others: Range<Ending>[] = []
   let shorter = 0 // CodeMirror counts every ending as one character.
   for (const { 0: text, index } of found) {
@@ -65,7 +65,7 @@ export function lineEndings(original: string): { extension: Extension; read: (st
       let before = ''
       for (let i = 0; i < lines.length - 1; i++) {
         at += lines[i].length
-        let own = usual
+        let own: string = usual
         if (ending.value && ending.from === at) {
           own = ending.value.text
           ending.next()

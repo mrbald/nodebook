@@ -1,6 +1,9 @@
 import { test, expect, launchElectron, expectElectronExit } from './electron'
+import { passageText } from './passage'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { strToU8, zipSync } from 'fflate'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
@@ -26,11 +29,14 @@ async function launch(notes: Record<string, string>, settings = ''): Promise<voi
   app.on('close', () => { closed = true })
   page = await app.firstWindow()
   await page.clock.setFixedTime(new Date(2026, 11, 30, 9))
-  await app.evaluate(({ dialog }, dir) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
-  }, vault)
+  await choose(vault)
   await openVault()
 }
+
+/** The next file dialog gives this path. */
+const choose = (path: string): Promise<void> => app.evaluate(({ dialog }, path) => {
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+}, path)
 
 async function openVault(): Promise<void> {
   await page.getByRole('button', { name: 'Open vault', exact: true }).click()
@@ -178,4 +184,197 @@ test('the list follows the date at midnight', async () => {
   await expect(page.getByText('Nothing to revisit today.')).toBeVisible()
   await page.clock.runFor(61_000)
   await expect(titles()).toHaveText(['Later'])
+})
+
+const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+const HEADER = '---\nrevisited: 2026-12-30\nrevisit: 2027-01-29\n---\n'
+const dueButton = () => page.getByRole('group', { name: 'Editor controls' }).getByRole('button', { name: 'Notes to revisit' })
+const notice = () => page.locator('.app-notices').getByRole('status')
+const dayIs = (...day: [number, number, number]) => page.clock.setFixedTime(new Date(...day, 9))
+
+async function open(name: string): Promise<void> {
+  await page.locator('.tree-file').filter({ hasText: new RegExp(`^${name}$`) }).click()
+  await expect(activeNote()).toHaveText(name)
+}
+/** Type in the ⌘K box. */
+async function type(text: string): Promise<void> {
+  await command('find-note')
+  const box = page.getByRole('combobox')
+  await expect(box).toBeFocused()
+  await box.fill(text)
+}
+async function view(name: string): Promise<void> {
+  await page.getByRole('button', { name: /^View:/ }).click()
+  await page.getByRole('menuitemradio', { name }).click()
+}
+
+test('the open note gets a day as an edit, which keeps unsaved text and the place and can be undone', async () => {
+  const lines = Array.from({ length: 300 }, (_, i) => `Line ${i}.`).join('\r\n\r\n')
+  await launch({ 'Long.md': `# Long\r\n\r\n${lines}\r\n`, 'Plan.map.md': '# Plan\n- one\n', 'Old.MAP.md': '# Old\n' })
+  await open('Long')
+  await page.locator('.note-content .cm-scroller').evaluate((el) => { el.scrollTop = 2000 })
+  const line = page.locator('.cm-line', { hasText: /^Line 5\d\.$/ }).first()
+  await line.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Unsaved')
+  const typed = page.locator('.cm-line', { hasText: 'Unsaved' })
+  // Its place in the editor: the notice moves the whole editor down.
+  const top = async (): Promise<number> =>
+    (await typed.boundingBox())!.y - (await page.locator('.note-content .cm-scroller').boundingBox())!.y
+  const before = await top()
+
+  // From the box that lists commands, where the editor loses the keyboard for a moment.
+  await type('revisit this')
+  await page.keyboard.press('Enter')
+  await expect(notice()).toContainText('“Long” comes back on 29 January 2027.')
+  await expect.poll(async () => Math.abs(await top() - before)).toBeLessThan(3)
+  expect(read('Long.md')).not.toContain('revisit')
+  await page.keyboard.type(' words')
+  await expect(typed).toContainText('Unsaved words')
+  await page.keyboard.press(`${mod}+s`)
+  const marked = HEADER.replaceAll('\n', '\r\n')
+  await expect.poll(() => read('Long.md')).toContain('Unsaved words')
+  expect(read('Long.md').startsWith(`${marked}# Long\r\n`)).toBe(true)
+  expect(read('Long.md').replace(/\r\n/g, '')).not.toContain('\n')
+
+  // A second time says the same day, and changes nothing.
+  const saved = read('Long.md')
+  await command('revisit-this')
+  await expect(notice()).toContainText('“Long” already comes back on 29 January 2027.')
+  await page.keyboard.press(`${mod}+s`)
+  expect(read('Long.md')).toBe(saved)
+
+  // Undo takes back the words, then both dates at once.
+  await page.keyboard.press(`${mod}+z`)
+  await page.keyboard.press(`${mod}+z`)
+  await page.keyboard.press(`${mod}+s`)
+  await expect.poll(() => read('Long.md')).not.toContain('revisit')
+  expect(read('Long.md').startsWith('# Long\r\n')).toBe(true)
+  expect(read('Long.md')).toContain(' Unsaved\r\n')
+
+  // An outline has no header to put a day in.
+  for (const outline of ['Plan.map', 'Old.MAP']) {
+    await open(outline)
+    await type('revisit')
+    await expect(page.getByRole('option', { name: 'Revisit Notes' })).toBeVisible()
+    await expect(page.getByRole('option', { name: 'Revisit This Note Later' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+  }
+})
+
+test('Reading view takes the day too, and a header that cannot be changed stays', async () => {
+  const broken = '---\ntitle: a: b\n---\n# Broken\n'
+  await launch({ 'Ada.md': '# Ada\n\nWords.\n', 'Broken.md': broken })
+  await open('Ada')
+  await view('Reading')
+  await command('revisit-this')
+  await expect(notice()).toContainText('“Ada” comes back on 29 January 2027.')
+  await command('save')
+  await expect.poll(() => read('Ada.md')).toBe(`${HEADER}# Ada\n\nWords.\n`)
+  await open('Broken')
+  await command('revisit-this')
+  await expect(page.getByRole('alert')).toContainText('cannot safely change the block of properties at the top of “Broken”')
+  await command('save')
+  expect(read('Broken.md')).toBe(broken)
+})
+
+test('the status bar shows when notes are due, and stops, without a restart', async () => {
+  await launch({ 'Ada.md': '# Ada\n\nWords.\n', 'Later.md': '---\nrevisited: 2026-12-01\nrevisit: 2026-12-31\n---\n# Later\n\nWords.\n' })
+  await page.clock.install({ time: new Date(2026, 11, 30, 23, 59, 30) })
+  await page.reload()
+  await openVault()
+  await open('Ada')
+  await page.clock.runFor(1000)
+  await expect(dueButton()).toHaveCount(0)
+  await page.clock.runFor(60_000)
+  await expect(dueButton()).toBeVisible()
+
+  await dueButton().click()
+  await expect(titles()).toHaveText(['Later', 'Ada'])
+  await answer('Still useful', 'Later').click()
+  await expect(titles()).toHaveText(['Ada'])
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(activeNote()).toHaveText('Ada')
+  await expect(dueButton()).toHaveCount(0)
+
+  // A date that the reader writes by hand counts when it is saved.
+  await editor().click()
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home')
+  await page.keyboard.type('---\nrevisit: 2026-12-31\n---\n')
+  await page.keyboard.press(`${mod}+s`)
+  await expect(dueButton()).toBeVisible()
+  await command('revisit-this')
+  await page.keyboard.press(`${mod}+s`)
+  await expect(dueButton()).toHaveCount(0)
+})
+
+/** A distilled book that another reader shared, with its text. */
+function sharedBook(): Uint8Array {
+  const quote = 'Exact evidence'
+  const source = `First: ${quote}.\n\nSecond: ${quote} again.`
+  const start = source.lastIndexOf(quote)
+  const files: Record<string, Uint8Array> = {
+    'book.json': strToU8(JSON.stringify({ figures: [], notes: [
+      { id: 'n1', title: 'Northern details', kind: 'claim', links: [], members: [], citations: [{ quote, where: 'Page 2', span: [start, start + quote.length] }] },
+      { id: 'n2', title: 'Southern details', kind: 'concept', links: [], members: [], citations: [] }
+    ] })),
+    'notes/n1.md': strToU8('A linked observation.'),
+    'notes/n2.md': strToU8('An independent observation.'),
+    'source.md': strToU8(source)
+  }
+  const checksums = Object.fromEntries(Object.entries(files).map(([name, bytes]) =>
+    [name, createHash('sha256').update(bytes).digest('hex')]))
+  files['manifest.json'] = strToU8(JSON.stringify({
+    format: 'nodebook.distilled-book', version: 1, title: 'Atlas', checksums,
+    provenance: {
+      reading: { mode: 'full', plannedSteps: 1, failedSteps: 0, missingTextPages: 0, plannedCoverage: 1, achievedCoverage: 1 },
+      stages: [], windowWeight: 600
+    }
+  }))
+  return zipSync(files)
+}
+
+test('a merged book adds nothing by itself, and its marked notes and source come back', async () => {
+  await launch({ 'Ada.md': '# Ada\n\nWords.\n' })
+  const book = join(work, 'atlas.nbbook')
+  writeFileSync(book, sharedBook())
+  await choose(book)
+  await page.getByRole('button', { name: 'Open distilled notes…' }).click()
+  await page.getByRole('button', { name: 'Merge notes…' }).click()
+  await page.locator('.modal-btn-danger').click()
+  await expect(page.locator('.distill-merged-banner')).toBeVisible()
+  const folder = join('Distilled', readdirSync(join(vault, 'Distilled'))[0])
+  const claim = join(folder, 'Northern details.md')
+  const source = join('Sources', 'Atlas.md')
+  for (const path of [claim, source]) expect(existsSync(join(vault, path))).toBe(true)
+
+  // More than a year on, its notes are old, and still not suggested.
+  await dayIs(2028, 5, 1)
+  await command('revisit')
+  await expect(titles()).toHaveText(['Ada'])
+  await dayIs(2026, 11, 30)
+
+  for (const name of ['Northern details', 'Atlas']) {
+    await type(name)
+    await page.keyboard.press('Enter')
+    await expect(activeNote()).toHaveText(name)
+    await command('revisit-this')
+    await expect(notice()).toContainText(`“${name}” comes back on 29 January 2027.`)
+    await command('save')
+  }
+  await expect.poll(() => read(claim)).toContain('revisit: 2027-01-29\n---\n')
+  await expect.poll(() => read(source)).toContain('revisit: 2027-01-29\n---\n')
+  await expect(dueButton()).toHaveCount(0)
+
+  await dayIs(2027, 0, 29)
+  await command('revisit')
+  await expect(titles()).toHaveText(['Northern details', 'Atlas', 'Ada'])
+  await titles().filter({ hasText: 'Northern details' }).click()
+  await expect(dueButton()).toBeVisible()
+
+  // The quote is twice in the source, and the dates moved both. It still opens the cited one.
+  await page.locator('.sources button.source-cite').click()
+  await expect(activeNote()).toHaveText('Atlas')
+  await expect.poll(() => passageText(page)).toBe('Exact evidence')
+  await expect(page.locator('.cm-line:has(.cm-passage)')).toContainText('Second: Exact evidence again.')
 })

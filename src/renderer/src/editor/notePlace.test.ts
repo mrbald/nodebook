@@ -2,7 +2,9 @@ import { markdown } from '@codemirror/lang-markdown'
 import { EditorState } from '@codemirror/state'
 import { GFM } from '@lezer/markdown'
 import { describe, expect, it } from 'vitest'
-import { blockAtCursor, shownAtCursor } from './notePlace'
+import { lineEndings } from './lineEndings'
+import { markNote } from '@shared/revisit'
+import { blockAtCursor, shownAtCursor, textChanges } from './notePlace'
 
 /** The note after the block goes in. `‸` is the cursor, before and after. */
 function insert(note: string): string {
@@ -30,6 +32,40 @@ describe('blockAtCursor', () => {
     ['the properties', '---\nup: ‸x\n---\nText', '---\nup: x\n---\n\nBLOCK\n‸\nText']
   ])('keeps %s whole', (_name, note, after) => {
     expect(insert(note)).toBe(after)
+  })
+})
+
+describe('textChanges', () => {
+  /** The note after it is marked, with the cursor, and how many places changed. */
+  const mark = (note: string) => {
+    const content = note.replace('‸', '')
+    const { extension, read } = lineEndings(content)
+    const state = EditorState.create({
+      doc: content, selection: { anchor: note.replace(/\r\n?/g, '\n').indexOf('‸') }, extensions: extension
+    })
+    const transaction = state.update(textChanges(state, content, markNote(content, '2026-12-30')!.changes))
+    const { head } = transaction.state.selection.main
+    let places = 0
+    transaction.changes.iterChanges(() => { places++ })
+    return { read: read(transaction.state), below: transaction.state.sliceDoc(head), places }
+  }
+  const HEADER = '---\nrevisited: 2026-12-30\nrevisit: 2027-01-29\n---\n'
+
+  it('adds a header, and the cursor stays at the same words', () => {
+    expect(mark('‸# Ada\nText')).toEqual({ read: `${HEADER}# Ada\nText`, below: '# Ada\nText', places: 1 })
+    expect(mark('# Ada\nTe‸xt')).toEqual({ read: `${HEADER}# Ada\nText`, below: 'xt', places: 1 })
+    expect(mark('‸').read).toBe(HEADER)
+  })
+
+  it('leaves a rule at the top as it is', () => {
+    expect(mark('---\r\n\nBody‸\n').read).toBe(`${HEADER}---\r\n\nBody\n`)
+    expect(mark('---‸').read).toBe(`${HEADER}---`)
+  })
+
+  it('leaves the lines between two changes alone, with their own line ends', () => {
+    const before = '---\r\nrevisit: never\r\ntags: a\nborn: 1815\r\n---\r\n# Ada\n\r\nTe‸xt\r\n'
+    const after = before.replace('never', '2027-01-29').replace('1815\r\n', '1815\r\nrevisited: 2026-12-30\r\n').replace('‸', '')
+    expect(mark(before)).toEqual({ read: after, below: 'xt\n', places: 2 })
   })
 })
 

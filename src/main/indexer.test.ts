@@ -134,7 +134,7 @@ describe('opening an index an older build wrote', () => {
 
     index.close()
     const db = new Database(dbPath)
-    expect(db.pragma('user_version', { simple: true })).toBe(5)
+    expect(db.pragma('user_version', { simple: true })).toBe(6)
     db.prepare('DELETE FROM triples').run()
     db.close()
     index = new VaultIndex(dbPath)
@@ -165,6 +165,50 @@ describe('notes to revisit', () => {
       ['Body', false, 'not changed since June']
     ])
     expect(notes[0].preview).toContain('First words.')
+  })
+
+  it('brings back a marked note of any kind, and never suggests one from a source', () => {
+    index = new VaultIndex(dbPath)
+    const notes = (header: string): void => {
+      for (const kind of ['document', 'theme', 'concept', 'claim', 'entity'])
+        index!.indexFile(`/v/Book/${kind}.md`, `---\nkind: ${kind}\n${header}---\n# ${kind}\n\nWords.`, old)
+      index!.indexFile('/v/Research/Overview.md', `---\n${header || 'by: me\n'}---\n# Overview\n\nWords.`, old)
+      index!.indexFile('/v/Plan.map.md', `---\n${header || 'by: me\n'}---\n- revisit:: 2026-12-03`, old)
+    }
+    const found = (today: string): string[] =>
+      index!.revisitNotes(today, (path) => path.endsWith('/Overview.md')).map(({ title }) => title)
+    notes('')
+    expect(found('2026-12-30')).toEqual([])
+    expect(index.revisitDue('2026-12-30')).toBe(false)
+    for (const header of ['revisit: never\n', 'revisit: soon\n', 'cite:\n  - revisit: 2026-12-03\n']) {
+      notes(header)
+      expect(found('2026-12-30')).toEqual([])
+    }
+    notes('revisited: 2026-11-30\nrevisit: 2026-12-30\n')
+    expect(found('2026-12-29')).toEqual([])
+    expect(index.revisitDue('2026-12-29')).toBe(false)
+    expect(found('2026-12-30')).toEqual(['claim', 'concept', 'document', 'entity', 'theme'])
+    index.removeFile('/v/Book/claim.md')
+    expect(found('2026-12-30')).toEqual(['concept', 'document', 'entity', 'theme', 'Overview'])
+    expect(index.revisitDue('2026-12-30')).toBe(true)
+    // The dates are the reader's, so a map of the book stays as it was.
+    expect(index.graphRows().triples).toEqual([])
+  })
+
+  it('tells whether a note is due as the list does', () => {
+    index = new VaultIndex(dbPath)
+    const due = (content: string): boolean => {
+      index!.indexFile(ADA, content, old)
+      const listed = index!.revisitNotes('2026-12-30', () => false).some((note) => note.due)
+      expect(index!.revisitDue('2026-12-30')).toBe(listed)
+      return listed
+    }
+    for (const day of ['2026-12-30', '"2026-12-03"', "2025-01-01 # mine"]) expect(due(`---\nRevisit: ${day}\n---\nText`)).toBe(true)
+    for (const day of ['2026-12-31', 'never', '2026-02-30', '12 days', '']) expect(due(`---\nrevisit: ${day}\n---\nText`)).toBe(false)
+    expect(due('Text\n\nrevisit:: 2026-12-03')).toBe(false)
+    expect(due('---\nrevisit: 2027-01-30\n---\nText\n\nrevisit:: 2026-12-03')).toBe(false)
+    index.removeFile(ADA)
+    expect(index.revisitDue('2026-12-30')).toBe(false)
   })
 
   it('keeps the two dates off the maps, and in the note\'s own properties', () => {

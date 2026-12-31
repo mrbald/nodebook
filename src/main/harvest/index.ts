@@ -5,7 +5,7 @@ import { editorText, noteParser } from '../../shared/markdown/noteParser'
 import { wikilinkTarget } from '../../shared/markdown/wikilink'
 import { readField } from '../../shared/properties'
 import type { NoteKind } from '../../shared/types'
-import { headerProperties } from './yamlHeader'
+import { headerProperties } from '../../shared/markdown/yamlHeader'
 
 export type { NoteKind }
 
@@ -117,6 +117,15 @@ export function titleHeading(content: string, title: string): Span | null {
  */
 const RESERVED_KEY = /^(?:kind|source|cite|hash|document|where|quote|span|chunk|vault-.*)$/
 
+/** The two dates of Revisit Notes. The reader can put them in a generated note too. */
+const REVISIT_KEY = /^revisit(?:ed)?$/i
+
+function revisitDates(noteName: string, content: string): Triple[] {
+  return headerProperties(HEADER.exec(content)?.[1] ?? '')
+    .filter(([key, value]) => REVISIT_KEY.test(key) && value && !value.includes('[['))
+    .map(([relation, object]) => ({ subject: noteName, relation, object, plain: true }))
+}
+
 /** One link, or several with commas between them: `author:: [[Ada]], [[Bob]]`. */
 const LINKS_ONLY = /^\[\[[^[\]]+\]\](?:\s*,\s*\[\[[^[\]]+\]\])*$/
 
@@ -132,11 +141,11 @@ export function harvest(
   // prose the user never wrote. Parsing it costs main-thread time for nothing:
   // a book has no `key:: value` fields, and any `[[link]]` in it is the
   // author's prose, not a knowledge edge. So it gets the cheap path — a title
-  // and the full text for search — and contributes no triples.
+  // and the full text for search — and no triples but the days it comes back.
   const kind = frontmatterKind(content)
   if (kind === 'document') {
     const heading = fastHeading(content)
-    return { title: heading ? content.slice(heading.from, heading.to) : noteName, text: content, triples: [], aliases: [], kind }
+    return { title: heading ? content.slice(heading.from, heading.to) : noteName, text: content, triples: revisitDates(noteName, content), aliases: [], kind }
   }
 
   const distilled = kind !== 'note' || ignoreQuoteBlocks
@@ -184,7 +193,9 @@ export function harvest(
   // The YAML header of a note someone wrote. Generated notes keep bookkeeping
   // there, and a saved `.map.md` is a view rather than a note.
   let aliases: string[] = []
-  if (!distilled && !/\.map\.md$/i.test(path)) {
+  if (distilled) {
+    if (!linkedFieldsOnly) triples.push(...revisitDates(noteName, content))
+  } else if (!/\.map\.md$/i.test(path)) {
     aliases = headerAliases(content)
     const linked = new Set(triples.filter((t) => t.relation === 'links_to').map((t) => t.object))
     for (const [relation, value] of headerProperties(HEADER.exec(content)?.[1] ?? '')) {

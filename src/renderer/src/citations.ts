@@ -1,6 +1,7 @@
 import type { Citation } from '@shared/types'
 
 import { propertiesEnd } from '@shared/markdown/headings'
+import { headerLength } from '@shared/markdown/noteHeader'
 import { editorText } from '@shared/markdown/noteParser'
 import type { NoteCitation } from '@shared/markdown/noteCitations'
 export { parseCitations, parseDocumentNote, type NoteCitation, type NoteDocument } from '@shared/markdown/noteCitations'
@@ -61,9 +62,18 @@ export type CitationSpanResult =
  */
 export function resolveCitationSpan(content: string, c: NoteCitation): CitationSpanResult {
   if (c.quoteOnly) return { status: 'not-found' }
-  if (c.quote === undefined) return { status: 'unverified', start: c.start, end: c.end }
-  const at = content.slice(c.start, c.end)
-  if (normalizeWs(at) === normalizeWs(c.quote)) return { status: 'ok', start: c.start, end: c.end }
+  // Asking for the source back in Revisit Notes puts two lines above every passage, or
+  // a whole header if there was none.
+  const header = content.slice(0, headerLength(content))
+  const rest = header.replace(/^revisit(?:ed)?:[^\n]*\n/gm, '')
+  const moved = /^---\s*---\s*$/.test(rest) ? header.length : header.length - rest.length
+  if (c.quote === undefined) return { status: 'unverified', start: c.start + moved, end: c.end + moved }
+  const quote = normalizeWs(c.quote)
+  const fits = [...new Set([0, moved])].map((by) => ({ start: c.start + by, end: c.end + by }))
+    .filter(({ start, end }) => start >= header.length && normalizeWs(content.slice(start, end)) === quote)
+  // Nothing tells whether the dates came before the citation or after it.
+  if (fits.length > 1) return { status: 'ambiguous' }
+  if (fits.length) return { status: 'ok', ...fits[0] }
   // The header can quote the same words as evidence. The passage is below it.
   const { text, place } = editorText(content)
   const top = place(propertiesEnd(text.split('\n')))

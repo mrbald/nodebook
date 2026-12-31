@@ -139,7 +139,7 @@ export function menuTemplate(d: MenuDeps): MenuItemConstructorOptions[] {
           : [{ type: 'separator' }, { role: 'togglefullscreen' }]) as MenuItemConstructorOptions[])
       ]
     },
-    { label: 'Go', submenu: [item('go-back'), item('go-forward'), { type: 'separator' }, item('today'), item('revisit')] },
+    { label: 'Go', submenu: [item('go-back'), item('go-forward'), { type: 'separator' }, item('today'), item('revisit'), item('revisit-this')] },
     { role: 'windowMenu' },
     {
       role: 'help',

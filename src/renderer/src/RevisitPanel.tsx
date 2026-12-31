@@ -86,9 +86,16 @@ export function RevisitPanel({ waiting, reloadKey, onOpen, onAnswer, onClose }: 
   )
 }
 
-/** One line for the start screen, only when a note's day has come. */
-export function RevisitDue({ reloadKey, onOpen }: { reloadKey: number; onOpen: () => void }) {
-  const { notes } = useRevisitNotes(reloadKey)
-  if (!notes?.some((note) => note.due)) return null
-  return <button type="button" className="revisit-due" onClick={onOpen}>Some notes are due for another look</button>
+/** A button that is there only when a note's day has come. */
+export function RevisitDue({ reloadKey, className, onOpen, children }: {
+  reloadKey: number; className: string; onOpen: () => void; children: string
+}) {
+  const [due, setDue] = useState(false)
+  const today = useToday()
+  useEffect(() => {
+    let latest = true
+    void window.nodebook.revisitDue(today).catch(() => false).then((found) => { if (latest) setDue(found) })
+    return () => { latest = false }
+  }, [reloadKey, today])
+  return due && <button type="button" className={className} onClick={onOpen}>{children}</button>
 }

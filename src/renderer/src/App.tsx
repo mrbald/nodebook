@@ -51,8 +51,9 @@ import { MapView } from './MapView'
 import { ConfigEditor } from './editor/ConfigEditor'
 import { SettingsForm } from './SettingsForm'
 import { settingsSyntaxError } from '@shared/settings'
+import { markNote } from '@shared/revisit'
 import {
-  insertInNote, NOTE_END, NOTE_START, readNotePlace, readPickedText, showNotePlace, type NotePlace, type PickedText
+  changeNote, insertInNote, NOTE_END, NOTE_START, readNotePlace, readPickedText, showNotePlace, type NotePlace, type PickedText
 } from './editor/notePlace'
 import {
   coverNote, findAsk, findStep, forgetAsk, goToEntry, keepPlace, NO_HISTORY, renameInHistory, uncoverNote,
@@ -1729,6 +1730,19 @@ export default function App() {
     return true
   })
 
+  // An outline is a view of notes, and its header is not read.
+  const canMark = noteVisible && !/\.map\.md$/i.test(active?.rel ?? '')
+  /** Ask for the open note back on a day. The dates go in as an edit, so the reader can
+   *  undo them, unsaved text stays, and they are saved with it. */
+  const markRevisit = (): void => {
+    const text = getNoteContent()
+    if (!active || text === null || navigation.current) return
+    const marked = markNote(text, localDay(new Date()))
+    if (!marked) setError(`Nodebook cannot safely change the block of properties at the top of “${active.name}”.`)
+    else if (!marked.changes.length) setDistillDoneNote({ message: `“${active.name}” already comes back on ${marked.day}.` })
+    else if (changeNote(text, marked.changes)) setDistillDoneNote({ message: `“${active.name}” comes back on ${marked.day}.` })
+  }
+
   /** Keep Back, Forward, recent notes and Ask's citations on a renamed note or folder. */
   const followRename = (oldPath: string, newPath: string): void => {
     setHistory((h) => renameInHistory(h, oldPath, newPath))
@@ -1943,13 +1957,14 @@ export default function App() {
   const menuState = useMemo<MenuState>(() => ({
     hasVault: vault !== null,
     hasNote: noteVisible,
+    canMark,
     canSave,
     canAsk: talk.canAsk,
     distilling: distillBusy,
     canGoBack,
     canGoForward,
     hasHeading
-  }), [vault, noteVisible, canSave, talk.canAsk, distillBusy, canGoBack, canGoForward, hasHeading])
+  }), [vault, noteVisible, canMark, canSave, talk.canAsk, distillBusy, canGoBack, canGoForward, hasHeading])
   useEffect(() => window.nodebook.setMenuState(menuState), [menuState])
 
   const startDistilling = useCallback(
@@ -2373,6 +2388,7 @@ export default function App() {
       } else if (cmd === 'search-text') focusSearch()
       else if (cmd === 'today') void openToday()
       else if (cmd === 'revisit' && vault) openRevisit()
+      else if (cmd === 'revisit-this' && canMark) markRevisit()
       else if (cmd === 'go-back') goBack()
       else if (cmd === 'go-forward') goForward()
     }
@@ -2961,6 +2977,9 @@ export default function App() {
             </div>
             <div className="status-bar" role="group" aria-label="Editor controls">
               <div className="editor-controls">
+                <RevisitDue key={vault} reloadKey={graphEpoch} className="status-btn" onOpen={openRevisit}>
+                  Notes to revisit
+                </RevisitDue>
                 <StatusSelect kind="mode" prefix="View: " title="View mode" value={editorMode}
                   options={isMap ? MAP_MODE_OPTIONS : MODE_OPTIONS} onChange={(v) => setEditorMode(v as ViewMode)} />
                 {!isMap && <button type="button" className="status-btn graph-open-btn"
@@ -2984,7 +3003,9 @@ export default function App() {
             ) : vault ? (
               <div className="empty-vault">
                 <p>Select a note</p>
-                <RevisitDue key={vault} reloadKey={graphEpoch} onOpen={openRevisit} />
+                <RevisitDue key={vault} reloadKey={graphEpoch} className="revisit-due" onOpen={openRevisit}>
+                  Some notes are due for another look
+                </RevisitDue>
               </div>
             ) : 'Open a vault to begin'}
           </div>

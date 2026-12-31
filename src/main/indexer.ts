@@ -2,7 +2,7 @@ import { noteGist } from '../shared/markdown/noteGist'
 import Database from 'better-sqlite3'
 import { mkdirSync } from 'fs'
 import { basename, dirname } from 'path'
-import { randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import { getLoadablePath } from 'sqlite-vec'
 import { targetResolver, type NoteAlias } from '../shared/markdown/resolveTarget'
 import { harvest, type Triple } from './harvest'
@@ -21,7 +21,7 @@ import {
 import type { Backlink, GraphData, GraphOptions, OutlineSuggestion, Outbound, RevisitNote, SameAsTwin, SearchHit, VaultThemesData } from '../shared/types'
 import { readGraphRows } from './graphRows'
 import { queryNotes } from './noteQuery'
-import { chooseNotes, hasText, readAnswer, textStamp, type Answer } from './revisit'
+import { chooseNotes, hasText, isDue, readAnswer, type Answer } from '../shared/revisit'
 import { localDay } from '../shared/day'
 import type { NoteQuery, NoteQueryRow } from '../shared/properties'
 import type { SuggestOptions } from './outlineSuggest'
@@ -30,9 +30,13 @@ import type { VaultThemesWork } from './vaultThemes.worker'
 /** What the notes in an index were last read for (`PRAGMA user_version`): 1 is
  *  `kind`, 2 is header properties and aliases, 3 is plain values, 4 is property
  *  names in any alphabet and several links in one property, 5 is header names
- *  with a colon and links in tables with `\r\n` line ends. Bump it when notes
- *  already indexed need reading again. */
-const READ_VERSION = 5
+ *  with a colon and links in tables with `\r\n` line ends, 6 is the days that
+ *  distilled notes and sources come back. Bump it when notes already indexed need
+ *  reading again. */
+const READ_VERSION = 6
+
+/** Tells whether a note is still the text that the reader was shown. */
+export const textStamp = (content: string): string => createHash('sha256').update(content).digest('hex')
 
 /** Aliases as `files.aliases` stores them: null for the many notes with none. */
 function aliasColumn(aliases: string[]): string | null {
@@ -122,6 +126,7 @@ export class VaultIndex {
       CREATE INDEX IF NOT EXISTS idx_triples_object ON triples(object);
       CREATE INDEX IF NOT EXISTS idx_triples_source ON triples(source_file);
       CREATE INDEX IF NOT EXISTS idx_triples_relation ON triples(relation);
+      CREATE INDEX IF NOT EXISTS idx_triples_revisit ON triples(object, source_file) WHERE lower(relation) = 'revisit';
     `)
     this.addColumns()
     this.rereadNotes()
@@ -319,6 +324,19 @@ export class VaultIndex {
     return queryNotes(this.db, () => this.linkResolver(), query)
   }
 
+  /** Whether some note is due on `today`. Cheap enough to ask after every save: it
+   *  reads only notes with a `revisit` date that has come. The date can also stand in
+   *  the text, where it does not count, so the header decides. */
+  revisitDue(today: string): boolean {
+    const dated = this.db.prepare(
+      `SELECT body FROM notes_fts JOIN files ON files.id = notes_fts.rowid
+       WHERE files.path NOT LIKE '%.map.md' AND files.path IN
+         (SELECT source_file FROM triples WHERE lower(relation) = 'revisit' AND object BETWEEN '0' AND ?)`
+    ).iterate(today) as Iterable<{ body: string }>
+    for (const { body } of dated) if (isDue(readAnswer(body), today)) return true
+    return false
+  }
+
   /** The older notes worth reading again on `today`. `generated` finds the
    *  notes nobody wrote that are indexed as ordinary ones. */
   revisitNotes(today: string, generated: (path: string) => boolean): RevisitNote[] {
@@ -329,11 +347,14 @@ export class VaultIndex {
     ).iterate() as Iterable<{ path: string; body: string }>
     for (const { path, body } of answered) answers.set(path, readAnswer(body))
     const rows = this.db.prepare(
-      "SELECT path, title, mtime FROM files WHERE kind = 'note' AND path NOT LIKE '%.map.md'"
-    ).all() as { path: string; title: string; mtime: number | null }[]
+      "SELECT path, title, mtime, kind FROM files WHERE path NOT LIKE '%.map.md'"
+    ).all() as { path: string; title: string; mtime: number | null; kind: string }[]
     const titles = new Map(rows.map(({ path, title }) => [path, title]))
-    const notes = rows.filter(({ path }) => !generated(path)).map(({ path, mtime }) => ({
+    const notes = rows.map((row) => ({
+      ...row, imported: row.kind !== 'note' || generated(row.path)
+    })).filter(({ path, imported }) => !imported || answers.has(path)).map(({ path, mtime, imported }) => ({
       path,
+      imported,
       changed: mtime ? localDay(new Date(mtime)) : null, // 0 means unknown
       links: new Set(this.backlinksToFile(path).map((link) => link.source_file)).size,
       answer: answers.get(path) ?? null

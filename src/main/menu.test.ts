@@ -3,7 +3,7 @@ import type { MenuItemConstructorOptions } from 'electron'
 import { menuTemplate, vaultLabel, type MenuDeps } from './menu'
 import { APP_COMMANDS } from '../shared/commands'
 
-const ALL_ON = { hasVault: true, hasNote: true, canSave: true, canAsk: true, distilling: false, canGoBack: true, canGoForward: true, hasHeading: true }
+const ALL_ON = { hasVault: true, hasNote: true, canMark: true, canSave: true, canAsk: true, distilling: false, canGoBack: true, canGoForward: true, hasHeading: true }
 
 const deps = (over: Partial<MenuDeps> = {}): MenuDeps => ({
   isMac: true,
@@ -65,6 +65,12 @@ describe('menuTemplate', () => {
     }
     // ⌘D selects the next match in the editor.
     expect(item(on, 'Today')?.accelerator).toBeUndefined()
+  })
+
+  it('Go has Revisit This Note Later, off when no note can take the mark', () => {
+    const enabled = (canMark: boolean) =>
+      item(sub(menuTemplate(deps({ state: { ...ALL_ON, canMark } })), 'Go'), 'Revisit This Note Later')?.enabled
+    expect([enabled(true), enabled(false)]).toEqual([true, false])
   })
 
   it('places every shared command once', () => {
@@ -161,7 +167,7 @@ describe('menuTemplate', () => {
 
   it('greys out actions that do not apply (states hygiene)', () => {
     const tpl = menuTemplate(deps({ state: {
-      hasVault: false, hasNote: false, canSave: false, canAsk: false, distilling: false, canGoBack: false, canGoForward: false,
+      hasVault: false, hasNote: false, canMark: false, canSave: false, canAsk: false, distilling: false, canGoBack: false, canGoForward: false,
       hasHeading: false
     } }))
     const file = sub(tpl, 'File')

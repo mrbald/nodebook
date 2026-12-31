@@ -83,6 +83,7 @@ export interface NodebookApi {
   search: (query: string) => Promise<SearchHit[]>
   queryNotes: (query: NoteQuery) => Promise<NoteQueryRow[]>
   revisitNotes: (today: string) => Promise<RevisitNote[]>
+  revisitDue: (today: string) => Promise<boolean>
   answerRevisit: (path: string, stamp: string, today: string, keep: boolean) => Promise<void>
   noteNames: () => Promise<string[]>
   noteAliases: () => Promise<NoteAlias[]>

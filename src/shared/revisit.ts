@@ -1,8 +1,7 @@
-import { createHash } from 'node:crypto'
-import { isDeepStrictEqual } from 'node:util'
-import { headerLength } from '../shared/markdown/noteHeader'
-import { headerProperties } from './harvest/yamlHeader'
-import { headerMeaning } from './headerCheck'
+import { headerMeaning } from './markdown/headerMeaning'
+import { usualLineEnd } from './markdown/lineEnd'
+import { headerLength } from './markdown/noteHeader'
+import { headerProperties } from './markdown/yamlHeader'
 
 /**
  * Which older notes to bring back, and the two header lines that keep an answer:
@@ -53,62 +52,108 @@ export function nextAnswer(last: Answer, today: string, keep: boolean): Answer {
   return { revisited: today, revisit: dayText(now + Math.min(gap, LONGEST_GAP)) }
 }
 
-/** Tells whether a note is still the text that the reader was shown. */
-export const textStamp = (content: string): string => createHash('sha256').update(content).digest('hex')
-
 /** Is there anything to read below the header, apart from headings? */
 export const hasText = (content: string): boolean =>
   content.slice(headerLength(content)).split('\n').some((line) => line.trim() && !/^#{1,6}(?:\s|$)/.test(line))
 
 const QUOTED = `"(?:[^"\\\\]|\\\\.)*"|'(?:[^']|'')*'`
 
+/** Other words for a part of a note. Places count in the text before any change. */
+export interface TextChange { from: number; to: number; insert: string }
+
 /** Put a value on the line that has this key. Quotes and a comment after it stay.
  *  Null for any other line, and when the whole old value `was` is not on it. */
-function setValue(line: string, key: string, value: string, was: unknown): string | null {
+function setValue(line: string, key: string, value: string, was: unknown): TextChange | null {
   const m = new RegExp(
     `^((["']?)${key}\\2[ \\t]*:)(?![^ \\t\\r\\n])(?:([ \\t]+)(${QUOTED}|[^\\s#].*?)(?=[ \\t]*\\r?\\n|[ \\t]+#))?`, 'i'
   ).exec(line)
   if (!m) return null
-  const [whole, name, , space = ' ', old = ''] = m
-  const quote = new RegExp(`^(?:${QUOTED})$`).test(old) ? old[0] : ''
-  if ((quote ? old.slice(1, -1) : old) !== (was ?? '')) return null
-  return `${name}${space}${quote}${value}${quote}${line.slice(whole.length)}`
+  const [whole, name, , space, old = ''] = m
+  const quoted = new RegExp(`^(?:${QUOTED})$`).test(old) ? 1 : 0
+  if ((quoted ? old.slice(1, -1) : old) !== (was ?? '')) return null
+  return space === undefined ? { from: name.length, to: name.length, insert: ` ${value}` }
+    : { from: name.length + space.length + quoted, to: whole.length - quoted, insert: value }
+}
+
+/** Whether two headers say the same. One that contains itself is never the same. */
+function same(a: unknown, b: unknown): boolean {
+  try {
+    return JSON.stringify(a) === JSON.stringify(b)
+  } catch {
+    return false
+  }
 }
 
 /**
- * The note with this answer in its header. Every other byte stays the same. Null
- * when the header is one Nodebook cannot read or safely change.
+ * What to change to keep this answer in the note's header. Null when the header is
+ * one Nodebook cannot read or safely change, or has other words where a date would go.
  * A byte order mark hides the header, and a second one above it would demote it.
  */
-export function writeAnswer(content: string, answer: Answer): string | null {
+export function answerChanges(content: string, answer: Answer): TextChange[] | null {
   if (content.startsWith('\uFEFF')) return null
   const says = headerMeaning(content)
   if (!says) return null
-  const eol = /\r?\n/.exec(content)?.[0] ?? '\n'
+  const eol = usualLineEnd(content)
   const length = headerLength(content)
-  // A second header above one that is there would hide its properties.
+  // A second header above one that is there would hide its properties. The editor also
+  // finds one with lines that end in `\r` alone.
+  if (!length && /^---[^]*\r(?!\n)/.test(content)) return null
   if (!length && headerProperties(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:[\r\n]|$)/.exec(content)?.[1] ?? '').length) return null
   // Each line keeps its own line break.
-  const lines = length ? content.slice(0, length).split(/(?<=\n)/) : [`---${eol}`, `---${eol}`]
+  const lines = content.slice(0, length).split(/(?<=\n)/)
+  const changes: TextChange[] = []
+  let added = ''
   for (const key of ['revisited', 'revisit'] as const) {
     const value = answer[key] ?? ''
     const name = Object.keys(says).find((name) => name.toLowerCase() === key) ?? key
     const was = says[name]
+    if (was && (typeof was !== 'string' || (dayNumber(was) === null && was.toLowerCase() !== 'never'))) return null
     says[name] = value
     const at = lines.findIndex((line) => new RegExp(`^(["']?)${key}\\1[ \\t]*:(?:\\s|$)`, 'i').test(line))
     if (at < 0) {
-      lines.splice(-1, 0, `${key}: ${value}${eol}`)
+      added += `${key}: ${value}${eol}`
       continue
     }
-    const line = setValue(lines[at], key, value, was)
-    if (line === null) return null
-    lines[at] = line
+    const change = setValue(lines[at], key, value, was)
+    if (!change) return null
+    const start = lines.slice(0, at).join('').length
+    changes.push({ from: start + change.from, to: start + change.to, insert: change.insert })
   }
-  const after = lines.join('') + content.slice(length)
+  if (added) {
+    const at = length - lines[lines.length - 1].length // above the last `---`
+    changes.push({ from: at, to: at, insert: length ? added : `---${eol}${added}---${eol}` })
+  }
+  const after = changed(content, changes)
   const kept = readAnswer(after)
-  // A line can look like one of these and be part of another value.
-  return kept.revisited === answer.revisited && kept.revisit === answer.revisit &&
-    isDeepStrictEqual({ ...headerMeaning(after) }, { ...says }) ? after : null
+  // A line can look like one of these and be part of another value. And no header is
+  // read from lines that end in `\r` alone.
+  return kept.revisited === answer.revisited && kept.revisit === answer.revisit && same(headerMeaning(after), says)
+    ? changes : null
+}
+
+/** The text with these changes. Every other byte stays the same. */
+const changed = (content: string, changes: TextChange[]): string =>
+  [...changes].sort((a, b) => b.from - a.from)
+    .reduce((text, { from, to, insert }) => text.slice(0, from) + insert + text.slice(to), content)
+
+/** The note with this answer in its header, or null when `answerChanges` refuses. */
+export function writeAnswer(content: string, answer: Answer): string | null {
+  const changes = answerChanges(content, answer)
+  return changes && changed(content, changes)
+}
+
+/**
+ * What to change when the reader asks for the note back, and its day in words. With
+ * a day that is still to come, nothing. Null when `answerChanges` refuses.
+ */
+export function markNote(content: string, today: string): { changes: TextChange[]; day: string } | null {
+  const last = readAnswer(content)
+  const visit = dayNumber(last.revisit)
+  const now = dayNumber(today)
+  if (visit !== null && now !== null && visit > now) return { changes: [], day: spoken(visit, today, true) }
+  const answer = nextAnswer(last, today, true)
+  const changes = answerChanges(content, answer)
+  return changes && { changes, day: spoken(dayNumber(answer.revisit)!, today, true) }
 }
 
 export interface OlderNote {
@@ -118,6 +163,14 @@ export interface OlderNote {
   /** How many notes link to it. */
   links: number
   answer: Answer | null
+  /** Made by Nodebook from a source. It comes back on its day, and is never a suggestion. */
+  imported?: boolean
+}
+
+/** Whether the reader asked for the note by `today`. */
+export function isDue(answer: Answer, today: string): boolean {
+  const [visit, now] = [dayNumber(answer.revisit), dayNumber(today)]
+  return visit !== null && now !== null && visit <= now
 }
 
 export interface ChosenNote {
@@ -152,13 +205,13 @@ export function chooseNotes(
   if (now === null) return []
   const due: { path: string; day: number }[] = []
   const older: { path: string; day: number; links: number }[] = []
-  for (const { path, changed, links, answer } of notes) {
+  for (const { path, changed, links, answer, imported } of notes) {
     const visit = dayNumber(answer?.revisit)
     if (visit !== null) {
       if (visit <= now) due.push({ path, day: visit })
       continue
     }
-    if (answer?.revisit?.toLowerCase() === 'never') continue
+    if (imported || answer?.revisit?.toLowerCase() === 'never') continue
     const edited = dayNumber(changed)
     if (edited === null) continue
     // A page named after a day is no older than that day.
