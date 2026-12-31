@@ -40,3 +40,22 @@ describe('targetResolver with aliases', () => {
     expect(bare('Countess', '/v/x.md').id).toBe('ghost:Countess')
   })
 })
+
+describe('targetResolver with a copy of a folder', () => {
+  const resolve = targetResolver([
+    '/v/Archive/Work/Report.md', '/v/Work/Report.md', '/v/Archive/Work/Log.md', '/v/Sources/Theory.md', '/v/Theory.md'
+  ])
+
+  it('opens the note with exactly the path in the link', () => {
+    expect(resolve('Work/Report', '/v/x.md')).toEqual({ id: '/v/Work/Report.md', key: 'Work/Report', ambiguous: true })
+    expect(resolve('Archive/Work/Report', '/v/x.md').id).toBe('/v/Archive/Work/Report.md')
+  })
+
+  it('still prefers the folder of the note with the link', () => {
+    expect(resolve('Work/Report', '/v/Archive/Work/Log.md').id).toBe('/v/Archive/Work/Report.md')
+  })
+
+  it('leaves a bare name as it was, as the sources of merged notes have one', () => {
+    expect(resolve('Theory', '/v/Notes/x.md').id).toBe('/v/Sources/Theory.md')
+  })
+})
