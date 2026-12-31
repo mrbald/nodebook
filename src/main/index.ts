@@ -544,10 +544,32 @@ async function startVault(root: string, listing: VaultListing): Promise<void> {
   const removeIfGone = (path: string, lookAgain = true): void => {
     if (index !== target) return
     if (!fileNamed(root, path)) {
-      target.removeFile(path)
+      void tryIndex(() => target.removeFile(path))
       notifyIndexChanged()
       notifyVaultChanged()
     } else if (lookAgain) setTimeout(removeIfGone, 1000, path, false)
+  }
+
+  // When a rename changes only capitals, chokidar reports the new name but no
+  // deletion of the old one. Compare all names in one go, at most every 200 ms:
+  // a search for every added file would be slow when many arrive at once.
+  let comparing: NodeJS.Timeout | undefined
+  const removeOldCapitals = (): void => {
+    comparing = undefined
+    if (index !== target) return
+    const seen = new Map<string, string>()
+    for (const path of target.knownFiles().keys()) {
+      const twin = seen.get(path.toLowerCase())
+      if (twin) [twin, path].forEach((name) => removeIfGone(name, false))
+      seen.set(path.toLowerCase(), path)
+    }
+  }
+  const indexFromDisk = (path: string): void => {
+    void indexPath(path).then(() => {
+      notifyTalkDirty()
+      notifyIndexChanged()
+      comparing ??= setTimeout(tryIndex, 200, removeOldCapitals)
+    }).catch((err) => console.error('[index] Could not index', path, err))
   }
 
   // Watch for external edits. Ignore dotfiles/dirs *relative to the vault*
@@ -560,11 +582,7 @@ async function startVault(root: string, listing: VaultListing): Promise<void> {
   })
   watcher
     .on('add', (p: string) => {
-      if (MD_EXT.test(p))
-        void indexPath(p).then(() => {
-          notifyTalkDirty()
-          notifyIndexChanged()
-        }).catch((err) => console.error('[index] Could not index', p, err))
+      if (MD_EXT.test(p)) indexFromDisk(p)
       notifyVaultChanged()
     })
     .on('change', (p: string) => {
@@ -572,10 +590,7 @@ async function startVault(root: string, listing: VaultListing): Promise<void> {
         // Tell the renderer which note changed so a clean open buffer can
         // reload (it compares content, so our own save echoes are a no-op).
         mainWindow?.webContents.send('file:changed', p)
-        void indexPath(p).then(() => {
-          notifyTalkDirty()
-          notifyIndexChanged()
-        }).catch((err) => console.error('[index] Could not index', p, err))
+        indexFromDisk(p)
       }
     })
     .on('unlink', (p: string) => {
