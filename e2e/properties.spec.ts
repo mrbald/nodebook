@@ -109,6 +109,8 @@ test('typing [[ offers an alias, including one saved a moment ago', async () => 
   const option = page.locator('.cm-tooltip-autocomplete li')
   await expect(option).toContainText('Father of the computer')
   await expect(option).toContainText('Charles Babbage')
+  // The editor ignores Enter in the first 75 ms of the list, so that it is not hit by chance.
+  await page.waitForTimeout(100)
   await page.keyboard.press('Enter')
   await page.keyboard.press('ControlOrMeta+s')
   await expect.poll(() => readFileSync(join(vaultDir, 'Diary.md'), 'utf8')).toContain('[[Father of the computer]]')
