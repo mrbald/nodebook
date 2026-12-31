@@ -29,13 +29,15 @@ import {
   type SearchHit,
   type Settings
 } from '@shared/types'
-import { Editor, type ViewMode } from './editor/Editor'
+import { Editor, type Reveal, type ViewMode } from './editor/Editor'
 import type { Outline } from './editor/headings'
-import { fixedHeading, type HeadingTarget } from '@shared/markdown/headings'
+import { fixedHeading } from '@shared/markdown/headings'
 import { BacklinksPanel } from './BacklinksPanel'
 import {
   parseCitations,
   parseDocumentNote,
+  editorSpan,
+  passageProblem,
   resolveAskPassage,
   resolveCitationSpan,
   type NoteCitation,
@@ -47,7 +49,10 @@ import { ConfigEditor } from './editor/ConfigEditor'
 import { SettingsForm } from './SettingsForm'
 import { settingsSyntaxError } from '@shared/settings'
 import { insertInNote, NOTE_END, NOTE_START, readNotePlace, showNotePlace, type NotePlace } from './editor/notePlace'
-import { coverNote, findStep, goToEntry, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote } from './noteHistory'
+import {
+  coverNote, findAsk, findStep, forgetAsk, goToEntry, keepPlace, NO_HISTORY, renameInHistory, uncoverNote,
+  visitFromAsk, visitNote
+} from './noteHistory'
 import { QuickOpen } from './QuickOpen'
 import type { QuickRow } from './quickRows'
 import { askIndex, searchFor as listSearch } from './noteList'
@@ -75,6 +80,7 @@ import { describePdfExtraction } from '@shared/pdfExtraction'
 import { targetResolver, type NoteAlias } from '@shared/markdown/resolveTarget'
 import { wikilinkHeading, wikilinkTarget } from '@shared/markdown/wikilink'
 import { useCommandRun } from './useCommandRun'
+import { useAsk } from './talk/useAsk'
 import { useTalk } from './talk/useTalk'
 import { getEmbedder } from './talk/embedder'
 import { TalkPanel } from './talk/TalkPanel'
@@ -176,7 +182,7 @@ export default function App() {
   const [noteEpoch, setNoteEpoch] = useState(0)
   // A pending jump: the note, and the cited span or the heading to show once open.
   const [pendingReveal, setPendingReveal] = useState<
-    ({ path: string } & ({ from: number; to: number } | { heading: HeadingTarget })) | null
+    ({ path: string } & Reveal) | null
   >(null)
   // What the editor last reported about the note it shows.
   const [outline, setOutline] = useState<(Outline & { path: string }) | null>(null)
@@ -187,6 +193,8 @@ export default function App() {
   const [query, setQuery] = useState('')
   const [figureHits, setFigureHits] = useState<FigureSearchHit[]>([])
   const [results, setResults] = useState<SearchHit[]>([])
+  // The result opened last, and the search it belongs to. Going Back does not change it.
+  const [openedHit, setOpenedHit] = useState<{ query: string; path: string } | null>(null)
   const [telemetryOn, setTelemetryOn] = useState(false)
   const [graphOpen, setGraphOpen] = useState(false)
   const [mapAnchor, setMapAnchor] = useState<MarkdownFile | null>(null)
@@ -294,6 +302,7 @@ export default function App() {
   const [settingsView, setSettingsView] = useState<'form' | 'file'>('form')
   const [helpOpen, setHelpOpen] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
+  const [askFocus, setAskFocus] = useState(true)
   const [revisitOpen, setRevisitOpen] = useState(false)
   /** The note on screen was opened from Revisit, which can be shown again. */
   const [fromRevisit, setFromRevisit] = useState(false)
@@ -336,6 +345,7 @@ export default function App() {
   const [quickOpen, setQuickOpen] = useState(false)
   // The notes shown in this window, for Back, Forward and the ⌘K box.
   const [history, setHistory] = useState(NO_HISTORY)
+  const ask = useAsk(talk.ask, vault, useCallback(() => setHistory(forgetAsk), []))
   // The place to show once the note being opened is on screen, and what to do there then.
   const placeToShow = useRef<{ path: string; place: NotePlace; focus: boolean; then?: () => void } | null>(null)
   const navigation = useRef(false)
@@ -375,7 +385,11 @@ export default function App() {
     const prev = settingsRef.current
     settingsRef.current = s
     setThemeOverviewThreshold(s.distill.themeOverviewThreshold)
-    if (prev?.talk.chat.provider !== s.talk.chat.provider) void talk.refreshCanAsk()
+    if (prev?.talk.chat.provider !== s.talk.chat.provider) {
+      // Without a provider, Ask and its Stop button are out of reach.
+      if (prev) ask.stop()
+      void talk.refreshCanAsk()
+    }
     applyTheme(resolveThemeName(s), s.editor.fontSize)
     if (prev && prev.editor.defaultMode !== s.editor.defaultMode) setNoteMode(s.editor.defaultMode)
     setAutosave({ delayMs: s.editor.autosaveDelayMs, onSwitch: s.editor.autosaveOnSwitch })
@@ -775,6 +789,9 @@ export default function App() {
         .then((content) => {
           if (ignore || navigation.current || noteHasChanges() || content === getNoteContent()) return
           setDoc(content)
+          // The words of a jump may now be elsewhere, so only the place is kept.
+          setPendingReveal(null)
+          placeToShow.current ??= { path, place: { ...NOTE_START, ...readNotePlace(), doc: undefined }, focus: false }
           setNoteEpoch((e) => e + 1) // remount the editor on the fresh bytes
         })
         .catch(() => {
@@ -815,6 +832,16 @@ export default function App() {
     },
     [relist]
   )
+
+  /** Put Ask on screen. Runs inside `navigate`. */
+  const showAsk = useCallback((focus: boolean) => {
+    setGraphOpen(false)
+    setSettingsOpen(false)
+    setHelpOpen(false)
+    setRevisitOpen(false)
+    setAskOpen(true)
+    setAskFocus(focus)
+  }, [])
 
   /** Put a note on screen. Runs inside `navigate`. */
   const showFile = useCallback(
@@ -881,6 +908,7 @@ export default function App() {
     if (!q) {
       setResults([])
       setFigureHits([])
+      setOpenedHit(null)
       return
     }
     let ignore = false
@@ -914,11 +942,11 @@ export default function App() {
     if (file) void openFile(file, 'editor', trigger)
     else setError(`Couldn't open the selected note — it may have been moved or deleted.`)
   }, [noteByPath, openFile])
-  const backToMap = (): void => {
+  const backToMap = (focus: boolean): void => {
     if (!readerOrigin) return
     void navigate(() => {
       setCitationOrigin(null)
-      returnFocus.current = { trigger: readerOrigin.trigger }
+      if (focus) returnFocus.current = { trigger: readerOrigin.trigger }
       setDistillRun(readerOrigin.book)
       setGraphOpen(readerOrigin.book === null)
       setReaderOrigin(null)
@@ -948,15 +976,33 @@ export default function App() {
   const backShowsMap = readerOrigin !== null && !askOpen && !revisitOpen && !helpOpen && !settingsOpen && !graphOpen && !distillRun
   const backStep = findStep(history, -1, shownPath, (path) => noteByPath.has(path))
   const forwardStep = findStep(history, 1, shownPath, (path) => noteByPath.has(path))
-  const canGoBack = vault !== null && (backShowsMap || backStep !== null)
+  // Where Ask itself is open, Back leads on to the note it covers.
+  const askStep = askOpen ? null : findAsk(history, shownPath, (path) => noteByPath.has(path))
+  const canGoBack = vault !== null && (askStep !== null || backShowsMap || backStep !== null)
   const canGoForward = vault !== null && forwardStep !== null
-  const goHistory = (step: number | null): void => {
+  const backToAsk = (focus: boolean): void => {
+    if (askStep === null) return
+    void navigate(() => {
+      showAsk(focus)
+      setHistory((h) => coverNote(h, askStep))
+      return true
+    })
+  }
+  const closeAsk = (): void => {
+    if (active) setHistory((h) => uncoverNote(h, active.path))
+    setAskOpen(false)
+  }
+  /** A reader who goes through the results keeps the keyboard there. */
+  const inResults = (): boolean => !!searchList.current &&
+    [searchRef.current, searchList.current].some((el) => el?.contains(document.activeElement))
+  const keepInResults = (e: React.MouseEvent): void => { if (inResults()) e.preventDefault() }
+  const goHistory = (step: number | null, focus: boolean): void => {
     const entry = step === null ? undefined : history.entries[step]
     const file = entry && noteByPath.get(entry.path)
     if (step === null || !file) return
     void navigate(async () => {
       if (await readAndOpen(file) === null) return null
-      placeToShow.current = { path: entry.path, place: entry.place ?? NOTE_START, focus: true }
+      placeToShow.current = { path: entry.path, place: entry.place ?? NOTE_START, focus }
       // An outline map left as Code comes back as Code.
       if (entry.place && !entry.place.map) setCodeMap(entry.path)
       if (step > history.index && (graphOpen || distillRun)) {
@@ -968,11 +1014,14 @@ export default function App() {
       return true
     })
   }
+  // What Back and Forward show gets the keyboard, unless the reader is in the results.
   const goBack = (): void => {
-    if (backShowsMap) backToMap()
-    else goHistory(backStep)
+    const focus = !inResults()
+    if (askStep !== null) backToAsk(focus)
+    else if (backShowsMap) backToMap(focus)
+    else goHistory(backStep, focus)
   }
-  const goForward = (): void => goHistory(forwardStep)
+  const goForward = (): void => goHistory(forwardStep, !inResults())
   useEffect(() => {
     if (navigating || !placeToShow.current) return
     // The note's editor mounts just before this effect. Waiting for a frame would let
@@ -1073,7 +1122,7 @@ export default function App() {
   )
 
   // Provenance: a distilled note carries `cite:` spans in its frontmatter.
-  // Clicking one opens its source note scrolled to + selecting the cited range.
+  // Clicking one opens its source note with the cited range highlighted.
   const citations = useMemo<NoteCitation[]>(
     () => (active ? parseCitations(doc ?? '') : []),
     [active, doc]
@@ -1095,7 +1144,7 @@ export default function App() {
   // Self-healing: the recorded [start,end) can drift once the source note is
   // edited after a distill run. Re-verify against the source's current
   // content before revealing — relocate via the quote if it moved, or open
-  // without a selection (and say so) if it can't be found at all. A citation
+  // without a highlight (and say so) if it can't be found at all. A citation
   // from before quotes were captured (c.quote undefined) is trusted as-is.
   const backToCitingNote = (): void => {
     if (!citationOrigin) return
@@ -1141,12 +1190,7 @@ export default function App() {
           }
           await readAndOpen(original, evidence.text)
           setCitationOrigin(origin)
-          // CodeMirror stores a CRLF pair as one newline. The verified span is
-          // measured in the original file, which still has both characters.
-          const editorOffset = (offset: number): number =>
-            evidence.text.slice(0, offset).replaceAll('\r\n', '\n').length
-          setPendingReveal({ path: original.path,
-            from: editorOffset(evidence.start), to: editorOffset(evidence.end) })
+          setPendingReveal({ path: original.path, ...editorSpan(evidence.text, evidence.start, evidence.end) })
           return true
         }).catch(() => setError('Couldn’t read the saved vault source.'))
         return
@@ -1161,12 +1205,18 @@ export default function App() {
           setPendingReveal(null)
           setError(`Couldn't locate the cited passage in "${f.name}" — the source may have changed.`)
         } else {
-          setPendingReveal({ path: f.path, from: res.start, to: res.end })
+          setPendingReveal({ path: f.path, ...editorSpan(content, res.start, res.end) })
         }
       })
     },
     [resolveFile, openFile, active, files, navigate, readAndOpen]
   )
+  /** Mark a passage in the note just opened, or say why no place in it is certain. */
+  const markPassage = useCallback((file: MarkdownFile, content: string, quote: string, keepFocus = false): void => {
+    const found = resolveAskPassage(content, { quote })
+    if (found) setPendingReveal({ path: file.path, ...editorSpan(content, found.start, found.end), keepFocus })
+    else setError(passageProblem(content, quote, file.name))
+  }, [])
   const openAskPassage = useCallback(
     (c: Citation): void => {
       const f = files.find((x) => x.path === c.path)
@@ -1174,19 +1224,26 @@ export default function App() {
         setError(`Couldn't open "${c.title}" — it may have been moved or deleted.`)
         return
       }
-      void openFile(f).then((content) => {
-        if (content === null) return
-        const res = resolveAskPassage(content, c)
-        if (res) {
-          setPendingReveal({ path: c.path, from: res.start, to: res.end })
-        } else {
-          setPendingReveal(null)
-          setError(`Couldn't locate the cited passage in "${c.title}" — the source may have changed.`)
-        }
+      void navigate(async () => {
+        const content = await showFile(f)
+        if (content === null) return null
+        setHistory((h) => visitFromAsk(h, f.path))
+        markPassage(f, content, c.quote)
+        return true
       })
     },
-    [files, openFile]
+    [files, navigate, showFile, markPassage]
   )
+  const openHit = (hit: SearchHit, file: MarkdownFile): void => {
+    // The keyboard stays in the results, to go on to the next one.
+    void navigate(async () => {
+      const content = await showFile(file)
+      if (content === null) return null
+      setOpenedHit({ query, path: hit.path })
+      if (hit.passage) markPassage(file, content, hit.passage, true)
+      return true
+    })
+  }
   const revealRange = useMemo(
     () => active && pendingReveal && pendingReveal.path === active.path ? pendingReveal : null,
     [active, pendingReveal]
@@ -1257,15 +1314,7 @@ export default function App() {
     [navigate]
   )
 
-  const openAsk = useCallback(() => {
-    void navigate(() => {
-      setGraphOpen(false)
-      setSettingsOpen(false)
-      setHelpOpen(false)
-      setRevisitOpen(false)
-      setAskOpen(true)
-    })
-  }, [navigate])
+  const openAsk = useCallback(() => { void navigate(() => showAsk(true)) }, [navigate, showAsk])
 
   const openRevisit = (): void => {
     void navigate(() => {
@@ -1601,9 +1650,11 @@ export default function App() {
     return true
   })
 
-  /** Keep Back, Forward and recent notes on a renamed note or folder. */
-  const followRename = (oldPath: string, newPath: string): void =>
+  /** Keep Back, Forward, recent notes and Ask's citations on a renamed note or folder. */
+  const followRename = (oldPath: string, newPath: string): void => {
     setHistory((h) => renameInHistory(h, oldPath, newPath))
+    ask.followRename(oldPath, newPath)
+  }
 
   // One flow for notes, folders and headings. Runs inside `navigate`: unsaved
   // text is on disk before links are counted, and the editor stays paused until
@@ -2254,6 +2305,7 @@ export default function App() {
       if (saved !== text) {
         // Discarded. The editor owns its text, so it starts again from the saved one.
         setDoc(saved)
+        setPendingReveal(null)
         setNoteEpoch((e) => e + 1)
       }
     }
@@ -2321,6 +2373,10 @@ export default function App() {
   // to two columns otherwise (map / settings / help / empty) so the centre fills
   // the width instead of leaving a blank third column.
   const showRightPanel = noteVisible
+  /** The result to highlight: the open note, or else the one opened last from this search. */
+  const openedPath = results.some(({ path }) => path === active?.path) || openedHit?.query !== query
+    ? active?.path
+    : openedHit.path
   const mapPaneVisible = !askOpen && !revisitOpen && !helpOpen && !settingsOpen
   const bookVisible = mapPaneVisible && !!distillRun
   const stagedNotice = distillDoneNote?.staged
@@ -2357,9 +2413,9 @@ export default function App() {
             <div className="vault-bar">
               <div className="vault-path" title={vault}>{vault.split('/').pop()}</div>
               <button type="button" className="history-btn" aria-label="Back" disabled={!canGoBack}
-                title={`Back (${isMac ? '⌥⌘←' : 'Ctrl+Alt+Left'})`} onClick={goBack}>‹</button>
+                title={`Back (${isMac ? '⌥⌘←' : 'Ctrl+Alt+Left'})`} onMouseDown={keepInResults} onClick={goBack}>‹</button>
               <button type="button" className="history-btn" aria-label="Forward" disabled={!canGoForward}
-                title={`Forward (${isMac ? '⌥⌘→' : 'Ctrl+Alt+Right'})`} onClick={goForward}>›</button>
+                title={`Forward (${isMac ? '⌥⌘→' : 'Ctrl+Alt+Right'})`} onMouseDown={keepInResults} onClick={goForward}>›</button>
             </div>
           )}
           <div className="vault-switcher">
@@ -2567,11 +2623,11 @@ export default function App() {
                 return (
                   <li
                     key={hit.path}
-                    className={active?.path === hit.path ? 'active' : ''}
+                    className={openedPath === hit.path ? 'active' : ''}
                   >
                     <button type="button" className="search-hit"
-                      aria-current={active?.path === hit.path ? 'page' : undefined}
-                      disabled={!f} onClick={() => { if (f) void openFile(f) }}>
+                      aria-current={openedPath !== hit.path ? undefined : active?.path === hit.path ? 'page' : 'true'}
+                      disabled={!f} onClick={() => { if (f) openHit(hit, f) }}>
                       <span className="search-result-title">
                         {hit.semantic && (
                           <span className="search-result-ai" title="Matched by meaning">
@@ -2673,7 +2729,7 @@ export default function App() {
             />
           </div>
         )}
-        {(readerOrigin || citationOrigin || fromRevisit) && mapPaneVisible && !graphOpen && !distillRun && (
+        {(readerOrigin || citationOrigin || fromRevisit || askStep !== null) && mapPaneVisible && !graphOpen && !distillRun && (
           <div className="reader-return">
             {citationOrigin && <button type="button" className="graph-ctl" onClick={backToCitingNote}>
               ← Back to {citationOrigin.note.name}
@@ -2681,7 +2737,10 @@ export default function App() {
             {fromRevisit && <button type="button" className="graph-ctl" onClick={openRevisit}>
               ← Back to Revisit
             </button>}
-            {readerOrigin && <button type="button" className="graph-ctl" onClick={backToMap}>
+            {askStep !== null && <button type="button" className="graph-ctl" onClick={() => backToAsk(true)}>
+              ← Back to Ask
+            </button>}
+            {readerOrigin && <button type="button" className="graph-ctl" onClick={() => backToMap(true)}>
               ← Back to {readerOrigin.book ? (bookInfo?.title ?? readerOrigin.book.runId) : 'map'}
             </button>}
           </div>
@@ -2689,10 +2748,11 @@ export default function App() {
         {askOpen ? (
           <AskPanel
             key={vault}
-            ask={talk.ask}
+            state={ask}
+            takeFocus={askFocus}
             onOpenPassage={openAskPassage}
             openExternal={(url) => void window.nodebook.openExternal(url)}
-            onClose={() => setAskOpen(false)}
+            onClose={closeAsk}
           />
         ) : revisitOpen ? (
           <RevisitPanel

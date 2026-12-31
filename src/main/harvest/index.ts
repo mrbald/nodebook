@@ -1,4 +1,5 @@
 import { basename } from 'path'
+import type { Tree } from '@lezer/common'
 import { HEADER } from '../../shared/markdown/noteHeader'
 import { editorText, noteParser } from '../../shared/markdown/noteParser'
 import { wikilinkTarget } from '../../shared/markdown/wikilink'
@@ -67,10 +68,47 @@ export function headerAliases(content: string): string[] {
   return [...new Set(names.map(([, value]) => value))]
 }
 
-/** First `# ` heading, or the file's base name — the cheap title, for a file
- *  big enough that a full markdown parse is not worth its cost. */
-function fastTitle(content: string, fallback: string): string {
-  return /^#[ \t]+(.+?)[ \t]*$/m.exec(content)?.[1] || fallback
+interface Span { from: number; to: number }
+
+/** The words of the first `# ` heading: the cheap title, for a file big enough
+ *  that a full markdown parse is not worth its cost. */
+function fastHeading(content: string): Span | null {
+  const match = /^#[ \t]+(.+?)[ \t]*$/m.exec(content)
+  if (!match) return null
+  const from = match.index + match[0].indexOf(match[1], 1)
+  return { from, to: from + match[1].length }
+}
+
+/** The words of the first H1 that has any. */
+function firstHeading(body: string, tree: Tree): Span | null {
+  let heading: Span | null = null
+  tree.iterate({
+    enter: (node) => {
+      if (heading) return false
+      if (node.name !== 'ATXHeading1') return undefined
+      const mark = node.node.firstChild
+      const start = mark?.name === 'HeaderMark' ? mark.to : node.from
+      const text = body.slice(start, node.to)
+      if (text.trim()) heading = { from: start + text.length - text.trimStart().length, to: start + text.trimEnd().length }
+      return false
+    }
+  })
+  return heading
+}
+
+/** Where in the file the words of the heading are that gave the note this title. Null
+ *  if the file name gave it. */
+export function titleHeading(content: string, title: string): Span | null {
+  const kind = frontmatterKind(content)
+  if (kind === 'document') return fastHeading(content)
+  // Reading can stop at the last line that could be the heading.
+  const words = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const line = [...content.matchAll(new RegExp(`#\\s+${words}[^\\r\\n]*`, 'g'))].at(-1)
+  if (!line) return null
+  const start = kind === 'note' ? 0 : HEADER.exec(content)?.[0].length ?? 0
+  const { text, place } = editorText(content.slice(start, line.index + line[0].length))
+  const heading = firstHeading(text, noteParser.parse(text))
+  return heading && { from: start + place(heading.from), to: start + place(heading.to) }
 }
 
 /**
@@ -97,25 +135,20 @@ export function harvest(
   // and the full text for search — and contributes no triples.
   const kind = frontmatterKind(content)
   if (kind === 'document') {
-    return { title: fastTitle(content, noteName), text: content, triples: [], aliases: [], kind }
+    const heading = fastHeading(content)
+    return { title: heading ? content.slice(heading.from, heading.to) : noteName, text: content, triples: [], aliases: [], kind }
   }
 
   const distilled = kind !== 'note' || ignoreQuoteBlocks
-  const { text: body } = editorText(distilled ? content.slice(HEADER.exec(content)?.[0].length ?? 0) : content)
+  const { text: body } = editorText(content.slice(distilled ? HEADER.exec(content)?.[0].length ?? 0 : 0))
   const tree = noteParser.parse(body)
 
-  let title = ''
+  const heading = firstHeading(body, tree)
   const triples: Triple[] = []
   const literalRanges: Array<[number, number]> = []
 
   tree.iterate({
     enter: (node) => {
-      if (!title && node.name === 'ATXHeading1') {
-        let start = node.from
-        const mark = node.node.firstChild
-        if (mark && mark.name === 'HeaderMark') start = mark.to
-        title = body.slice(start, node.to).trim()
-      }
       if (node.name === 'FencedCode' || node.name === 'CodeBlock' || (distilled && node.name === 'Blockquote')) {
         literalRanges.push([node.from, node.to])
         return false
@@ -168,5 +201,5 @@ export function harvest(
     }
   }
 
-  return { title: title || noteName, text: content, triples, aliases, kind }
+  return { title: heading ? body.slice(heading.from, heading.to) : noteName, text: content, triples, aliases, kind }
 }

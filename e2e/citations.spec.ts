@@ -1,12 +1,13 @@
 import { test, expect, launchElectron, closeElectron } from './electron'
+import { passageText } from './passage'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { mkdtempSync, writeFileSync, mkdirSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 
 // D2 — provenance UX: a distilled note's `cite::` frontmatter shows as a Sources
-// list; clicking a citation opens its source note scrolled to + selecting the
-// cited character span.
+// list; clicking a citation opens its source note scrolled to the
+// cited character span, which is highlighted.
 
 const projectRoot = resolve(__dirname, '..')
 
@@ -97,14 +98,14 @@ test('Sources exposes a keyboard passage action and retains static excerpts', as
 
   await cite.press('Enter')
   await expect(page.locator('.cm-content')).toContainText('The quick brown fox')
-  // ...scrolled to + selecting the cited span (a non-empty selection is drawn).
-  await expect(page.locator('.cm-selectionBackground').first()).toBeVisible()
+  // ...scrolled to the cited span, which is highlighted.
+  await expect.poll(() => passageText(page)).toBe('The quick brown fox')
   await page.getByRole('button', { name: '← Back to concept' }).click()
   await expect(page.locator('.cm-content')).toContainText('A large republic dilutes faction.')
   await expect(cite).toBeFocused()
   await expect(figure).toBeVisible()
   await cite.click()
-  await expect(page.locator('.cm-selectionBackground').first()).toBeVisible()
+  await expect.poll(() => passageText(page)).toBe('The quick brown fox')
 })
 
 test('missing sources are static, and web documents use a named external control', async () => {

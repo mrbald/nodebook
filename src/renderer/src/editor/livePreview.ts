@@ -13,6 +13,7 @@ import {
 import { syntaxTree } from '@codemirror/language'
 import type { SyntaxNode } from '@lezer/common'
 import { listSpans, MarkerWidget } from './lists'
+import { DRAWN_PASSAGE, passageChanged, passageIn } from './passage'
 import { tablePreview, touches } from './tables'
 
 /**
@@ -397,6 +398,9 @@ function spanToDecoration(
 
 const ATOMIC: ReadonlySet<SpanKind> = new Set<SpanKind>(['pill', 'link', 'figure', 'hide', 'marker'])
 
+/** Shown in place of their text. */
+const DRAWN: ReadonlySet<SpanKind> = new Set<SpanKind>(['pill', 'link', 'figure'])
+
 interface Built {
   decorations: DecorationSet
   atomic: DecorationSet
@@ -418,6 +422,10 @@ function build(
     if (!deco) continue
     const range = deco.range(s.from, s.to)
     decorations.push(range)
+    // A passage that starts before the link is marked around it already.
+    if (DRAWN.has(s.kind) && (passageIn(view.state, s)?.from ?? s.from) > s.from) {
+      decorations.push(DRAWN_PASSAGE.range(s.from, s.to))
+    }
     if (ATOMIC.has(s.kind) && s.from < s.to) atomic.push(range)
   }
   return { decorations: Decoration.set(decorations, true), atomic: Decoration.set(atomic, true) }
@@ -452,6 +460,7 @@ export function livePreview(
           u.docChanged ||
           u.viewportChanged ||
           (reveal && u.selectionSet) ||
+          u.transactions.some(passageChanged) ||
           syntaxTree(u.startState) !== syntaxTree(u.state)
         ) {
           const built = build(u.view, onOpen, onOpenUrl, reveal, linkExists, figures)

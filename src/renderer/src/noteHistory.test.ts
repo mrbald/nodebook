@@ -1,11 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { coverNote, findStep, goToEntry, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitNote, type NoteHistory } from './noteHistory'
+import {
+  coverNote, findAsk, findStep, forgetAsk, goToEntry, keepPlace, NO_HISTORY, renameInHistory, uncoverNote, visitFromAsk,
+  visitNote, type NoteHistory
+} from './noteHistory'
 
 const visits = (...paths: string[]): NoteHistory => paths.reduce(visitNote, NO_HISTORY)
 const paths = (history: NoteHistory): string[] => history.entries.map((entry) => entry.path)
 const all = (): boolean => true
 
 describe('note history', () => {
+  it('forgets the way back to an answer that a new question replaced', () => {
+    const beta = visitFromAsk(visits('/start'), '/beta')
+    // Back to Ask, a new question, and its citation.
+    const delta = visitFromAsk(forgetAsk(coverNote(beta, 0)), '/delta')
+    expect(findAsk(delta, '/delta', all)).toBe(0)
+    // From a note opened earlier, no other answer is left to go back to.
+    const both = visitFromAsk(forgetAsk(beta), '/delta')
+    expect(paths(both)).toEqual(['/start', '/beta', '/delta'])
+    expect(findAsk({ ...both, index: 1 }, '/beta', all)).toBeNull()
+    expect(findStep({ ...both, index: 1 }, -1, '/beta', all)).toBe(0)
+  })
+
   it('adds each note, but not the current one again', () => {
     const history = visits('/a', '/b', '/b', '/a')
     expect(paths(history)).toEqual(['/a', '/b', '/a'])
@@ -83,5 +98,53 @@ describe('note history', () => {
 
   it('follows a renamed folder on Windows, where separators can differ', () => {
     expect(paths(renameInHistory(visits('C:\\v\\old\\a.md'), 'C:\\v/old', 'C:\\v\\new'))).toEqual(['C:\\v\\new\\a.md'])
+  })
+})
+
+describe('Ask in the note history', () => {
+  const cited = visitFromAsk(visits('/a'), '/b')
+
+  it('comes before the note a citation opened, and covers the note before it', () => {
+    // The editor then reports the same note on screen.
+    const history = keepPlace(visitNote(cited, '/b'), '/b', { anchor: 1, head: 1 })
+    expect(paths(history)).toEqual(['/a', '/b'])
+    expect(findAsk(history, '/b', all)).toBe(0)
+    expect(findAsk(visitFromAsk(NO_HISTORY, '/b'), '/b', all)).toBe(-1)
+    const back = coverNote(history, 0)
+    expect(findAsk(back, null, all)).toBeNull()
+    expect(findStep(back, -1, null, all)).toBe(0)
+    expect(findStep(back, 1, null, all)).toBe(1)
+    expect(findAsk(goToEntry(back, 1), '/b', all)).toBe(0)
+  })
+
+  it('waits until Back has been through the notes opened from the cited one', () => {
+    const history = visitNote(cited, '/c')
+    expect(findAsk(history, '/c', all)).toBeNull()
+    expect(findStep(history, -1, '/c', all)).toBe(1)
+  })
+
+  it('is not lost with a deleted note, and follows a renamed one', () => {
+    expect(findAsk(visitNote(cited, '/c'), '/c', (path) => path !== '/b')).toBe(0)
+    expect(findAsk(cited, null, (path) => path !== '/b')).toBe(0)
+    expect(findAsk(renameInHistory(cited, '/b', '/z'), '/z', all)).toBe(0)
+  })
+
+  it('leads out again when the citation opened the note Ask covered', () => {
+    const history = visitFromAsk(visits('/a'), '/a')
+    expect(findAsk(history, '/a', all)).toBe(0)
+    const back = coverNote(history, 0)
+    expect(findStep(back, -1, null, all)).toBe(0)
+    const first = goToEntry(back, 0)
+    expect(findAsk(first, '/a', all)).toBeNull()
+    // Forward leads to the citation again, and ends there.
+    expect(findStep(first, 1, '/a', all)).toBe(1)
+    expect(findStep(goToEntry(first, 1), 1, '/a', all)).toBeNull()
+    expect(findStep(goToEntry(first, 1), -1, '/a', all)).toBeNull()
+  })
+
+  it('drops the notes ahead when a citation is followed after Back', () => {
+    const history = visitFromAsk(coverNote(cited, 0), '/c')
+    expect(history).toMatchObject({ entries: [{ path: '/a' }, { path: '/c', fromAsk: true }], index: 1 })
+    expect(findAsk(history, '/c', all)).toBe(0)
   })
 })

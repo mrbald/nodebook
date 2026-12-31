@@ -1,4 +1,5 @@
 import { test, expect, launchElectron, closeElectron } from './electron'
+import { passageText } from './passage'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { cpSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
@@ -79,7 +80,7 @@ test('saving a provider enables keyword-only Ask and its citations select the ex
   await cite.click()
   await expect(page.locator('.ask-pane')).toHaveCount(0)
   await expect(page.locator('.cm-content')).toContainText(evidence)
-  await expect(page.locator('.cm-selectionBackground').first()).toBeVisible()
+  await expect.poll(() => passageText(page)).toBe(evidence)
 
   await page.locator('.ask-open-btn').click()
   await page.locator('.ask-input').fill('unmatchedanchor987')

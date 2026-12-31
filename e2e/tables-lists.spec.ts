@@ -481,8 +481,8 @@ for (const mode of ['Live preview', 'Reading']) {
     await page.locator('button.source-cite').click()
     await expect(opened()).toHaveText('Cited')
     if (mode === 'Reading') {
-      await expect(table().locator('tr.is-selected')).toHaveText(/^\s*Row 20\s*the cited words\s*$/)
-      await expect(table().locator('tr.is-selected')).toBeInViewport()
+      await expect(table().locator('tr.is-passage')).toHaveText(/^\s*Row 20\s*the cited words\s*$/)
+      await expect(table().locator('tr.is-passage')).toBeInViewport()
     } else await expect(line(rowText)).toBeInViewport()
 
     for (const name of ['Claim', 'Long']) {

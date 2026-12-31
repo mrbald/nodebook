@@ -78,10 +78,8 @@ test('clicking a markdown link opens it in the system browser', async () => {
 
 test('fenced code blocks render in a monospace font', async () => {
   await page.locator('.tree-file', { hasText: 'welcome' }).click()
-  const fontFamily = await page.evaluate(
-    () => getComputedStyle(document.querySelector('.cm-code-block') as Element).fontFamily
-  )
-  expect(fontFamily.toLowerCase()).toContain('mono')
+  // The click opens the note again, so look until its new block is there.
+  await expect(page.locator('.cm-code-block').first()).toHaveCSS('font-family', /mono/i)
 })
 
 test('`[[` shows autocomplete sourced from the vault', async () => {

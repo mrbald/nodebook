@@ -7,6 +7,7 @@ import type { NoteQuery } from '@shared/properties'
 import { askIndex, listHtml, listQuery, type ListAnswer } from '../noteList'
 import { propertiesEnd } from './headings'
 import { listDepth } from './lists'
+import { markPassage, passageChanged, passageIn } from './passage'
 import { closedBlocks, CONTAINERS, keepUnparsed, tableFrame, touches } from './tables'
 
 /**
@@ -48,12 +49,14 @@ const answersField = StateField.define<Answers>({
 const PAUSE = 150
 
 class ListWidget extends WidgetType {
-  constructor(readonly block: ListBlock, readonly answer: ListAnswer, readonly actions: NoteListActions) {
+  constructor(
+    readonly block: ListBlock, readonly answer: ListAnswer, readonly actions: NoteListActions, readonly passage: boolean
+  ) {
     super()
   }
   eq(other: ListWidget): boolean {
     return other.block.text === this.block.text && other.block.indent === this.block.indent &&
-      other.answer === this.answer && other.actions === this.actions
+      other.answer === this.answer && other.actions === this.actions && other.passage === this.passage
   }
   get estimatedHeight(): number {
     return Array.isArray(this.answer) ? Math.min(this.answer.length + 1, 501) * 36 + 16 : 50
@@ -64,6 +67,7 @@ class ListWidget extends WidgetType {
     template.innerHTML = listHtml(this.block.list, this.answer)
     const frame = tableFrame(template.content, { live, openLink: openNote }, () => {})
     frame.classList.add('cm-note-list')
+    markPassage(frame, this.passage)
     if (this.block.indent) frame.style.setProperty('--list-indent', String(this.block.indent))
     if (live) {
       frame.addEventListener('mousedown', (e) => {
@@ -113,7 +117,8 @@ export function noteLists(actions: NoteListActions): Extension {
     const out: Range<Decoration>[] = []
     for (const block of blocks) {
       if (isOpen(state, block)) continue
-      const widget = new ListWidget(block, (block.key && answers.get(block.key)) || 'waiting', actions)
+      const answer = (block.key && answers.get(block.key)) || 'waiting'
+      const widget = new ListWidget(block, answer, actions, !!passageIn(state, block))
       out.push(Decoration.replace({ widget, block: true }).range(block.from, block.to))
     }
     return { blocks, decorations: Decoration.set(out) }
@@ -125,7 +130,7 @@ export function noteLists(actions: NoteListActions): Extension {
         return make(tr.state, keepUnparsed(tr.state, findLists(tr.state, actions.path), value.blocks, tr.changes))
       }
       // Coming from Code, the state before has no answers.
-      return tr.selection || tr.state.field(answersField) !== tr.startState.field(answersField, false)
+      return tr.selection || passageChanged(tr) || tr.state.field(answersField) !== tr.startState.field(answersField, false)
         ? make(tr.state, value.blocks) : value
     },
     provide: (f) => EditorView.decorations.from(f, (value) => value.decorations)

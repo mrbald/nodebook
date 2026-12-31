@@ -8,7 +8,7 @@ This page tracks open product and engineering work, in order. For features you c
 | --- | --- | --- |
 | **Capture** | A page for today, new notes, books and documents, the whole vault, web research. | Nothing outside the app can send a thought to today's page. |
 | **Connect** | `[[links]]` to notes and headings that follow a rename, named relationships, properties and aliases from a note's header, notes marked as the same. | A thought about a passage has to be copied into a note by hand. |
-| **Find** | Search by word, by meaning and by property, lists of notes that stay current, Ask with citations. | Search opens the note, not the passage. Leaving Ask loses the answer. |
+| **Find** | Search by word and by meaning that opens at the passage, search by property, lists of notes that stay current, Ask with citations and a way back to the answer. | Ask keeps only its last answer, and only until Nodebook closes. |
 | **Move around** | Quick open, Back and Forward, a list of headings, local map, vault map, themes. | A book with hundreds of notes is a long list in the sidebar. |
 | **Understand** | Themes, distilled notes, comparison notes, a suggested outline of a vault or a book. | Figures and table headings from a book import can appear among its topics. |
 | **Remember** | Older notes worth another look, a few at a time. | A due note is announced only when no other note is open. |
@@ -21,7 +21,6 @@ This page tracks open product and engineering work, in order. For features you c
 
 ## 2. Find, keep and remember
 
-- **Find the passage and return.** A search result opens at the matching passage, and Back returns to the results or to the answer in Ask without asking the model again. Done for matches by word and by meaning. A match in the title alone opens the note. Text that has changed or appears twice is reported, not guessed.
 - **Keep a thought from a passage.** Select text in a note, a book or saved research, and write a note of your own that quotes it and links back to it. Done when the quote can still be checked after a restart, a rename and a rebuilt index. The source is not touched.
 - **Try a path by hand.** Work through one real process with what exists: a note for each step, `requires::` links, a kept list and an outline. Find what you can do next, follow a requirement to its source, mark a step done, and work out what that opens. Keep a personal case in a private vault and record here only what was hard. Then decide on "What is open now" below.
 - **Make Revisit visible.** Mark something worth rereading while you read it, and see that notes are due while another note is open. Done when a marked note returns on its day, and an imported book does not flood the list. No question cards.

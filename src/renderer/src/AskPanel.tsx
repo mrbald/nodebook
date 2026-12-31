@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import type { AskResult, Citation } from '@shared/types'
+import { useLayoutEffect, useRef } from 'react'
+import type { Citation } from '@shared/types'
 import { renderAskMarkdown } from './markdownRender'
+import type { AskState } from './talk/useAsk'
 
 interface Props {
-  ask: (question: string, onToken: (t: string) => void, signal: AbortSignal) => Promise<AskResult>
+  state: AskState
+  /** Put the keyboard in the question when the panel opens. */
+  takeFocus: boolean
   onOpenPassage: (citation: Citation) => void
   /** Open an external URL in the answer. */
   openExternal: (url: string) => void
@@ -13,17 +16,13 @@ interface Props {
 /**
  * The "Ask" panel: a question → a streamed, note-grounded answer + the source
  * notes it drew on (clickable). Only the retrieved passages are sent to the
- * model; the answer streams in token-by-token.
+ * model; the answer streams in token-by-token. What it shows lives in `useAsk`,
+ * so closing the panel loses nothing.
  */
-export function AskPanel({ ask, onOpenPassage, openExternal, onClose }: Props) {
-  const [question, setQuestion] = useState('')
-  const [asked, setAsked] = useState<string | null>(null)
-  const [answer, setAnswer] = useState('')
-  const [citations, setCitations] = useState<Citation[]>([])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const request = useRef<AbortController | null>(null)
-  useEffect(() => () => request.current?.abort(), [])
+export function AskPanel({ state, takeFocus, onOpenPassage, openExternal, onClose }: Props) {
+  const { question, asked, answer, citations, busy, error, scrollTop } = state
+  const body = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { body.current!.scrollTop = scrollTop.current }, [scrollTop])
   const rendered = busy ? null : renderAskMarkdown(answer, citations)
 
   // The rendered answer is markdown (html:false → safe). Delegate clicks:
@@ -41,32 +40,6 @@ export function AskPanel({ ask, onOpenPassage, openExternal, onClose }: Props) {
     }
   }
 
-  const submit = async (): Promise<void> => {
-    const q = question.trim()
-    if (!q || request.current) return
-    const controller = new AbortController()
-    request.current = controller
-    setBusy(true)
-    setAsked(q)
-    setAnswer('')
-    setCitations([])
-    setError(null)
-    try {
-      const res = await ask(q, (t) => {
-        if (!controller.signal.aborted) setAnswer((a) => a + t)
-      }, controller.signal)
-      if (controller.signal.aborted) return
-      setAnswer(res.answer)
-      setCitations(res.citations)
-    } catch (e) {
-      if (!controller.signal.aborted)
-        setError(e instanceof Error ? e.message : 'Ask failed.')
-    } finally {
-      request.current = null
-      if (!controller.signal.aborted) setBusy(false)
-    }
-  }
-
   return (
     <div className="ask-pane">
       <div className="ask-header">
@@ -80,22 +53,24 @@ export function AskPanel({ ask, onOpenPassage, openExternal, onClose }: Props) {
         className="ask-form"
         onSubmit={(e) => {
           e.preventDefault()
-          void submit()
+          void state.submit(question)
         }}
       >
         <input
           className="ask-input"
           placeholder="Ask a question about your notes…"
           value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          autoFocus
+          onChange={(e) => state.setQuestion(e.target.value)}
+          autoFocus={takeFocus}
         />
-        <button className="ask-send" type="submit" disabled={busy || !question.trim()}>
-          {busy ? '…' : 'Ask'}
-        </button>
+        {busy ? (
+          <button key="stop" className="ask-send" type="button" onClick={state.stop}>Stop</button>
+        ) : (
+          <button key="ask" className="ask-send" type="submit" disabled={!question.trim()}>Ask</button>
+        )}
       </form>
 
-      <div className="ask-body">
+      <div className="ask-body" ref={body} onScroll={(e) => { scrollTop.current = e.currentTarget.scrollTop }}>
         {asked && <div className="ask-question">{asked}</div>}
         {error ? (
           <div className="ask-error" role="alert">

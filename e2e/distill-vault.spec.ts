@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { ElectronApplication } from '@playwright/test'
 import { closeElectron, expect, launchElectron, test } from './electron'
+import { passageText } from './passage'
 
 const MEASUREMENT = 'The bridge load test held 420 kilograms without buckling.'
 const THRESHOLD = 'The bridge passes inspection when it holds at least 400 kilograms without buckling.'
@@ -162,8 +163,7 @@ test('reviews a vault run before sending, checks a cited relation, and explicitl
     await note.click()
     await page.locator('.backlinks .source-cite').filter({ hasText: MEASUREMENT }).click()
     await expect(page.locator('.cm-content')).toContainText(MEASUREMENT)
-    await expect(page.locator('.cm-selectionBackground').first()).toBeVisible()
-    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(MEASUREMENT)
+    await expect.poll(() => passageText(page)).toBe(MEASUREMENT)
     await page.getByRole('button', { name: `Back to ${RESULT}` }).click()
     await page.locator('.backlinks .source-cite').filter({ hasText: THRESHOLD }).click()
     await expect(page.getByRole('dialog').getByText('Saved vault snapshot.', { exact: false })).toBeVisible()

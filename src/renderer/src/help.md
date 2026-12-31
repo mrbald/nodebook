@@ -89,9 +89,9 @@ Properties show in the right panel and on the note's own map. The whole-vault ma
 
 Choose **File → Find Note…** to open a note by name. Type part of its file name, one of its aliases or its folder, then press Enter. Before you type, the box lists the notes you opened last. You can also type a command, such as `print`.
 
-**Go → Back** and **Go → Forward** move through the notes you have opened and return you to your place in each. The **‹** and **›** buttons at the top of the sidebar do the same. If you opened a note from a map, **Back** returns to that map first.
+**Go → Back** and **Go → Forward** move through the notes you have opened and return you to your place in each. The **‹** and **›** buttons at the top of the sidebar do the same. If you opened a note from a map or from a citation in **Ask your notes**, **Back** returns there first.
 
-To search inside your notes, choose **File → Search Text…**, type a few words from a note, then select a result. Use Down and Up to move through results and Enter to open one. **Show on map** opens the note's neighbours. Clear the search box to see the file tree again.
+To search inside your notes, choose **File → Search Text…**, type a few words from a note, then select a result. The note opens with the matching passage highlighted, or at the top if only its title matched. The highlight goes away when you edit the note, press Escape in it or open something else. If the passage has changed or appears more than once, Nodebook says so and highlights nothing. Use Down and Up to move through results and Enter to open one. The keyboard stays in the results until you select the note. **Show on map** opens the note's neighbours. Clear the search box to see the file tree again.
 
 Search for `status:: active` to list the notes with that property. Search for `status::` to list every note that has a `status`, whatever its value. For a link, keep the brackets: `author:: [[Ada Lovelace]]` lists the notes whose author is that note, even if they use one of its aliases. Leave a space after the two colons. Capital letters do not matter in property names and plain values. In the right panel, select a property name or a plain value to run the same search.
 
@@ -110,7 +110,7 @@ If search misses a file you added in another editor, reopen the vault from **Fil
 
 For words with a similar meaning, choose **Search by meaning** beneath the box, then **Enable**. The default multilingual model downloads on first use (about 285 MB). It indexes text on your computer. Use the same box to search in another language or for an idea expressed in different words. A sparkle marks a result found by meaning. **Turn off** removes the current vault's semantic index.
 
-For a written answer, choose **Ask your notes**. It finds relevant passages by keyword and, when available, by meaning. It sends your question and those passages to your chat provider. If it finds no passages, it tells you before contacting the provider. Select a citation to read the passage in its note.
+For a written answer, choose **Ask your notes**. It finds relevant passages by keyword and, when available, by meaning. It sends your question and those passages to your chat provider. If it finds no passages, it tells you before contacting the provider. Select a citation to read the passage in its note. The last question and answer stay until you ask again, open another vault or quit. An answer still being written continues if you leave, and **Stop** cancels it.
 
 ## Return to older notes
 
