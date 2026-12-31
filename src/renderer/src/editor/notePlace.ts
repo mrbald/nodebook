@@ -1,5 +1,5 @@
 import { isolateHistory } from '@codemirror/commands'
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
+import { ensureSyntaxTree, forceParsing, syntaxTree } from '@codemirror/language'
 import type { EditorState, Text, TransactionSpec } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { shownBlocks } from '@shared/markdown/codeBlocks'
@@ -41,6 +41,14 @@ export function readNotePlace(): NotePlace | undefined {
   return { anchor, head, scroll: view.scrollSnapshot(), ...(empty ? {} : { doc: view.state.doc }) }
 }
 
+/**
+ * Call this before scrolling to a place. Tables are drawn only once the note is
+ * parsed. If that came later, the note would change its height and lose the place.
+ */
+function drawTables(view: EditorView): void {
+  forceParsing(view, view.state.doc.length, 200)
+}
+
 /** Return to `place`, and put the keyboard in the note if asked. */
 export function showNotePlace(place: NotePlace, focus: boolean): void {
   const view = noteView()
@@ -57,6 +65,7 @@ export function showNotePlace(place: NotePlace, focus: boolean): void {
     return
   }
   const end = view.state.doc.length
+  drawTables(view)
   // If the note changed since, a selection could cover other words, and typing
   // would replace them. Then keep only the cursor.
   const anchor = place.doc?.eq(view.state.doc) ? place.anchor : place.head
