@@ -32,11 +32,14 @@ import {
 import { Editor, type Reveal, type ViewMode } from './editor/Editor'
 import type { Outline } from './editor/headings'
 import { fixedHeading } from '@shared/markdown/headings'
+import { editorText } from '@shared/markdown/noteParser'
+import { sourceName, thoughtNote } from '@shared/markdown/thoughtNote'
 import { BacklinksPanel } from './BacklinksPanel'
 import {
   parseCitations,
   parseDocumentNote,
   editorSpan,
+  inSeveralPlaces,
   passageProblem,
   resolveAskPassage,
   resolveCitationSpan,
@@ -48,7 +51,9 @@ import { MapView } from './MapView'
 import { ConfigEditor } from './editor/ConfigEditor'
 import { SettingsForm } from './SettingsForm'
 import { settingsSyntaxError } from '@shared/settings'
-import { insertInNote, NOTE_END, NOTE_START, readNotePlace, showNotePlace, type NotePlace } from './editor/notePlace'
+import {
+  insertInNote, NOTE_END, NOTE_START, readNotePlace, readPickedText, showNotePlace, type NotePlace, type PickedText
+} from './editor/notePlace'
 import {
   coverNote, findAsk, findStep, forgetAsk, goToEntry, keepPlace, NO_HISTORY, renameInHistory, uncoverNote,
   visitFromAsk, visitNote
@@ -125,6 +130,15 @@ interface PromptRequest {
   /** Why this asks, when it is not what the reader chose. */
   reason?: string
   onConfirm: (value: string) => void
+}
+
+/** What a new note has besides its title. */
+interface NewNote {
+  text?: string
+  /** Its properties, which go above the title. */
+  header?: string
+  /** Open it for writing, with the cursor at the end. */
+  write?: boolean
 }
 
 const noteTitle = (name: string): string => name.trim().replace(/\.md$/i, '')
@@ -251,7 +265,7 @@ export default function App() {
   } | null>(null)
   const [vaultEvidence, setVaultEvidence] = useState<DistillVaultEvidence | null>(null)
   const restoreCitation = useRef<typeof citationOrigin>(null)
-  const returnFocus = useRef<{ trigger?: HTMLElement | SVGElement } | null>(null)
+  const returnFocus = useRef<{ trigger?: HTMLElement | SVGElement; ifLost?: boolean } | null>(null)
   const bookOpening = useRef(0)
   const bookMap = useRef<BookMapHandle>(null)
   const [outlineStart, setOutlineStart] = useState<OutlineStart | null>(null)
@@ -343,6 +357,8 @@ export default function App() {
     resolve: (decision: 'save' | 'discard' | 'cancel') => void
   } | null>(null)
   const [quickOpen, setQuickOpen] = useState(false)
+  /** The text selected before the ⌘K box took the focus, which can end the selection. */
+  const pickedBefore = useRef<PickedText | null>(null)
   // The notes shown in this window, for Back, Forward and the ⌘K box.
   const [history, setHistory] = useState(NO_HISTORY)
   const ask = useAsk(talk.ask, vault, useCallback(() => setHistory(forgetAsk), []))
@@ -1039,8 +1055,9 @@ export default function App() {
   }, [navigating, noteEpoch, shownPath])
   useLayoutEffect(() => {
     if (!returnFocus.current || navigating) return
-    const { trigger } = returnFocus.current
+    const { trigger, ifLost } = returnFocus.current
     returnFocus.current = null
+    if (ifLost && document.activeElement !== document.body) return
     const target = trigger?.isConnected && !trigger.closest('[hidden]') ? trigger :
       visibleMapControl()
     target?.focus({ preventScroll: true })
@@ -1060,20 +1077,46 @@ export default function App() {
   /** The id of the note a link in the open note names, or `ghost:…`. */
   const resolveLink = useCallback(
     (target: string) => resolveTarget(target, active?.path ?? '').id, [resolveTarget, active?.path])
+  /** For a page to write on, as Reading view takes no text. */
+  const leaveReading = useCallback((): void => setNoteMode((mode) => mode === 'reading' ? 'live' : mode), [])
+  /** Make a note and open it. All of it is one navigation, so the note on screen takes no
+   *  keys meanwhile. A function gets its content once the edits there are settled, or
+   *  says why there is none and returns null. */
   const createNote = useCallback(
-    async (dir: string, name: string, body?: string): Promise<boolean> => {
-      try {
-        const path = await window.nodebook.createFile(dir, name, body && `# ${noteTitle(name)}\n\n${body}\n`)
-        const file = path && (await relist()).find((f) => f.path === path)
-        if (file) await openFile(file)
-        else if (!path) setError(`Couldn't create “${name}”. The name may be taken or not allowed.`)
-        return path !== null
-      } catch (err) {
-        setError(`Couldn't create “${name}”: ${String(err)}`)
-        return false
-      }
+    async (dir: string, name: string, note: NewNote | (() => Promise<NewNote | null>) = {}): Promise<boolean> => {
+      let made = false
+      // If no note opens, the one on screen gets the keyboard back.
+      returnFocus.current = { trigger: document.querySelector<HTMLElement>('.note-content .cm-content') ?? undefined, ifLost: true }
+      await navigate(async () => {
+        try {
+          const content = typeof note === 'function' ? await note() : note
+          if (!content) return null
+          const { text, header, write } = content
+          const path = await window.nodebook.createFile(
+            dir, name, text && `${header ? `${header}\n\n` : ''}# ${noteTitle(name)}\n\n${text}\n`)
+          if (!path) {
+            setError(`Couldn't create “${name}”. The name may be taken or not allowed.`)
+            return null
+          }
+          made = true
+          const file = (await relist()).find((f) => f.path === path)
+          if (!file) return null
+          if (write) placeToShow.current = { path, place: NOTE_END, focus: true }
+          const shown = await showFile(file)
+          if (shown === null) placeToShow.current = null
+          else {
+            returnFocus.current = null
+            if (write) leaveReading()
+          }
+          return shown
+        } catch (err) {
+          setError(`Couldn't create “${name}”: ${String(err)}`)
+          return null
+        }
+      })
+      return made
     },
-    [relist, openFile]
+    [relist, navigate, showFile, leaveReading]
   )
   // A link to a missing note offers to make it where the link will find it.
   const offerNote = useCallback(
@@ -1201,9 +1244,10 @@ export default function App() {
         if (content === null) return
         setCitationOrigin(origin)
         const res = resolveCitationSpan(content, c)
-        if (res.status === 'not-found') {
+        if (res.status === 'not-found' || res.status === 'ambiguous') {
           setPendingReveal(null)
-          setError(`Couldn't locate the cited passage in "${f.name}" — the source may have changed.`)
+          setError(res.status === 'ambiguous' ? inSeveralPlaces(f.name)
+            : `Couldn't locate the cited passage in "${f.name}" — the source may have changed.`)
         } else {
           setPendingReveal({ path: f.path, ...editorSpan(content, res.start, res.end) })
         }
@@ -1330,11 +1374,9 @@ export default function App() {
   const openToday = async (): Promise<void> => {
     if (!vault) return
     const day = localDay(new Date())
-    // The page is for writing, and Reading view takes no text.
-    const write = (): void => setNoteMode((mode) => mode === 'reading' ? 'live' : mode)
     const shown = noteVisible && settingsRef.current && journalPage({ files, dirs }, settingsRef.current.journal.folder, day)
     if (shown && shown.file?.path === shownPath) {
-      flushSync(write)
+      flushSync(leaveReading)
       return showNotePlace(NOTE_END, true)
     }
     await navigate(async () => {
@@ -1363,7 +1405,7 @@ export default function App() {
       placeToShow.current = { path: file.path, place: NOTE_END, focus: true }
       const content = await showFile(file)
       if (content === null) placeToShow.current = null
-      else write()
+      else leaveReading()
       return content
     })
   }
@@ -1469,7 +1511,7 @@ export default function App() {
   /** Ask for a name and make the note. `body` can depend on where the note is, as the
    *  links in it do. If it has a problem there, ask again before making anything. */
   const newNoteIn = useCallback(
-    (dir: string, body?: string | ((path: string) => { text: string } | { problem: string }), opts?: {
+    (dir: string, body?: NewNote | ((path: string) => NewNote | (() => Promise<NewNote | null>) | { problem: string }), opts?: {
       reason?: string; then?: () => void
     }): void => {
       const ask = (reason?: string, initialValue?: string): void => openPrompt({
@@ -1477,10 +1519,10 @@ export default function App() {
         reason,
         initialValue,
         onConfirm: (name) => {
-          const made = typeof body === 'function' ? body(`${dir}/${noteTitle(name)}.md`) : { text: body }
-          if ('problem' in made) return ask(made.problem, name)
+          const made = typeof body === 'function' ? body(`${dir}/${noteTitle(name)}.md`) : body
+          if (made && 'problem' in made) return ask(made.problem, name)
           setPrompt(null)
-          void createNote(dir, name, made.text).then((done) => { if (done) opts?.then?.() })
+          void createNote(dir, name, made).then((done) => { if (done) opts?.then?.() })
         }
       })
       ask(opts?.reason)
@@ -1518,7 +1560,7 @@ export default function App() {
     if (!vault) return
     const block = (text: string): string => `\`\`\`list\n${text}\n\`\`\``
     if (canKeepHere && insertInNote(block(listSearch(search, active.path, vault, resolveTarget)))) return
-    newNoteIn(vault, block(search), { reason: canKeepHere ? noRoom(active.name, 'list') : undefined })
+    newNoteIn(vault, { text: block(search) }, { reason: canKeepHere ? noRoom(active.name, 'list') : undefined })
   }
 
   /** The open note has a text to put a map in, once the map on screen closes. */
@@ -1563,6 +1605,43 @@ export default function App() {
       setReaderOrigin({ book: null, trigger: visibleMapControl(), historyIndex: history.index })
       setGraphOpen(false)
       return true
+    })
+  }
+
+  /** Make a note that quotes `picked`, the text selected in the open note, and open it
+   *  to write below the quote. */
+  const newNoteFromSelection = (picked: PickedText | null): void => {
+    if (!vault || !active) return
+    if (!picked) {
+      setError('Select the text for the new note first. The properties at the top do not count.')
+      return
+    }
+    const source = active
+    const nameFrom = (path: string): string | undefined => sourceName(source.path, path, vault,
+      noteByPath.has(path) ? resolveTarget : targetResolver([...noteByPath.keys(), path], noteAliases))
+    if (!nameFrom(`${vault}/.md`)) {
+      setError(`“${source.name}” cannot be the source of a note, because a link cannot hold its name. Rename it first.`)
+      return
+    }
+    newNoteIn(vault, (path) => {
+      const title = noteTitle(path.split('/').pop()!)
+      if (/\.map$/i.test(title)) return { problem: `“${title}” would be an outline. Choose another name.` }
+      const name = nameFrom(path)
+      if (!name) {
+        return { problem: `A note called “${title}” would take the name that leads to “${source.name}”. Choose another name.` }
+      }
+      return async () => {
+        // The quote and its place are those of the file. After Discard, or a change by
+        // another program, they could be another passage, so then the reader picks again.
+        const content = await window.nodebook.readFile(source.path)
+        if (editorText(content).text === picked.note) return { ...thoughtNote(content, picked.from, picked.to, name), write: true }
+        const place = readNotePlace() ?? NOTE_START
+        if (await showFile(source) !== null) {
+          placeToShow.current = { path: source.path, place: { ...place, doc: undefined }, focus: true }
+        }
+        setError(`“${source.name}” has changed since you selected the text. Select it again.`)
+        return null
+      }
     })
   }
 
@@ -2286,8 +2365,12 @@ export default function App() {
       // These need the window, so an open dialog comes first.
       if (cmd === 'suggest-outline') suggestOutlineHere()
       else if (cmd === 'rename-heading' && currentHeading >= 0) renameHeading(currentHeading)
-      else if (cmd === 'find-note' && vault) setQuickOpen(true)
-      else if (cmd === 'search-text') focusSearch()
+      else if (cmd === 'find-note' && vault) {
+        pickedBefore.current = readPickedText()
+        setQuickOpen(true)
+      } else if (cmd === 'new-note-from-selection' && noteVisible) {
+        newNoteFromSelection(quickOpen ? pickedBefore.current : readPickedText())
+      } else if (cmd === 'search-text') focusSearch()
       else if (cmd === 'today') void openToday()
       else if (cmd === 'revisit' && vault) openRevisit()
       else if (cmd === 'go-back') goBack()

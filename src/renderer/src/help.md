@@ -62,6 +62,8 @@ If the note does not exist yet, following the link asks whether to create it. Th
 
 To open a note at one of its headings, add `#` and the heading, as in `[[Ada Lovelace#Early life]]`. Use `[[#Early life]]` for a heading in the same note. Capital letters and Markdown marks such as `**` do not matter. If two headings match, the link goes to the first. If none does, Nodebook says so.
 
+To write about a passage, select it, choose **File → New Note from Selection…** and give the note a name: it opens with the passage as a quote, and **Sources** in the right panel leads back to it.
+
 The right panel shows which notes link here. Give a link a name when the relationship matters. For example, this line in a book note puts its author on the knowledge map.
 
 ```

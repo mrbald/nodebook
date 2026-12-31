@@ -2,7 +2,7 @@ import { FigureSources, OpenFigure } from './Figures'
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReadingCopy, ReadingCopyPreview } from '../../shared/readingCopy'
 import { IMPORT_TEXT_ENCODINGS, importTextEncodingLabel } from '../../shared/textEncodings'
-import { parseCitations, resolveCitationSpan, type NoteCitation } from './citations'
+import { inSeveralPlaces, parseCitations, resolveCitationSpan, type NoteCitation } from './citations'
 import { EncodingPreview } from './EncodingPreview'
 import { renderMarkdown } from './markdownRender'
 import { SourcePassage } from './VaultEvidenceDialog'
@@ -135,6 +135,10 @@ export function StagedNoteView({
         setMessage(source.reading?.kind === 'source'
           ? `Couldn’t find that passage in the damaged run copy of “${c.source}”.`
           : `Couldn’t find that passage in “${c.source}”.`)
+        return
+      }
+      if (location.status === 'ambiguous') {
+        setMessage(inSeveralPlaces(c.source))
         return
       }
       citationOrigin.current = trigger

@@ -4,6 +4,7 @@ import type { EditorState, Text, TransactionSpec } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { shownBlocks } from '@shared/markdown/codeBlocks'
 import { propertiesEnd } from './headings'
+import { lineOfRow } from './tables'
 
 /** Where a reader was in a note: the cursor or selection, and the scroll position. */
 export interface NotePlace {
@@ -39,6 +40,66 @@ export function readNotePlace(): NotePlace | undefined {
   }
   const { anchor, head, empty } = view.state.selection.main
   return { anchor, head, scroll: view.scrollSnapshot(), ...(empty ? {} : { doc: view.state.doc }) }
+}
+
+/** Text the reader selected in a note, as the editor counts it, and all of the note
+ *  then. In another text the same places can be other words. */
+export interface PickedText { from: number; to: number; note: string }
+
+/** A selection that starts or ends in something drawn in place of its text, or null.
+ *  Only the browser knows it. In a table it covers the whole lines of its rows. What a
+ *  list or a map card shows is no text of the note, so inside one it is empty. */
+function pickedInWidget(view: EditorView): { from: number; to: number } | null {
+  const selection = document.getSelection()
+  if (!selection?.rangeCount || selection.isCollapsed) return null
+  const range = selection.getRangeAt(0)
+  const drawn = (node: Node): HTMLElement | null => {
+    const widget = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.cm-table, .cm-note-map')
+    return widget && view.contentDOM.contains(widget) ? widget : null
+  }
+  const [first, last] = [drawn(range.startContainer), drawn(range.endContainer)]
+  if (!first && !last) return null
+  const isTable = (widget: HTMLElement): boolean => widget.matches('.cm-table:not(.cm-note-list)')
+  if (first && first === last && !isTable(first)) return { from: 0, to: 0 }
+
+  const { doc } = view.state
+  const hasText = (row: HTMLTableRowElement): boolean => {
+    if (!range.intersectsNode(row)) return false
+    const part = document.createRange()
+    part.selectNodeContents(row)
+    if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0) part.setStart(range.startContainer, range.startOffset)
+    if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) part.setEnd(range.endContainer, range.endOffset)
+    return part.toString().trim() !== ''
+  }
+  /** Where the selected rows of a table start or end. If only blanks are selected in it,
+   *  that is on the other side of the table, so none of it counts. */
+  const edge = (table: HTMLElement, side: 'from' | 'to'): number => {
+    const all = [...table.querySelectorAll('tr')]
+    const picked = all.flatMap((row, i) => hasText(row) ? [i] : [])
+    const line = (row: number): ReturnType<Text['line']> =>
+      doc.line(Math.min(doc.lines, doc.lineAt(view.posAtDOM(table)).number + lineOfRow(row)))
+    if (side === 'from') return picked.length ? line(picked[0]).from : line(all.length - 1).to
+    return picked.length ? line(picked[picked.length - 1]).to : line(0).from
+  }
+  const place = (node: Node, offset: number, outside: number): number =>
+    view.contentDOM.contains(node) ? view.posAtDOM(node, offset) : outside
+  return {
+    from: first && isTable(first) ? edge(first, 'from') : place(range.startContainer, range.startOffset, 0),
+    to: last && isTable(last) ? edge(last, 'to') : place(range.endContainer, range.endOffset, doc.length)
+  }
+}
+
+/** The text selected in the note on screen, without spaces around it and without the
+ *  properties at the top, or null if that leaves nothing. */
+export function readPickedText(): PickedText | null {
+  const view = noteView()
+  if (!view) return null
+  const { from, to } = pickedInWidget(view) ?? view.state.selection.main
+  const start = Math.max(from, propertiesEnd(view.state))
+  const text = view.state.sliceDoc(start, Math.max(start, to))
+  const words = text.trim()
+  const at = start + text.indexOf(words)
+  return words ? { from: at, to: at + words.length, note: view.state.doc.toString() } : null
 }
 
 /**

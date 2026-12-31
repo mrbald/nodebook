@@ -73,7 +73,7 @@ const INNER_KIND: Record<string, SpanKind> = {
   InlineCode: 'code'
 }
 
-/** Hide the leading/trailing marker children, style the content between them. */
+/** Hide the marker children and the backslashes, style the content between them. */
 function collectWrapped(
   state: EditorState,
   node: SyntaxNode,
@@ -84,12 +84,14 @@ function collectWrapped(
   const marks: Array<[number, number]> = []
   for (let c = node.firstChild; c; c = c.nextSibling) {
     if (c.name.endsWith('Mark')) marks.push([c.from, c.to])
+    else if (c.name === 'Escape') marks.push([c.from, c.from + 1])
   }
   if (marks.length === 0) return
   for (const [f, t] of marks) out.push({ from: f, to: t, kind: 'hide' })
-  const innerFrom = marks[0][1]
-  const innerTo = marks[marks.length - 1][0]
-  if (innerTo > innerFrom) out.push({ from: innerFrom, to: innerTo, kind: INNER_KIND[node.name] })
+  for (let i = 1; i < marks.length; i++) {
+    const [from, to] = [marks[i - 1][1], marks[i][0]]
+    if (to > from) out.push({ from, to, kind: INNER_KIND[node.name] })
+  }
 }
 
 /**
@@ -194,6 +196,12 @@ export function computeSpans(
           // string — "style only, no formatting symbols". Live/Code keep them.
           if (!reveal && name === 'FencedCode') hideFences(state, ref.node, out)
           else out.push({ from: ref.from, to: ref.to, kind: 'codeblock' })
+          return false
+        }
+
+        // The backslash only says that the character after it is text.
+        if (name === 'Escape') {
+          if (!reveal || !touches(state, ref.from, ref.to)) out.push({ from: ref.from, to: ref.from + 1, kind: 'hide' })
           return false
         }
 
