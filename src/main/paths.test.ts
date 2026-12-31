@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'fs'
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { join, parse } from 'path'
 import { tmpdir } from 'os'
-import { withinRoot, ignoredInVault, reallyWithinRoot, validName } from './paths'
+import { fileNamed, withinRoot, ignoredInVault, reallyWithinRoot, validName } from './paths'
 
 const parent = realpathSync(tmpdir())
 const root = join(parent, 'vault')
@@ -33,6 +33,24 @@ describe('reallyWithinRoot', () => {
       expect(reallyWithinRoot(vault, `${vault}/real/a..b`)).toBe(true)
     } finally {
       rmSync(work, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('fileNamed', () => {
+  it('finds a file only by the exact spelling of its name and folders', () => {
+    const vault = realpathSync(mkdtempSync(join(parent, 'nodebook-paths-')))
+    const named = (path: string): boolean => fileNamed(vault, join(vault, path))
+    try {
+      mkdirSync(join(vault, 'People'))
+      for (const name of ['Ada.md', 'Zo\u00eb.md', 'Zoe\u0308 2.md']) writeFileSync(join(vault, 'People', name), '')
+      for (const name of ['Ada.md', 'Zo\u00eb.md', 'Zoe\u0308 2.md']) expect(named(join('People', name))).toBe(true)
+      for (const path of ['People/ada.md', 'people/Ada.md', 'People/Gone.md', 'People']) expect(named(path)).toBe(false)
+      renameSync(join(vault, 'People', 'Ada.md'), join(vault, 'People', 'ada.md'))
+      expect(named('People/Ada.md')).toBe(false)
+      expect(named('People/ada.md')).toBe(true)
+    } finally {
+      rmSync(vault, { recursive: true, force: true })
     }
   })
 })

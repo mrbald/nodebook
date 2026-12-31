@@ -1,8 +1,8 @@
 import { test, expect, launchElectron, closeElectron } from './electron'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'fs'
 import { tmpdir } from 'os'
-import { join, resolve, sep } from 'path'
+import { basename, join, resolve, sep } from 'path'
 
 const projectRoot = resolve(__dirname, '..')
 const fixtureVault = join(__dirname, 'fixtures', 'vault')
@@ -152,6 +152,69 @@ test('chokidar re-indexes a file created outside the app', async () => {
 
   const links = await page.evaluate(() => window.nodebook.backlinks('Graph Model'))
   expect(links.some((l) => l.source_file.endsWith('External.md'))).toBe(true)
+})
+
+test('a note deleted and soon back stays in search, under the name it came back with', async () => {
+  const words = '# Quick\n\nword quagga\n'
+  const found = async (): Promise<string[]> =>
+    (await page.evaluate(() => window.nodebook.search('quagga'))).map((hit) => basename(hit.path))
+
+  // Chokidar reports a deletion 100 ms after it sees it. Keep the main process
+  // busy over that moment, as a merge does, so the file is back when the report
+  // comes. False when the computer was too slow for that.
+  const deleteAndReturn = (from: string, to: string): Promise<boolean> =>
+    app.evaluate(async (_electron, { from, to, words }) => {
+      const { rmSync, writeFileSync } = process.getBuiltinModule('fs')
+      rmSync(from)
+      const deleted = performance.now()
+      await new Promise((done) => setTimeout(done, 40))
+      const inTime = performance.now() - deleted < 90
+      while (performance.now() - deleted < 200) { /* busy */ }
+      writeFileSync(to, words)
+      return inTime
+    }, { from: join(vaultDir, from), to: join(vaultDir, to), words })
+
+  writeFileSync(join(vaultDir, 'Quick.md'), words)
+  await expect.poll(found).toEqual(['Quick.md'])
+
+  // Look at every change of the index until the note has been read again.
+  await page.evaluate(() => {
+    const seen: number[] = []
+    const stop = window.nodebook.onIndexChanged(() => {
+      void window.nodebook.search('quagga').then((hits) => seen.push(hits.length))
+    })
+    Object.assign(window, { seen, stop })
+  })
+  const seen = (): Promise<number[]> => page.evaluate(() => (window as unknown as { seen: number[] }).seen.splice(0))
+  let inTime = false
+  for (let tries = 0; tries < 5 && !inTime; tries++) {
+    await seen()
+    inTime = await deleteAndReturn('Quick.md', 'Quick.md')
+    await page.waitForTimeout(500)
+  }
+  expect(inTime).toBe(true)
+  const counts = await seen()
+  await page.evaluate(() => (window as unknown as { stop: () => void }).stop())
+  expect(counts.length).toBeGreaterThan(0)
+  expect(counts.every((count) => count === 1), `notes found: ${counts}`).toBe(true)
+
+  // Deleted again at once: chokidar was still waiting to report its return, and
+  // then reports neither.
+  await deleteAndReturn('Quick.md', 'Quick.md')
+  await page.waitForTimeout(50)
+  rmSync(join(vaultDir, 'Quick.md'))
+  await expect.poll(found).toEqual([])
+  await expect(page.locator('.tree-file', { hasText: 'Quick' })).toHaveCount(0)
+  writeFileSync(join(vaultDir, 'Quick.md'), words)
+  await expect.poll(found).toEqual(['Quick.md'])
+
+  // macOS and Windows still find `Quick.md` when only `quick.md` is there.
+  await deleteAndReturn('Quick.md', 'quick.md')
+  await expect.poll(found).toContain('quick.md')
+  expect(await found()).toEqual(['quick.md'])
+
+  rmSync(join(vaultDir, 'quick.md'))
+  await expect.poll(found).toEqual([])
 })
 
 test('the sidebar search box finds a note and opens it', async () => {
